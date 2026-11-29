@@ -4212,6 +4212,36 @@ function icsCalendar(entries, calName) {
   ].join("\r\n") + "\r\n";
 }
 
+// Google Calendar's and Outlook.com's own "new event" pages, filled in, where the person can still
+// change anything before saving. Both work in any browser, signed in to that account.
+function googleCalendarLink(e) {
+  if (!e || !ISO_DATE.test(e.date) || shiftDate(e.date, 0) !== e.date) return "";
+  const days = Math.min(366, Math.max(1, Math.floor(Number(e.days) || 1)));
+  return "https://calendar.google.com/calendar/render?action=TEMPLATE&text=" + encodeURIComponent(String(e.title || "").slice(0, 200))
+    + "&dates=" + icsDate(e.date) + "/" + icsDate(shiftDate(e.date, days))
+    + (e.notes ? "&details=" + encodeURIComponent(String(e.notes).slice(0, 500)) : "");
+}
+
+function outlookCalendarLink(e) {
+  if (!e || !ISO_DATE.test(e.date) || shiftDate(e.date, 0) !== e.date) return "";
+  const days = Math.min(366, Math.max(1, Math.floor(Number(e.days) || 1)));
+  return "https://outlook.live.com/calendar/0/deeplink/compose?path=%2Fcalendar%2Faction%2Fcompose&rru=addevent&allday=true"
+    + "&subject=" + encodeURIComponent(String(e.title || "").slice(0, 200))
+    + "&startdt=" + e.date + "&enddt=" + shiftDate(e.date, days)
+    + (e.notes ? "&body=" + encodeURIComponent(String(e.notes).slice(0, 500)) : "");
+}
+
+// Gmail's and Outlook.com's own compose pages, for a computer or browser with no mail app set up.
+function gmailComposeLink(to, subject, body) {
+  const addr = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(String(to || "")) ? to : "";
+  return "https://mail.google.com/mail/?view=cm&fs=1&to=" + encodeURIComponent(addr) + "&su=" + encodeURIComponent(subject || "") + "&body=" + encodeURIComponent(body || "");
+}
+
+function outlookComposeLink(to, subject, body) {
+  const addr = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(String(to || "")) ? to : "";
+  return "https://outlook.live.com/mail/0/deeplink/compose?to=" + encodeURIComponent(addr) + "&subject=" + encodeURIComponent(subject || "") + "&body=" + encodeURIComponent(body || "");
+}
+
 // The address that turns these events into a file the phone's own calendar opens. The events
 // ride in the query string (base64url JSON), which Railway's request log does not record.
 const CALENDAR_MAX = 100;
@@ -4828,7 +4858,7 @@ const SA = {
   mapLink,
   cleanTrip,
   cleanItineraryEntry, cleanItinerary, mergeItinerary, newItineraryEntry, upcomingItinerary, travelSearchLinks,
-  icsEscape, icsDate, icsFold, icsEvent, icsCalendar, calendarEntries, calendarFileLink, parseBookingText, CALENDAR_MAX,
+  icsEscape, icsDate, icsFold, icsEvent, icsCalendar, calendarEntries, calendarFileLink, parseBookingText, CALENDAR_MAX, googleCalendarLink, outlookCalendarLink, gmailComposeLink, outlookComposeLink,
   convexHull,
   minAreaRect,
   DEMO_AUTH_CODE,

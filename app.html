@@ -746,6 +746,14 @@
   .smap .ctl button svg { width: 20px; height: 20px; stroke: #4285f4; fill: none; stroke-width: 2.2; position: static; }
   .smap .credit { position: absolute; right: 0; bottom: 0; font: 10px/1.4 sans-serif; padding: 1px 6px; background: rgba(255,255,255,.8); color: #333; }
   .smap .credit a { color: inherit; }
+  .wx-strip { display: flex; gap: 6px; overflow-x: auto; margin-top: 10px; padding-bottom: 2px; -webkit-overflow-scrolling: touch; }
+  .wx-strip[hidden] { display: none; }
+  .wx-day { flex: 0 0 auto; min-width: 64px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 6px; border: 1px solid rgba(22,51,0,.15); border-radius: 14px; background: transparent; font: inherit; color: inherit; cursor: pointer; }
+  .wx-day b { font-size: 13px; } .wx-day span { font-size: 13px; } .wx-day small { font-size: 11px; opacity: .7; text-align: center; }
+  .wx-day.on { background: var(--lime, #9fe870); border-color: transparent; }
+  .cal-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 20px; }
+  .cal-links a, #cal-all-link { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+  .wx-fact { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid rgba(22,51,0,.1); }
   .nav-apps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
   .nav-app { display: block; padding: 10px 8px; border-radius: 14px; border: 1px solid rgba(127,127,127,.3); background: var(--paper, #fff); color: inherit; font: inherit; text-align: center; text-decoration: none; cursor: pointer; }
   .nav-app b { display: block; font-size: 14px; }
@@ -1126,7 +1134,7 @@
           <button class="pill-outline small" id="home-timer" onclick="quickTimer()">Start job timer</button>
           <button class="pill-outline small" id="home-drive" onclick="quickDrive()">Start drive</button>
         </div>
-        <div class="card" style="margin:0 0 10px" id="weather-card"><div class="weather-row" id="weather-row" style="display:flex;align-items:center;justify-content:space-between;gap:8px"></div></div>
+        <div class="card" style="margin:0 0 10px" id="weather-card"><div class="weather-row" id="weather-row" style="display:flex;align-items:center;justify-content:space-between;gap:8px"></div><div class="wx-strip" id="weather-days" hidden></div></div>
         <button class="biz" onclick="show('account-setup')"><span class="dot"></span> <span id="biz-label">Field &amp; Co. · United States</span></button>
         <button class="sync-chip live-only" id="sync-status" onclick="show('account')"><span class="dot"></span><span id="sync-status-text">Sign up free to back up and sync</span></button>
         <div class="auto-panel" id="auto-panel" hidden></div>
@@ -1457,6 +1465,8 @@
         <div class="dv-actions">
           <button class="pill" id="dv-email" onclick="emailDoc()">Email</button>
           <button class="pill" id="dv-text" onclick="textDoc()">Text</button>
+          <button class="pill-outline" id="dv-gmail" onclick="emailVia('gmail')">Gmail</button>
+          <button class="pill-outline" id="dv-outlook" onclick="emailVia('outlook')">Outlook</button>
           <button class="pill-outline" id="dv-pdf" onclick="shareDocPdf()">Share PDF</button>
           <button class="pill-outline" id="dv-print" onclick="printDoc()">Print</button>
           <button class="pill-outline" id="dv-remind" onclick="remindLive()">Send reminder</button>
@@ -1955,6 +1965,22 @@
         </div>
       </section>
 
+      <section class="screen no-tabs" id="weather">
+        <button class="back" onclick="show('home')">Back</button>
+        <div class="top"><h2 class="title" id="wx-place">Weather</h2></div>
+        <div class="hero">
+          <div class="kicker" id="wx-desc"></div>
+          <p class="amount" id="wx-temp"></p>
+          <p style="margin:0;color:var(--linen)" id="wx-now"></p>
+        </div>
+        <div class="section-label">Next 7 days</div>
+        <div class="wx-strip" id="wx-days"></div>
+        <div class="section-label" id="wx-day-title"></div>
+        <div class="card" id="wx-day-facts"></div>
+        <p class="note">Forecast from Open-Meteo; place name from OpenWeather. Your location is read only when you tap, and is not kept.</p>
+        <button class="pill-outline" onclick="askWeather()" style="margin:6px 0 24px">Refresh</button>
+      </section>
+
       <section class="screen no-tabs" id="calendar">
         <button class="back" onclick="show('home')">Back</button>
         <div class="top"><h2 class="title">Calendar</h2></div>
@@ -1964,8 +1990,27 @@
         <div style="height:88px"></div>
         <div class="sticky">
           <span class="note" id="cal-count">0 upcoming</span>
+          <button class="pill-outline" onclick="newCalendarEvent()">New event</button>
           <button class="pill" onclick="downloadCalendar()">Add all to calendar</button>
         </div>
+      </section>
+
+      <section class="screen no-tabs" id="cal-add">
+        <button class="back" onclick="show('calendar')">Back</button>
+        <div class="top"><h2 class="title">Add to calendar</h2></div>
+        <p class="note">Check the details, change anything you like, then choose your calendar. Each one opens with the event filled in, ready to save.</p>
+        <div class="field"><label>Title</label><input id="cal-title" oninput="renderCalendarLinks()" placeholder="What it is"></div>
+        <div class="field"><label>Date</label><input id="cal-start" type="date" oninput="renderCalendarLinks()" onchange="renderCalendarLinks()"></div>
+        <div class="field"><label>Until (optional)</label><input id="cal-end" type="date" oninput="renderCalendarLinks()" onchange="renderCalendarLinks()"></div>
+        <div class="field"><label>Notes (optional)</label><textarea id="cal-notes" rows="2" oninput="renderCalendarLinks()"></textarea></div>
+        <div class="cal-links" id="cal-links"></div>
+        <div id="cal-all" hidden>
+          <div class="section-label" id="cal-all-label">Everything coming up</div>
+          <a class="pill" id="cal-all-link" target="_blank" rel="noopener" href="#">Add all to Apple / iPhone calendar</a>
+          <p class="note">Google Calendar and Outlook take one event at a time: tap one below to fill it in above.</p>
+          <div id="cal-all-list"></div>
+        </div>
+        <div style="height:24px"></div>
       </section>
 
       <section class="screen no-tabs" id="itinerary">
@@ -4033,46 +4078,157 @@
     });
   }
 
+  // Add to calendar opens a page: the event's details to check, change, or type from scratch, and
+  // plain links to Apple / iPhone, Google, and Outlook calendars. A link the person taps themself
+  // is honored by every phone, computer, and store app; an automatic hand-off is not.
+  let calPage = { entries: [], all: false, editingId: "" };
   function downloadCalendarEntry(id) {
     const entries = SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY);
     const item = entries.find((entry) => entry.id === id);
-    if (item) openCalendarFile([item]);
+    openCalendarPage(item ? [item] : [], false);
   }
 
   function downloadCalendar() {
-    const entries = SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY);
-    if (!entries.length) { showPull("Nothing coming up yet."); return; }
-    openCalendarFile(entries);
+    openCalendarPage(SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY), true);
   }
 
-  // The same on every platform: open a real address that answers with the .ics file, so the
-  // phone's or computer's own calendar offers to add it. A file made on the page is only a
-  // fallback for when there is no connection (a phone's browser cannot hand it to the calendar).
-  function openCalendarFile(entries) {
-    const url = SA.calendarFileLink(HELPERS_URL + "event.ics", entries, bizName());
-    if (!url) return;
-    if (navigator.onLine === false) {
-      saveFile("simple-accountz.ics", "text/calendar", SA.icsCalendar(entries, bizName()), false);
+  function newCalendarEvent() {
+    openCalendarPage([], false);
+  }
+
+  function openCalendarPage(entries, all) {
+    calPage = { entries: entries.slice(0, SA.CALENDAR_MAX), all: !!all, editingId: "" };
+    fillCalendarForm(calPage.entries[0] || { title: "", date: SA.LEDGER_TODAY, days: 1, notes: "" });
+    show("cal-add");
+    renderCalendarPage();
+  }
+
+  function fillCalendarForm(entry) {
+    const set = (id, value) => { const node = document.getElementById(id); if (node) node.value = value || ""; };
+    set("cal-title", entry.title);
+    set("cal-start", entry.date);
+    set("cal-end", entry.date ? SA.shiftDate(entry.date, Math.max(1, entry.days || 1) - 1) : "");
+    set("cal-notes", entry.notes);
+    calPage.editingId = entry.id || "";
+    renderCalendarLinks();
+  }
+
+  function calendarFormEvent() {
+    const value = (id) => ((document.getElementById(id) || {}).value || "").trim();
+    const date = value("cal-start");
+    const title = value("cal-title");
+    if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(date) || SA.shiftDate(date, 0) !== date) return null;
+    const endTyped = value("cal-end");
+    const end = /^\d{4}-\d{2}-\d{2}$/.test(endTyped) && endTyped >= date ? endTyped : date;
+    return { id: calPage.editingId || "event-" + date + "-" + title.length, title, date, days: SA.daysBetween(date, end) + 1, notes: value("cal-notes") };
+  }
+
+  function calendarLinkButton(label, href) {
+    const link = document.createElement("a");
+    link.className = "pill-outline";
+    link.textContent = label;
+    link.href = href;
+    link.target = "_blank";
+    link.rel = "noopener";
+    return link;
+  }
+
+  function renderCalendarLinks() {
+    const box = document.getElementById("cal-links");
+    if (!box) return;
+    box.innerHTML = "";
+    const entry = calendarFormEvent();
+    if (!entry) {
+      const note = document.createElement("p");
+      note.className = "note";
+      note.textContent = "Add a title and a date, then choose your calendar.";
+      box.appendChild(note);
       return;
     }
-    const plugins = window.Capacitor && window.Capacitor.Plugins;
-    if (window.SA_NATIVE && plugins && plugins.Browser) {
-      plugins.Browser.open({ url }).catch(() => { window.location.href = url; });
-      return;
-    }
-    window.location.href = url;
+    box.appendChild(calendarLinkButton("Apple / iPhone calendar", SA.calendarFileLink(HELPERS_URL + "event.ics", [entry], bizName())));
+    box.appendChild(calendarLinkButton("Google Calendar", SA.googleCalendarLink(entry)));
+    box.appendChild(calendarLinkButton("Outlook", SA.outlookCalendarLink(entry)));
+    const file = document.createElement("button");
+    file.className = "pill-outline";
+    file.textContent = "Save a calendar file";
+    file.onclick = () => saveFile("simple-accountz.ics", "text/calendar", SA.icsCalendar([entry], bizName()), false);
+    box.appendChild(file);
+  }
+
+  function renderCalendarPage() {
+    const all = document.getElementById("cal-all");
+    const list = document.getElementById("cal-all-list");
+    if (!all || !list) return;
+    const entries = calPage.entries;
+    all.hidden = !(calPage.all && entries.length > 1);
+    list.innerHTML = "";
+    if (all.hidden) return;
+    document.getElementById("cal-all-label").textContent = "Everything coming up (" + entries.length + ")";
+    const every = document.getElementById("cal-all-link");
+    every.textContent = "Add all " + entries.length + " to Apple / iPhone calendar";
+    every.href = SA.calendarFileLink(HELPERS_URL + "event.ics", entries, bizName());
+    entries.forEach((entry) => {
+      const row = document.createElement("button");
+      row.className = "wx-fact";
+      row.style.cssText = "width:100%;background:none;border-left:0;border-right:0;border-top:0;font:inherit;color:inherit;text-align:left;cursor:pointer";
+      row.innerHTML = '<span class="name"></span><span class="amt"></span>';
+      row.children[0].textContent = entry.title;
+      row.children[1].textContent = shortDate(entry.date);
+      row.onclick = () => { fillCalendarForm(entry); document.getElementById("cal-add").scrollTop = 0; };
+      list.appendChild(row);
+    });
   }
 
   // ---- Weather: the phone's own location, read only when the person taps the button ----
   // One small helper service (server/helpers.ts) answers both weather and calendar files.
   const HELPERS_URL = "https://weather-production-032f27e2.up.railway.app/";
   const WEATHER_URL = HELPERS_URL;
+  let weatherData = null;
+  let weatherDay = 0;
+  const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const deg = (v) => (Number.isFinite(v) ? Math.round(v) + "°" : "–");
+  function dayName(iso, i) {
+    if (i === 0) return "Today";
+    const p = String(iso).split("-").map(Number);
+    return WEEKDAYS[new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay()] || "";
+  }
+
   function renderWeather(state) {
     const row = document.getElementById("weather-row");
     if (!row) return;
     row.innerHTML = "";
+    const strip = document.getElementById("weather-days");
+    if (strip) { strip.innerHTML = ""; strip.hidden = true; }
     const span = document.createElement("span");
     span.className = "note";
+    if (state && state.data) {
+      const data = state.data;
+      const now = document.createElement("button");
+      now.className = "textlink";
+      now.textContent = Math.round(data.tempF) + "°F, " + data.description + (data.city ? " in " + data.city : "");
+      now.onclick = () => openWeather(0);
+      row.appendChild(now);
+      const again = document.createElement("button");
+      again.className = "pill-outline small";
+      again.textContent = "Refresh";
+      again.onclick = askWeather;
+      row.appendChild(again);
+      if (strip && data.days && data.days.length) {
+        strip.hidden = false;
+        data.days.forEach((d, i) => {
+          const b = document.createElement("button");
+          b.className = "wx-day";
+          b.setAttribute("aria-label", dayName(d.date, i) + ", high " + deg(d.hiF) + ", low " + deg(d.loF) + ", " + d.text);
+          b.innerHTML = "<b></b><span></span><small></small>";
+          b.children[0].textContent = dayName(d.date, i);
+          b.children[1].textContent = deg(d.hiF) + " / " + deg(d.loF);
+          b.children[2].textContent = (d.rainChance ? d.rainChance + "% rain" : d.text);
+          b.onclick = () => openWeather(i);
+          strip.appendChild(b);
+        });
+      }
+      return;
+    }
     if (state && state.text) { span.textContent = state.text; row.appendChild(span); return; }
     span.textContent = "Weather";
     row.appendChild(span);
@@ -4093,9 +4249,62 @@
         const res = await fetch(WEATHER_URL + "?lat=" + pos.coords.latitude.toFixed(3) + "&lon=" + pos.coords.longitude.toFixed(3), { signal: AbortSignal.timeout(10000) });
         const data = await res.json();
         if (!res.ok || !data || !data.ok) { renderWeather("error"); return; }
-        renderWeather({ text: Math.round(data.tempF) + "°F, " + data.description + (data.city ? " in " + data.city : "") });
+        weatherData = data;
+        renderWeather({ data });
+        if (document.getElementById("weather").classList.contains("on")) renderWeatherScreen();
       } catch (error) { renderWeather("error"); }
     }, () => { renderWeather({ text: "Allow location to see your weather." }); }, { timeout: 10000 });
+  }
+
+  // Tapping the card or a day opens the full picture: right now, and the chosen day in detail.
+  function openWeather(i) {
+    if (!weatherData) return;
+    weatherDay = Math.max(0, Math.min((weatherData.days || []).length - 1, i || 0));
+    show("weather");
+    renderWeatherScreen();
+  }
+
+  function renderWeatherScreen() {
+    const data = weatherData;
+    if (!data) return;
+    const put = (id, text) => { const node = document.getElementById(id); if (node) node.textContent = text; };
+    put("wx-place", data.city || "Your location");
+    put("wx-temp", Math.round(data.tempF) + "°F · " + data.tempC + "°C");
+    put("wx-desc", data.description || "");
+    const n = data.now;
+    put("wx-now", n ? ["Feels like " + deg(n.feelsF), Number.isFinite(n.humidity) ? "Humidity " + n.humidity + "%" : "", Number.isFinite(n.windMph) ? "Wind " + Math.round(n.windMph) + " mph" + (n.windFrom ? " from the " + n.windFrom : "") : ""].filter(Boolean).join(" · ") : "");
+    const list = document.getElementById("wx-days");
+    if (list) {
+      list.innerHTML = "";
+      (data.days || []).forEach((d, i) => {
+        const b = document.createElement("button");
+        b.className = "wx-day" + (i === weatherDay ? " on" : "");
+        b.innerHTML = "<b></b><span></span><small></small>";
+        b.children[0].textContent = dayName(d.date, i);
+        b.children[1].textContent = deg(d.hiF) + " / " + deg(d.loF);
+        b.children[2].textContent = d.text;
+        b.onclick = () => { weatherDay = i; renderWeatherScreen(); };
+        list.appendChild(b);
+      });
+    }
+    const d = (data.days || [])[weatherDay];
+    put("wx-day-title", d ? (weatherDay === 0 ? "Today" : dayName(d.date, weatherDay) + " " + shortDate(d.date)) : "");
+    const facts = document.getElementById("wx-day-facts");
+    if (facts) {
+      facts.innerHTML = "";
+      if (!d) { put("wx-day-title", "The 7-day forecast could not be loaded. Tap Refresh."); return; }
+      [["Conditions", d.text || "–"], ["High / low", deg(d.hiF) + "F / " + deg(d.loF) + "F"],
+        ["Chance of rain", Number.isFinite(d.rainChance) ? d.rainChance + "%" : "–"], ["Rain or snow", Number.isFinite(d.rainIn) ? d.rainIn + " in" : "–"],
+        ["Wind up to", Number.isFinite(d.windMph) ? Math.round(d.windMph) + " mph" : "–"], ["UV index", Number.isFinite(d.uv) ? String(d.uv) : "–"],
+        ["Sunrise", d.sunrise || "–"], ["Sunset", d.sunset || "–"]].forEach(([label, value]) => {
+        const row = document.createElement("div");
+        row.className = "wx-fact";
+        row.innerHTML = '<span class="name"></span><span class="amt"></span>';
+        row.children[0].textContent = label;
+        row.children[1].textContent = value;
+        facts.appendChild(row);
+      });
+    }
   }
 
   // ---- Budget: limits, charts, the coach, and goals ----
@@ -4782,8 +4991,7 @@
       window.location.href = url;
       return;
     }
-    const opened = window.open(url, "_blank", "noopener");
-    if (!opened) window.location.href = url;
+    openTab(url);
   }
 
   function renderAssistantIntro() {
@@ -6799,7 +7007,7 @@
     setBankState("Finish signing in at your bank, then come back here.");
     const plugins = window.Capacitor && window.Capacitor.Plugins;
     if (window.SA_NATIVE && plugins && plugins.Browser) plugins.Browser.open({ url: made.body.url }).catch(() => { window.location.href = made.body.url; });
-    else if (!window.open(made.body.url, "_blank", "noopener")) window.location.href = made.body.url;
+    else openTab(made.body.url);
   }
 
   // Runs when they come back from the bank, and from the fallback button.
@@ -7530,7 +7738,7 @@
     try { localStorage.setItem(ID_PENDING_KEY, "1"); } catch (error) {}
     const plugins = window.Capacitor && window.Capacitor.Plugins;
     if (window.SA_NATIVE && plugins && plugins.Browser) plugins.Browser.open({ url: made.body.url }).catch(() => { window.location.href = made.body.url; });
-    else if (!window.open(made.body.url, "_blank", "noopener")) window.location.href = made.body.url;
+    else openTab(made.body.url);
   }
 
   // When they come back from the ID check, ask the server how it went.
@@ -8226,6 +8434,27 @@
   }
 
   // Email: opens the person's own mail app (Mail, Gmail, Outlook) on every platform.
+  // Opens a page in a new tab. window.open(..., "noopener") always returns null by design, so it
+  // cannot tell an opened tab from a blocked one; this opens it plainly, cuts the new tab's link
+  // back to this page, and only takes this page there when the browser really blocked the tab.
+  function openTab(url) {
+    const tab = window.open(url, "_blank");
+    if (tab) { try { tab.opener = null; } catch (error) {} return true; }
+    window.location.href = url;
+    return false;
+  }
+
+  // For a computer or browser with no mail app set up: Gmail's or Outlook.com's own compose page.
+  function emailVia(service) {
+    const doc = sendingDoc();
+    if (!doc) return;
+    const make = service === "outlook" ? SA.outlookComposeLink : SA.gmailComposeLink;
+    const url = make(doc.email, invoiceSubject(doc), SA.invoiceText(doc, bizName()));
+    const plugins = window.Capacitor && window.Capacitor.Plugins;
+    if (window.SA_NATIVE && plugins && plugins.Browser) { plugins.Browser.open({ url }).catch(() => { window.location.href = url; }); return; }
+    openTab(url);
+  }
+
   function emailDoc() {
     const doc = sendingDoc();
     if (!doc) return;
