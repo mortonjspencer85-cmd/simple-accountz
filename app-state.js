@@ -4160,46 +4160,153 @@ function travelSearchLinks(destination, startDate, endDate) {
 }
 
 // ---- Calendar: what's coming up, built from invoices due and trips, as plain .ics text any
-// phone calendar can import. Nothing here is sent anywhere; the file is made on the device.
+// phone calendar can import. server/calendar.ts builds the very same file (a test holds them equal),
+// because a phone's browser can only hand an .ics to its calendar from a real web address.
 function icsEscape(text) {
-  return String(text == null ? "" : text).replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\n/g, "\\n");
+  return String(text == null ? "" : text).replace(/\r/g, "").replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\n/g, "\\n");
 }
 
 function icsDate(iso) {
   return ISO_DATE.test(iso) ? iso.replace(/-/g, "") : "";
 }
 
+// Long lines are folded with CRLF + space, as the format requires, so strict readers (Outlook) accept them.
+function icsFold(line) {
+  if (line.length <= 74) return line;
+  const parts = [];
+  for (let i = 0; i < line.length; i += 74) parts.push(line.slice(i, i + 74));
+  return parts.join("\r\n ");
+}
+
 // One all-day VEVENT block. ics "DTEND" is exclusive, so a one-day event ends the next day.
 function icsEvent(entry) {
   const start = icsDate(entry.date);
-  if (!start) return "";
-  const end = icsDate(shiftDate(entry.date, Math.max(1, entry.days || 1)));
+  if (!start || !entry.id || !entry.title || shiftDate(entry.date, 0) !== entry.date) return "";
+  const days = Math.min(366, Math.max(1, Math.floor(Number(entry.days) || 1)));
+  const end = icsDate(shiftDate(entry.date, days));
   const stamp = (entry.stamp || new Date().toISOString()).replace(/[-:]/g, "").slice(0, 15) + "Z";
   const lines = [
     "BEGIN:VEVENT",
-    "UID:" + icsEscape(entry.id) + "@simpleaccountz.com",
+    "UID:" + icsEscape(String(entry.id).slice(0, 120)) + "@simpleaccountz.com",
     "DTSTAMP:" + stamp,
     "DTSTART;VALUE=DATE:" + start,
     "DTEND;VALUE=DATE:" + end,
-    "SUMMARY:" + icsEscape(entry.title)
+    "SUMMARY:" + icsEscape(String(entry.title).slice(0, 200))
   ];
-  if (entry.notes) lines.push("DESCRIPTION:" + icsEscape(entry.notes));
+  if (entry.notes) lines.push("DESCRIPTION:" + icsEscape(String(entry.notes).slice(0, 500)));
   lines.push("END:VEVENT");
-  return lines.join("\r\n");
+  return lines.map(icsFold).join("\r\n");
 }
 
 // Folds a list of calendar entries into one .ics file a phone calendar can import.
 function icsCalendar(entries, calName) {
-  const body = (entries || []).map(icsEvent).filter(Boolean).join("\r\n");
+  const events = (entries || []).slice(0, CALENDAR_MAX).map(icsEvent).filter(Boolean);
   return [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
     "PRODID:-//Simple Accountz//Calendar//EN",
     "CALSCALE:GREGORIAN",
-    "X-WR-CALNAME:" + icsEscape(calName || "Simple Accountz"),
-    body,
+    icsFold("X-WR-CALNAME:" + icsEscape(String(calName || "").slice(0, 80) || "Simple Accountz")),
+    ...events,
     "END:VCALENDAR"
-  ].filter(Boolean).join("\r\n") + "\r\n";
+  ].join("\r\n") + "\r\n";
+}
+
+// The address that turns these events into a file the phone's own calendar opens. The events
+// ride in the query string (base64url JSON), which Railway's request log does not record.
+const CALENDAR_MAX = 100;
+function calendarFileLink(base, entries, calName) {
+  const list = (entries || []).slice(0, CALENDAR_MAX).map((e) => ({ id: e.id, date: e.date, days: e.days || 1, title: e.title, notes: e.notes || "" }));
+  if (!list.length) return "";
+  const packed = binaryToBase64(utf8Binary(JSON.stringify(list))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return base + "?n=" + encodeURIComponent(String(calName || "").slice(0, 80)) + "&e=" + packed;
+}
+
+// ---- Reading a booking confirmation someone pasted in: the destination, the dates, the
+// confirmation code, and the total. No travel site lets another app read a traveler's account,
+// so the confirmation email itself is the link. Everything here runs on the device.
+const BOOKING_MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
+
+function bookingDates(text, today) {
+  const day = today || todayIso();
+  const found = [];
+  const add = (y, m, d, at) => {
+    if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31)) return;
+    let year = y;
+    if (!year) {
+      // No year written: the next time that date comes round, allowing for a trip that just started.
+      year = Number(day.slice(0, 4));
+      const guess = year + "-" + String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0");
+      if (guess < shiftDate(day, -7)) year += 1;
+    }
+    if (year < 100) year += 2000;
+    const iso = year + "-" + String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0");
+    if (shiftDate(iso, 0) === iso) found.push({ iso, at });
+  };
+  // Whole month names or their usual short forms only, so "Market 12" is never March 12.
+  const month = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?";
+  let m;
+  const isoRe = /\b(20\d\d)-(\d\d)-(\d\d)\b/g;
+  while ((m = isoRe.exec(text))) add(Number(m[1]), Number(m[2]), Number(m[3]), m.index);
+  const mdy = new RegExp("\\b" + month + "\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(\\d{4})\\b)?", "gi");
+  while ((m = mdy.exec(text))) add(m[3] ? Number(m[3]) : 0, BOOKING_MONTHS[m[1].toLowerCase().slice(0, 3)], Number(m[2]), m.index);
+  const dmy = new RegExp("\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+" + month + "\\b(?:,?\\s+(\\d{4})\\b)?", "gi");
+  while ((m = dmy.exec(text))) add(m[3] ? Number(m[3]) : 0, BOOKING_MONTHS[m[2].toLowerCase().slice(0, 3)], Number(m[1]), m.index);
+  const slash = /\b(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})\b/g;
+  while ((m = slash.exec(text))) add(Number(m[3]), Number(m[1]), Number(m[2]), m.index);
+  return found.sort((a, b) => a.at - b.at);
+}
+
+function parseBookingText(raw, today) {
+  const text = String(raw || "").slice(0, 20000);
+  const out = { destination: "", startDate: "", endDate: "", confirmation: "", costMinor: 0, currency: "", kind: "", fields: 0 };
+  if (!text.trim()) return out;
+  const lower = text.toLowerCase();
+  out.kind = /airbnb|your host|hosted by/.test(lower) ? "stay"
+    : /\bflight\b|airline|boarding|record locator|\b[a-z]{3}\s*(?:→|->)\s*[a-z]{3}\b/.test(lower) ? "flight"
+    : /hotel|check-?in|check-?out|\broom\b|resort|\binn\b|suites?\b|staying at|\bnights?\b/.test(lower) ? "hotel" : "trip";
+
+  // The first candidate that looks like a real code: it has a digit, or is a six-letter airline
+  // record locator. "Booking confirmed" and the like are skipped, not taken as the code.
+  const codeRe = /(?:confirmation|booking|reservation|record locator|itinerary|PNR)\s*(?:number|no\.?|#|code|id)?\s*(?:is)?\s*[:#]?\s*([A-Za-z0-9][A-Za-z0-9.\-]{4,16})/gi;
+  let hit;
+  while (!out.confirmation && (hit = codeRe.exec(text))) {
+    const candidate = hit[1].replace(/[.\-]+$/, "");
+    const bare = candidate.replace(/[.\-]/g, "");
+    if (bare.length >= 5 && bare.length <= 14 && (/\d/.test(bare) || /^[A-Z]{6}$/.test(bare))) out.confirmation = bare.toUpperCase();
+  }
+
+  const dates = bookingDates(text, today);
+  const labelled = (re) => {
+    const hit = re.exec(text);
+    if (!hit) return "";
+    const after = dates.filter((d) => d.at >= hit.index && d.at - hit.index < 120);
+    return after.length ? after[0].iso : "";
+  };
+  out.startDate = labelled(/check-?\s?in|arriv(?:e|al|ing)|depart(?:ure|s|ing)?|outbound|leaving|start/i) || (dates[0] ? dates[0].iso : "");
+  out.endDate = labelled(/check-?\s?out|return(?:ing)?|inbound|end/i);
+  if (!out.endDate) {
+    const later = dates.map((d) => d.iso).filter((iso) => iso > out.startDate);
+    out.endDate = later.length ? later[0] : out.startDate;
+  }
+  if (out.endDate < out.startDate || daysBetween(out.startDate, out.endDate) > 120) out.endDate = out.startDate;
+
+  // Words of a place name are joined by spaces only, never across a line break.
+  const place = /(?:trip|stay|reservation|booking|flight|vacation|getaway|journey)s?[ \t]+(?:to|in|at)[ \t]+([A-Z][A-Za-z.'-]+(?:[ \t]+[A-Z][A-Za-z.'-]+){0,3}(?:,[ \t]*[A-Z][A-Za-z.'-]+(?:[ \t]+[A-Z][A-Za-z.'-]+)?)?)/.exec(text)
+    || /(?:destination|hotel|property|staying at|address)\s*[:\-]\s*([^\n,]{3,60}(?:,\s*[^\n,]{2,40})?)/i.exec(text)
+    || /\b[A-Z]{3}\s*(?:→|->|–|—|-|to)\s*([A-Z]{3})\b/.exec(text);
+  if (place) out.destination = cleanAddress(place[1].replace(/\s+(?:on|from|for|with)\b.*$/i, ""));
+
+  const money = /\b(?:grand total|total (?:price|cost|charged|paid|amount)|amount (?:paid|charged)|total)\s*(?:\([^)]*\))?\s*[:\-]?\s*(US\$|C\$|A\$|\$|€|£|USD|EUR|GBP|CAD|AUD)?\s*([0-9][0-9,]*(?:\.[0-9]{2})?)\s*(USD|EUR|GBP|CAD|AUD)?/i.exec(text);
+  // A bare whole number ("Total: 3 nights") is not money; it needs a currency or cents.
+  if (money && (money[1] || money[3] || /\.\d{2}$/.test(money[2]))) {
+    const sign = (money[1] || money[3] || "").toUpperCase();
+    out.currency = { "$": "USD", "US$": "USD", "USD": "USD", "€": "EUR", "EUR": "EUR", "£": "GBP", "GBP": "GBP", "C$": "CAD", "CAD": "CAD", "A$": "AUD", "AUD": "AUD" }[sign] || "";
+    const parsed = parseDecimalToScale(money[2].replace(/,/g, ""), 2);
+    if (parsed.ok && parsed.value > 0) out.costMinor = parsed.value;
+  }
+  out.fields = ["destination", "startDate", "confirmation"].filter((k) => out[k]).length + (out.costMinor ? 1 : 0);
+  return out;
 }
 
 // Open invoices past due, open invoices due soon, and trips, as one sorted list for the Calendar screen.
@@ -4721,7 +4828,7 @@ const SA = {
   mapLink,
   cleanTrip,
   cleanItineraryEntry, cleanItinerary, mergeItinerary, newItineraryEntry, upcomingItinerary, travelSearchLinks,
-  icsEscape, icsDate, icsEvent, icsCalendar, calendarEntries,
+  icsEscape, icsDate, icsFold, icsEvent, icsCalendar, calendarEntries, calendarFileLink, parseBookingText, CALENDAR_MAX,
   convexHull,
   minAreaRect,
   DEMO_AUTH_CODE,

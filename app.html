@@ -6,7 +6,7 @@
 <title>Simple Accountz</title>
 <meta name="description" content="Invoices, expenses, receipt photos, and an assistant that does the bookkeeping for you.">
 <meta name="theme-color" content="#163300">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://tile.openstreetmap.org; media-src 'self' blob:; connect-src 'self' https://api.simpleaccountz.com; object-src 'none'; base-uri 'none'; form-action 'none'; manifest-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://tile.openstreetmap.org; media-src 'self' blob:; connect-src 'self' https://api.simpleaccountz.com https://weather-production-032f27e2.up.railway.app; object-src 'none'; base-uri 'none'; form-action 'none'; manifest-src 'self'">
 <meta name="referrer" content="no-referrer">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -1958,7 +1958,7 @@
       <section class="screen no-tabs" id="calendar">
         <button class="back" onclick="show('home')">Back</button>
         <div class="top"><h2 class="title">Calendar</h2></div>
-        <p class="note">Invoice due dates and trips, soonest first. Add any one, or all of them, to your phone&rsquo;s own calendar app &mdash; nothing stays synced here, each download is a one-time file your calendar keeps.</p>
+        <p class="note">Invoice due dates and trips, soonest first. Tap Add to calendar and your phone&rsquo;s or computer&rsquo;s own calendar offers to add it. Nothing stays connected; your calendar keeps its own copy.</p>
         <div id="cal-list"></div>
         <p class="note" id="cal-empty" hidden>Nothing coming up. Open invoices and trips with dates will show here.</p>
         <div style="height:88px"></div>
@@ -1973,6 +1973,10 @@
         <div class="top"><h2 class="title">Trips</h2></div>
         <p class="note">Log where you&rsquo;re going, then search flights, hotels, and places to stay. Simple Accountz does not book travel or charge you for it &mdash; each button opens that site&rsquo;s own search in a new tab.</p>
         <div id="trip-list"></div>
+        <div class="section-label">From a booking confirmation</div>
+        <p class="note">Paste the confirmation email from your airline, hotel, Airbnb, Booking.com, or Expedia, and the trip below fills itself in. It is read on this device; nothing is sent anywhere.</p>
+        <div class="field"><label>Confirmation</label><textarea id="trip-paste" rows="4" placeholder="Paste the confirmation email here"></textarea></div>
+        <button class="pill-outline" onclick="fillTripFromText()" style="margin:0 0 16px">Fill in the trip</button>
         <div class="section-label">Add a trip</div>
         <div class="field"><label>Destination</label><input id="trip-dest" placeholder="City, state, or country"></div>
         <div class="field"><label>Leaving</label><input id="trip-start" type="date"></div>
@@ -3941,6 +3945,29 @@
     });
   }
 
+  // Reads a pasted booking confirmation and fills in the trip form for the person to check.
+  function fillTripFromText() {
+    const box = document.getElementById("trip-paste");
+    const found = SA.parseBookingText(box ? box.value : "", SA.LEDGER_TODAY);
+    if (!found.fields) { showPull("No trip details found in that text. Type them below instead."); return; }
+    const set = (id, value) => { const node = document.getElementById(id); if (node && value) node.value = value; };
+    set("trip-dest", found.destination);
+    set("trip-start", found.startDate);
+    set("trip-end", found.endDate);
+    set("trip-confirm", found.confirmation);
+    const kinds = { flight: "Flight", hotel: "Hotel", stay: "Airbnb stay" };
+    const paid = found.costMinor ? (found.costMinor / 100).toFixed(2) : "";
+    // A cost in another currency is noted, not logged, since expenses are kept in the business currency.
+    const sameMoney = !found.currency || found.currency === businessCurrency;
+    if (paid && sameMoney) set("trip-cost", paid);
+    const note = [kinds[found.kind] || "", paid && !sameMoney ? "Paid " + paid + " " + found.currency : ""].filter(Boolean).join(" · ");
+    const notes = document.getElementById("trip-notes");
+    if (notes && !notes.value) notes.value = note;
+    showPull("Filled in from the confirmation. Check it, then tap Add trip.");
+    const dest = document.getElementById("trip-dest");
+    if (dest) dest.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
   function addItinerary() {
     const destination = (document.getElementById("trip-dest") || {}).value || "";
     const startDate = (document.getElementById("trip-start") || {}).value || "";
@@ -4009,18 +4036,37 @@
   function downloadCalendarEntry(id) {
     const entries = SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY);
     const item = entries.find((entry) => entry.id === id);
-    if (!item) return;
-    saveFile("simple-accountz.ics", "text/calendar", SA.icsCalendar([item], bizName()), false);
+    if (item) openCalendarFile([item]);
   }
 
   function downloadCalendar() {
     const entries = SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY);
     if (!entries.length) { showPull("Nothing coming up yet."); return; }
-    saveFile("simple-accountz.ics", "text/calendar", SA.icsCalendar(entries, bizName()), false);
+    openCalendarFile(entries);
+  }
+
+  // The same on every platform: open a real address that answers with the .ics file, so the
+  // phone's or computer's own calendar offers to add it. A file made on the page is only a
+  // fallback for when there is no connection (a phone's browser cannot hand it to the calendar).
+  function openCalendarFile(entries) {
+    const url = SA.calendarFileLink(HELPERS_URL + "event.ics", entries, bizName());
+    if (!url) return;
+    if (navigator.onLine === false) {
+      saveFile("simple-accountz.ics", "text/calendar", SA.icsCalendar(entries, bizName()), false);
+      return;
+    }
+    const plugins = window.Capacitor && window.Capacitor.Plugins;
+    if (window.SA_NATIVE && plugins && plugins.Browser) {
+      plugins.Browser.open({ url }).catch(() => { window.location.href = url; });
+      return;
+    }
+    window.location.href = url;
   }
 
   // ---- Weather: the phone's own location, read only when the person taps the button ----
-  const WEATHER_URL = "https://weather-production-032f27e2.up.railway.app/";
+  // One small helper service (server/helpers.ts) answers both weather and calendar files.
+  const HELPERS_URL = "https://weather-production-032f27e2.up.railway.app/";
+  const WEATHER_URL = HELPERS_URL;
   function renderWeather(state) {
     const row = document.getElementById("weather-row");
     if (!row) return;
