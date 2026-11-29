@@ -1492,7 +1492,7 @@
         <div class="field live-only"><label>Client mobile for texts (optional)</label><input id="draft-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(555) 010-2299"></div>
         <div class="field live-only"><label>Due date</label><input id="draft-due" type="date"></div>
         <div class="field"><label>Description</label><input id="draft-desc" value="Description"></div>
-        <div class="field"><label>Quantity</label><input id="draft-qty" value="1" inputmode="decimal"></div>
+        <div class="field"><label id="draft-qty-label">Quantity</label><input id="draft-qty" value="1" inputmode="decimal"></div>
         <div class="field"><label>Rate</label><input id="draft-rate" value="0" inputmode="decimal"></div>
         <div class="field"><label>What you are billing for</label><div class="seg lime" id="draft-kind"><button type="button" data-kind="service" class="on" onclick="setDraftKind('service')">Service or labor</button><button type="button" data-kind="goods" onclick="setDraftKind('goods')">Goods or materials</button></div></div>
         <div class="field" id="draft-region-field" hidden><label id="draft-region-label">State</label><select id="draft-region" onchange="setTaxRegion(this.value)"></select></div>
@@ -1790,6 +1790,7 @@
         <button class="preview-only set-row biz-only" onclick="show('business-profile')"><span class="name">Business profile</span><span class="sub">Field &amp; Co. · tax ID on file</span></button>
         <button class="set-row live-only" id="plan-row" onclick="show('paywall')"><span class="name">Your plan</span><span class="sub" id="plan-sub">Free</span></button>
         <button class="preview-only set-row" id="platform-row" onclick="show('platform')" hidden><span class="name">Creator console</span><span class="sub" id="platform-sub">Spencer only</span></button>
+        <button class="set-row biz-only" onclick="show('industry')"><span class="name">Your line of work</span><span class="sub" id="industry-sub">Any business</span></button>
         <button class="set-row" onclick="show('region')"><span class="name">Country and currency</span><span class="sub" id="region-sub">United States · USD</span></button>
         <button class="set-row" onclick="show('banks')"><span class="name">Banks and cards</span><span class="sub" id="banks-sub">Business checking and credit</span></button>
         <button class="preview-only set-row biz-only" onclick="show('payments')"><span class="name">Get paid</span><span class="sub">Stripe connected · PayPal off</span></button>
@@ -2011,6 +2012,13 @@
           <button class="pill-outline" onclick="newCalendarEvent()">New event</button>
           <button class="pill" onclick="downloadCalendar()">Add all to calendar</button>
         </div>
+      </section>
+
+      <section class="screen no-tabs" id="industry">
+        <button class="back" onclick="show('settings')">Back</button>
+        <div class="top"><h2 class="title">Your line of work</h2></div>
+        <p class="note">Simple Accountz works for any business. This only changes the words (job, matter, project), the expense categories offered, and the hints on invoices. Your books and the math stay the same.</p>
+        <div id="industry-list"></div>
       </section>
 
       <section class="screen no-tabs" id="jobs">
@@ -4006,6 +4014,49 @@
     });
   }
 
+  // ---- Your line of work ----
+  const INDUSTRY_KEY = "simpleaccountz.industry.v1";
+  let industryId = (() => { try { const v = localStorage.getItem(INDUSTRY_KEY); return v && SA.INDUSTRIES[v] ? v : "general"; } catch (error) { return "general"; } })();
+  SA.setIndustry(industryId);
+
+  function setIndustryChoice(id) {
+    industryId = SA.setIndustry(id);
+    try { localStorage.setItem(INDUSTRY_KEY, industryId); } catch (error) {}
+    // A new invoice line starts as goods for a shop, a service for most everyone else.
+    draftKind = SA.industryOf(industryId).kind;
+    renderIndustry();
+    renderAll();
+    show("settings");
+  }
+
+  function renderIndustry() {
+    const ind = SA.industryOf(industryId);
+    const put = (selector, text) => document.querySelectorAll(selector).forEach((n) => { n.textContent = text; });
+    put("#industry-sub", ind.name);
+    put("[data-go=jobs]", ind.jobs + (ind.jobs === "Jobs" ? " and matters" : ""));
+    put("#jobs .title", ind.jobs);
+    const desc = document.getElementById("draft-desc");
+    if (desc) desc.placeholder = ind.lineHint;
+    const qtyLabel = document.getElementById("draft-qty-label");
+    if (qtyLabel) qtyLabel.textContent = "Quantity (" + ind.unit.toLowerCase() + ")";
+    const name = document.getElementById("job-name");
+    if (name) name.placeholder = ind.job + " name";
+    document.querySelectorAll("#draft-kind button").forEach((b) => b.classList.toggle("on", b.dataset.kind === draftKind));
+    const list = document.getElementById("industry-list");
+    if (!list) return;
+    list.innerHTML = "";
+    Object.keys(SA.INDUSTRIES).forEach((id) => {
+      const btn = document.createElement("button");
+      btn.className = "choice" + (id === industryId ? " on" : "");
+      btn.textContent = SA.INDUSTRIES[id].name;
+      const sub = document.createElement("span");
+      sub.textContent = SA.INDUSTRIES[id].jobs + " \u00b7 " + SA.INDUSTRIES[id].unit;
+      btn.appendChild(sub);
+      btn.onclick = () => setIndustryChoice(id);
+      list.appendChild(btn);
+    });
+  }
+
   // ---- Jobs and matters ----
   let jobs = [];
   let viewingJobId = "";
@@ -4274,6 +4325,33 @@
       card.appendChild(actions);
       list.appendChild(card);
     });
+  }
+
+  // Text shared into the app from another app (Booking.com, Expedia, Airbnb, a rental car company,
+  // an email). A booking fills in a trip; anything that reads like a receipt fills in an expense;
+  // anything else lands in the paste box so the person can see it and fix it by hand.
+  function takeSharedText() {
+    let text = "";
+    try { if (window.SAShare && typeof window.SAShare.take === "function") text = String(window.SAShare.take() || ""); } catch (error) { text = ""; }
+    text = text.trim().slice(0, 20000);
+    if (!text) return false;
+    const booking = SA.parseBookingText(text, SA.LEDGER_TODAY);
+    const receipt = SA.parseReceiptText(text, SA.LEDGER_TODAY, countryCode !== "US", businessCurrency);
+    // A trip has a place or a confirmation code; a date and a total alone is a receipt.
+    const looksLikeTrip = !!(booking.destination || booking.confirmation);
+    if (!looksLikeTrip && receipt.fields >= 2 && receipt.totalMinor > 0) {
+      typeReceipt();
+      applyScanToReceipt(receipt, false);
+      show("receipt-scan");
+      showPull("Filled in from what you shared. Check it, then save.");
+      return true;
+    }
+    show("itinerary");
+    const box = document.getElementById("trip-paste");
+    if (box) box.value = text;
+    if (booking.fields) fillTripFromText();
+    else showPull("Could not find trip details in that. Type them in below.");
+    return true;
   }
 
   // Reads a pasted booking confirmation and fills in the trip form for the person to check.
@@ -5297,7 +5375,7 @@
   // tax, and whether the line is a service or goods decide the rate. Typing a rate overrides it.
   const TAX_KEY = "simpleaccountz.tax.v1";
   let taxSettings = loadTaxSettings();
-  let draftKind = "service";
+  let draftKind = SA.industryOf(industryId).kind;
   let draftTaxManual = false;
   let draftAutoTaxes = [];
 
@@ -10059,6 +10137,7 @@
     renderCalendar();
     renderJobs();
     renderReimburse();
+    renderIndustry();
     renderRegions();
     renderAuto();
     renderEmptyStates();
@@ -10111,9 +10190,12 @@
   wrapFooters();
   bindCamera();
   bindPullAll();
+  window.addEventListener("sa-shared", takeSharedText);
   if (LIVE) startLive();
   renderAll();
   renderWeather();
+  // Opened by Share from another app: the text is waiting on the phone side.
+  setTimeout(takeSharedText, 900);
   if (LIVE) fitLiveShell(); else setShell("ios");
   document.getElementById("docsearch").addEventListener("input", renderDocs);
   document.getElementById("docseg").addEventListener("click", (e) => {

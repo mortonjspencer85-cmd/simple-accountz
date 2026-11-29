@@ -4211,7 +4211,32 @@ function categoryOf(tx, kind) {
   return (kind === "personal" ? guessPersonalCategory(tx.name) : guessCategory(tx.name)) || "Other";
 }
 
-function budgetCategories(kind) { return kind === "personal" ? PERSONAL_CATEGORIES : BUSINESS_CATEGORIES; }
+// ---- Industries ----
+// The same books fit any line of work; the industry only changes the words (job, matter, project),
+// the expense categories offered, the hints in the invoice editor, and whether a new line starts as
+// a service or as goods. Nothing about the math changes.
+const INDUSTRIES = {
+  general: { name: "Any business", job: "Job", jobs: "Jobs", unit: "Hours or items", lineHint: "What you did or sold", kind: "service", categories: [] },
+  trades: { name: "Construction and trades", job: "Job", jobs: "Jobs", unit: "Hours, days, or items", lineHint: "Labor, materials, or the job", kind: "service", categories: ["Tools", "Subcontractors", "Permits and licenses", "Fuel", "Safety gear", "Equipment rental", "Vehicle repairs"] },
+  legal: { name: "Legal and professional services", job: "Matter", jobs: "Matters", unit: "Hours", lineHint: "Work done, for example Draft motion", kind: "service", categories: ["Court and filing fees", "Bar and license dues", "Research subscriptions", "Expert and witness fees", "Client costs advanced", "Continuing education"] },
+  freelance: { name: "Freelance and creative", job: "Project", jobs: "Projects", unit: "Hours or deliverables", lineHint: "Project or deliverable", kind: "service", categories: ["Stock and assets", "Contractors", "Hosting and domains", "Coworking", "Printing", "Courses and education"] },
+  health: { name: "Health and wellness", job: "Client file", jobs: "Client files", unit: "Sessions or visits", lineHint: "Session or service", kind: "service", categories: ["Medical supplies", "Professional liability insurance", "Licenses and certification", "Lab fees", "Laundry and linens", "Continuing education"] },
+  retail: { name: "Retail and food", job: "Order", jobs: "Orders", unit: "Items", lineHint: "Item sold", kind: "goods", categories: ["Inventory", "Packaging", "Food and ingredients", "Rent", "Payment processing fees", "Shipping"] },
+  property: { name: "Real estate and property", job: "Property", jobs: "Properties", unit: "Months or services", lineHint: "Rent, repair, or service", kind: "service", categories: ["Repairs and maintenance", "Property management", "Mortgage interest", "Property tax", "Cleaning", "Listing and advertising"] },
+  transport: { name: "Transport and delivery", job: "Route", jobs: "Routes", unit: "Miles, hours, or deliveries", lineHint: "Delivery or trip", kind: "service", categories: ["Fuel", "Tolls", "Vehicle repairs", "Parking", "Vehicle lease", "Cargo insurance"] },
+  education: { name: "Teaching and training", job: "Client", jobs: "Clients", unit: "Sessions or hours", lineHint: "Lesson or session", kind: "service", categories: ["Curriculum and books", "Classroom supplies", "Venue hire", "Certifications", "Online platform fees"] },
+  nonprofit: { name: "Nonprofit and HR teams", job: "Program", jobs: "Programs", unit: "Items or hours", lineHint: "Item or service", kind: "service", categories: ["Payroll and benefits", "Recruiting", "Training", "Events", "Grants and donations", "Reimbursed expenses"] }
+};
+let activeIndustry = "general";
+function setIndustry(id) { activeIndustry = INDUSTRIES[id] ? id : "general"; return activeIndustry; }
+function industryOf(id) { return INDUSTRIES[id] || INDUSTRIES[activeIndustry] || INDUSTRIES.general; }
+function businessCategoriesFor(id) {
+  const extra = industryOf(id).categories;
+  const base = BUSINESS_CATEGORIES.filter((name) => name !== "Other");
+  const seen = {};
+  return base.concat(extra, ["Other"]).filter((name) => { const key = name.toLowerCase(); if (seen[key]) return false; seen[key] = true; return true; });
+}
+function budgetCategories(kind) { return kind === "personal" ? PERSONAL_CATEGORIES : businessCategoriesFor(activeIndustry); }
 
 function cleanBudget(raw) {
   const out = { limits: {}, goals: [] };
@@ -4446,7 +4471,7 @@ function parseBookingText(raw, today) {
 
   // The first candidate that looks like a real code: it has a digit, or is a six-letter airline
   // record locator. "Booking confirmed" and the like are skipped, not taken as the code.
-  const codeRe = /(?:confirmation|booking|reservation|record locator|itinerary|PNR)\s*(?:number|no\.?|#|code|id)?\s*(?:is)?\s*[:#]?\s*([A-Za-z0-9][A-Za-z0-9.\-]{4,16})/gi;
+  const codeRe = /(?:confirmation|booking|reservation|record locator|itinerary|PNR)\s*(?:number|no\.?|#|code|id)?\s*(?:is)?\s*[:#]?\s*(?=([A-Za-z0-9][A-Za-z0-9.\-]{4,16}))/gi;
   let hit;
   while (!out.confirmation && (hit = codeRe.exec(text))) {
     const candidate = hit[1].replace(/[.\-]+$/, "");
@@ -5139,7 +5164,7 @@ const SA = {
   mapLink,
   cleanTrip,
   cleanItineraryEntry, cleanItinerary, mergeItinerary, newItineraryEntry, upcomingItinerary, travelSearchLinks,
-  icsEscape, icsDate, icsFold, icsEvent, icsCalendar, calendarEntries, calendarFileLink, parseBookingText, CALENDAR_MAX, googleCalendarLink, outlookCalendarLink, gmailComposeLink, outlookComposeLink, taxRateFor, taxRegions, taxPercentText, taxMilli, cleanJob, cleanJobs, mergeJobs, newJob, openJobs, jobSummary, jobCostLines, quarterBounds, taxSetAside, taxDueEntries, reimbursementsOwed, SET_ASIDE_DEFAULT_BPS, TAX_RATES, US_STATE_RATES, CA_PROVINCE_RATES,
+  icsEscape, icsDate, icsFold, icsEvent, icsCalendar, calendarEntries, calendarFileLink, parseBookingText, CALENDAR_MAX, googleCalendarLink, outlookCalendarLink, gmailComposeLink, outlookComposeLink, INDUSTRIES, setIndustry, industryOf, businessCategoriesFor, taxRateFor, taxRegions, taxPercentText, taxMilli, cleanJob, cleanJobs, mergeJobs, newJob, openJobs, jobSummary, jobCostLines, quarterBounds, taxSetAside, taxDueEntries, reimbursementsOwed, SET_ASIDE_DEFAULT_BPS, TAX_RATES, US_STATE_RATES, CA_PROVINCE_RATES,
   convexHull,
   minAreaRect,
   DEMO_AUTH_CODE,
