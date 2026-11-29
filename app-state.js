@@ -46,7 +46,9 @@ const SAMPLE_SUBSCRIPTIONS = [
 function formatMoney(minor, currency) {
   const code = CURRENCIES[currency] ? currency : "USD";
   const exponent = CURRENCIES[code].exponent;
-  const major = exponent === 0 ? minor : minor / 10 ** exponent;
+  // A missing amount reads as zero, never "$NaN".
+  const amount = Number.isFinite(Number(minor)) ? Number(minor) : 0;
+  const major = exponent === 0 ? amount : amount / 10 ** exponent;
   return new Intl.NumberFormat("en", {
     style: "currency",
     currency: code,
@@ -1673,7 +1675,7 @@ function parseDecimalToScale(text, scale) {
 }
 
 function formatQty(qtyBps) {
-  const qty = qtyBps > 0 ? qtyBps : 0;
+  const qty = qtyBps > 0 ? Math.round(qtyBps) : 0;
   const whole = Math.floor(qty / 10000);
   const frac = String(qty % 10000).padStart(4, "0").replace(/0+$/, "");
   return frac ? whole + "." + frac : String(whole);
@@ -1773,10 +1775,12 @@ function invoiceText(doc, businessName) {
   const total = calc.ok ? calc.totalMinor : (doc.totalMinor || 0);
   const lines = [
     (businessName || "Simple Accountz") + " · Invoice " + (doc.number || ""),
-    "Bill to: " + doc.name
+    "Bill to: " + (doc.name || "")
   ];
+  // Lines saved by an older or damaged copy may lack a number; they count as zero instead of stopping the email.
+  const whole = (value) => BigInt(Math.round(Number(value) || 0));
   (doc.lines || []).forEach((line) => {
-    const amount = divRoundHalfUp(BigInt(line.qtyBps) * BigInt(line.rateMinor), QTY_SCALE);
+    const amount = divRoundHalfUp(whole(line.qtyBps) * whole(line.rateMinor), QTY_SCALE);
     lines.push(line.name + " · " + formatQty(line.qtyBps) + " × " + formatMoney(line.rateMinor, doc.currency) + " = " + formatMoney(amount, doc.currency));
   });
   if (calc.ok && calc.taxMinor) lines.push("Tax: " + formatMoney(calc.taxMinor, doc.currency));
@@ -1789,7 +1793,7 @@ function reminderText(doc, businessName, today) {
   if (!doc) return "";
   const day = today || todayIso();
   const when = doc.due ? (doc.due < day ? " was due " : " is due ") + prettyDate(doc.due) : " is open";
-  return "Hello " + doc.name + ",\n\nA friendly reminder that invoice " + (doc.number || "") + " for "
+  return "Hello " + (doc.name || "there") + ",\n\nA friendly reminder that invoice " + (doc.number || "") + " for "
     + formatMoney(balanceOf(doc), doc.currency) + when
     + ".\n\nThank you,\n" + (businessName || "");
 }
