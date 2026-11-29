@@ -104,24 +104,37 @@ function movement(doc) {
   };
 }
 
+// A tax rate in thousandths of a percent. Most rates are whole basis points (bps, hundredths of a
+// percent); a rate like Quebec's 9.975% QST needs the finer `milli` (9975) to be exact.
+function taxMilli(rate) {
+  return rate && Number.isSafeInteger(rate.milli) ? rate.milli : (rate ? rate.bps * 10 : 0);
+}
+
+function taxRateValid(rate) {
+  if (!rate) return false;
+  if (rate.milli != null) return Number.isSafeInteger(rate.milli) && rate.milli >= 0;
+  return Number.isSafeInteger(rate.bps) && rate.bps >= 0;
+}
+
 function taxParts(base, rates, inclusive) {
+  const shown = (rate) => taxMilli(rate) / 10;
   if (!rates.length || base <= 0) {
-    return { total: 0, parts: rates.map((rate) => ({ name: rate.name || "", bps: rate.bps, minor: 0 })) };
+    return { total: 0, parts: rates.map((rate) => ({ name: rate.name || "", bps: shown(rate), minor: 0 })) };
   }
   if (!inclusive) {
     const parts = rates.map((rate) => ({
       name: rate.name || "",
-      bps: rate.bps,
-      minor: divRoundHalfUp(BigInt(base) * BigInt(rate.bps), 10000n)
+      bps: shown(rate),
+      minor: divRoundHalfUp(BigInt(base) * BigInt(taxMilli(rate)), 100000n)
     }));
     return { total: parts.reduce((sum, part) => sum + part.minor, 0), parts };
   }
-  const combined = rates.reduce((sum, rate) => sum + rate.bps, 0);
-  const total = divRoundHalfUp(BigInt(base) * BigInt(combined), BigInt(10000 + combined));
-  const split = allocateLargestRemainder(total, rates.map((rate) => rate.bps));
+  const combined = rates.reduce((sum, rate) => sum + taxMilli(rate), 0);
+  const total = divRoundHalfUp(BigInt(base) * BigInt(combined), BigInt(100000 + combined));
+  const split = allocateLargestRemainder(total, rates.map((rate) => taxMilli(rate)));
   return {
     total,
-    parts: rates.map((rate, index) => ({ name: rate.name || "", bps: rate.bps, minor: split[index] }))
+    parts: rates.map((rate, index) => ({ name: rate.name || "", bps: shown(rate), minor: split[index] }))
   };
 }
 
@@ -164,7 +177,7 @@ function calculateDocument(doc) {
     const taxes = Array.isArray(line.taxes)
       ? line.taxes
       : (doc.taxBps ? [{ name: doc.taxName || "Tax", bps: doc.taxBps }] : []);
-    if (taxes.length > 2 || taxes.some((tax) => !tax || tax.bps < 0 || !Number.isSafeInteger(tax.bps))) {
+    if (taxes.length > 2 || taxes.some((tax) => !taxRateValid(tax))) {
       return { ok: false, error: "bad_line" };
     }
     let extendedMinor;
@@ -219,9 +232,9 @@ function calculateDocument(doc) {
   }
   let shippingTaxMinor = 0;
   if (doc.shippingTaxable && shippingMinor > 0) {
-    if (shippingTaxes.some((tax) => !tax || tax.bps < 0)) return { ok: false, error: "bad_line" };
+    if (shippingTaxes.some((tax) => !taxRateValid(tax))) return { ok: false, error: "bad_line" };
     shippingTaxes.forEach((tax) => {
-      shippingTaxMinor += divRoundHalfUp(BigInt(shippingMinor) * BigInt(tax.bps), 10000n);
+      shippingTaxMinor += divRoundHalfUp(BigInt(shippingMinor) * BigInt(taxMilli(tax)), 100000n);
     });
   }
 
@@ -1714,10 +1727,21 @@ function createInvoice(docs, fields, today) {
   if (!name) return { ok: false, error: "client" };
   const qtyBps = f.qtyBps;
   const rateMinor = f.rateMinor;
-  if (!Number.isSafeInteger(qtyBps) || qtyBps <= 0 || !Number.isSafeInteger(rateMinor) || rateMinor <= 0) {
+  const taxBps = Number.isSafeInteger(f.taxBps) && f.taxBps > 0 ? f.taxBps : 0;
+  // Taxes worked out for the person (taxRateFor) win over a single typed rate.
+  const lineTaxes = Array.isArray(f.taxes) && f.taxes.length <= 2 && f.taxes.every(taxRateValid)
+    ? f.taxes.filter((t) => taxMilli(t) > 0).map((t) => Object.assign({ name: t.name || f.taxName || "Tax" }, t.milli != null ? { milli: t.milli } : { bps: t.bps }))
+    : (taxBps ? [{ name: f.taxName || "Tax", bps: taxBps }] : []);
+  const given = Array.isArray(f.lines) && f.lines.length ? f.lines : [{ name: f.description, qtyBps, rateMinor }];
+  const lines = given.slice(0, 200).map((l) => ({
+    name: String((l && l.name) || f.description || "").trim().slice(0, 200) || "Services",
+    qtyBps: l && l.qtyBps,
+    rateMinor: l && l.rateMinor,
+    taxes: lineTaxes.map((t) => Object.assign({}, t))
+  }));
+  if (lines.some((l) => !Number.isSafeInteger(l.qtyBps) || l.qtyBps <= 0 || !Number.isSafeInteger(l.rateMinor) || l.rateMinor <= 0)) {
     return { ok: false, error: "line" };
   }
-  const taxBps = Number.isSafeInteger(f.taxBps) && f.taxBps > 0 ? f.taxBps : 0;
   const day = today || todayIso();
   const number = nextInvoiceNumber(docs);
   const doc = {
@@ -1734,14 +1758,10 @@ function createInvoice(docs, fields, today) {
     created: day,
     due: /^\d{4}-\d{2}-\d{2}$/.test(String(f.due || "")) ? f.due : shiftDate(day, 14),
     paidMinor: 0,
-    lines: [{
-      name: String(f.description || "").trim() || "Services",
-      qtyBps,
-      rateMinor,
-      taxes: taxBps ? [{ name: f.taxName || "Tax", bps: taxBps }] : []
-    }],
+    lines,
     go: "doc-view"
   };
+  if (typeof f.jobId === "string" && f.jobId) doc.jobId = f.jobId.slice(0, 120);
   const calc = calculateDocument(doc);
   if (!calc.ok) return { ok: false, error: calc.error };
   Object.assign(doc, { totalMinor: calc.totalMinor, balanceMinor: calc.balanceMinor, taxMinor: calc.taxMinor }, statusFor(doc, day));
@@ -2043,7 +2063,8 @@ function emptyBooks() {
     deleted: {},
     activity: [],
     budgets: cleanBudgets(null),
-    itinerary: []
+    itinerary: [],
+    jobs: []
   };
 }
 
@@ -2064,7 +2085,8 @@ function serializeBooks(state) {
     deleted: cleanDeleted(s.deleted),
     activity: cleanActivity(s.activity),
     budgets: cleanBudgets(s.budgets),
-    itinerary: cleanItinerary(s.itinerary)
+    itinerary: cleanItinerary(s.itinerary),
+    jobs: cleanJobs(s.jobs)
   });
 }
 
@@ -2089,7 +2111,8 @@ function restoreBooks(text) {
     deleted: cleanDeleted(raw.deleted),
     activity: cleanActivity(raw.activity),
     budgets: cleanBudgets(raw.budgets),
-    itinerary: cleanItinerary(raw.itinerary)
+    itinerary: cleanItinerary(raw.itinerary),
+    jobs: cleanJobs(raw.jobs)
   };
 }
 
@@ -2173,7 +2196,8 @@ function mergeBooks(local, server) {
     // Newest first, both devices' entries kept, capped.
     activity: unionById(mine.activity, theirs.activity).sort((a, b) => (a.at < b.at ? 1 : (a.at > b.at ? -1 : 0))).slice(0, ACTIVITY_MAX),
     budgets: mergeBudgets(mine.budgets, theirs.budgets),
-    itinerary: withoutDeleted(mergeItinerary(mine.itinerary, theirs.itinerary), deleted)
+    itinerary: withoutDeleted(mergeItinerary(mine.itinerary, theirs.itinerary), deleted),
+    jobs: withoutDeleted(mergeJobs(mine.jobs, theirs.jobs), deleted)
   };
 }
 
@@ -2593,6 +2617,16 @@ function straightenedSize(corners, maxWidth) {
 
 // ---- Reading the text off a scan ----
 // Money written any of the usual ways: $1,234.56 · 1 234,56 · 1234.56 · 1234
+// How many decimals the currency being read has: 2 for most, 0 for yen or won, 3 for the Gulf
+// dinars. The readers set it for the length of one read, so every amount comes back in that
+// currency's own smallest unit (¥1,234 is 1234; KWD 12.345 is 12345; $12.40 is 1240).
+let moneyExponent = 2;
+function withCurrency(currency, read) {
+  const before = moneyExponent;
+  moneyExponent = CURRENCIES[currency] ? CURRENCIES[currency].exponent : 2;
+  try { return read(); } finally { moneyExponent = before; }
+}
+
 function parseMoneyToken(text) {
   const raw = String(text || "").trim().replace(/[^\d.,-]/g, "");
   if (!/\d/.test(raw)) return null;
@@ -2601,19 +2635,25 @@ function parseMoneyToken(text) {
   const lastDot = body.lastIndexOf(".");
   const lastComma = body.lastIndexOf(",");
   const mark = Math.max(lastDot, lastComma);
-  let cents = "";
-  if (mark !== -1 && /^\d{1,2}$/.test(body.slice(mark + 1))) {
-    cents = body.slice(mark + 1).padEnd(2, "0");
+  const tail = mark === -1 ? "" : body.slice(mark + 1);
+  let frac = "";
+  // Decimals: one or two digits after the last mark, or three after a dot in a 3-decimal currency.
+  if (mark !== -1 && (/^\d{1,2}$/.test(tail) || (moneyExponent === 3 && mark === lastDot && /^\d{3}$/.test(tail)))) {
+    frac = tail;
     body = body.slice(0, mark);
   }
   const whole = body.replace(/[.,\s]/g, "");
   if (!/^\d+$/.test(whole)) return null;
-  const minor = Number(whole) * 100 + Number(cents || "0");
-  if (!Number.isSafeInteger(minor) || minor > 1e11) return null;
+  const scale = 10 ** moneyExponent;
+  const part = moneyExponent === 0 ? 0 : Number((frac + "000").slice(0, moneyExponent));
+  const minor = Number(whole) * scale + part;
+  if (!Number.isSafeInteger(minor) || minor > 1e11 * scale / 100) return null;
   return negative ? -minor : minor;
 }
 
-const MONEY_RE = /(?:[$£€¥]\s?)?\d{1,3}(?:[.,\s]\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?/g;
+// Thousands may be grouped by dot, comma, space, or apostrophe (Swiss 1'234.50), and India groups
+// by twos after the first three (1,23,456.00).
+const MONEY_RE = /(?:[$£€¥₹]\s?)?\d{1,3}(?:,\d{2}(?=,\d{2,3}))*(?:[.,\s'’]\d{3})*(?:[.,]\d{1,3})?|\d+(?:[.,]\d{1,3})?/g;
 
 function findMoney(line) {
   const out = [];
@@ -2651,18 +2691,20 @@ function parseLooseDate(text, today, dayFirst) {
     if (year < 100) year += 2000;
     let a = Number(slash[1]);
     let b = Number(slash[2]);
-    // 13 or more can only be the day, whatever the local habit is.
-    const monthFirst = b > 12 ? true : (a > 12 ? false : !dayFirst);
+    // 13 or more can only be the day, whatever the local habit is. A dotted date (05.03.2026) is
+    // day-first everywhere it is written.
+    const dotted = /^\d{1,2}\.\d{1,2}\./.test(slash[0]);
+    const monthFirst = b > 12 ? true : (a > 12 ? false : (dotted ? false : !dayFirst));
     return monthFirst ? pick(year, a, b) : pick(year, b, a);
   }
   return "";
 }
 
 // "Balance to Pay" and "Amount payable" are the amount to pay, like "Total".
-const TOTAL_WORDS = /\b(grand\s*total|balance\s*due|amount\s*due|total\s*due|balance\s*to\s*pay|amount\s*to\s*pay|total\s*to\s*pay|amount\s*payable|total\s*payable|total)\b/i;
+const TOTAL_WORDS = /\b(grand\s*total|balance\s*due|amount\s*due|total\s*due|balance\s*to\s*pay|amount\s*to\s*pay|total\s*to\s*pay|amount\s*payable|total\s*payable|total|summe|gesamt(?:betrag)?|betrag|montant|importe|totale|totaal)\b|合計|お会計|総額|合计/i;
 // Savings, promotions, rewards, and item counts are never the amount paid, even
 // when the line says "Total" ("Total Savings today is $2.40").
-const SKIP_TOTAL = /\b(sub\s*-?total|tax|vat|gst|tip|change|cash|tendered|discount|sav(?:e|ed|ing|ings)|promo(?:tion)?s?|coupons?|rewards?|points|items?|qty|quantity|count|units?)\b/i;
+const SKIP_TOTAL = /\b(sub\s*-?total|zwischensumme|sous-?total|subtotale|tax|vat|gst|hst|qst|pst|mwst|ust|tva|iva|btw|tip|trinkgeld|pourboire|propina|change|r[üu]ckgeld|wechselgeld|monnaie|cambio|cash|bar|tendered|discount|rabatt|remise|descuento|sav(?:e|ed|ing|ings)|promo(?:tion)?s?|coupons?|rewards?|points|items?|qty|quantity|count|units?)\b|小計|消費税|お釣り|預り/i;
 const NOT_A_NAME = /^[\s\d\W]*$/;
 
 // ---- Sturdier reading of what the camera's reader returns ----
@@ -2796,7 +2838,7 @@ function cleanLines(text) {
 
 // grand = the amount to pay. skip = tax, subtotal, tender. total = a plain total.
 function lineTotalKind(line) {
-  if (/grand\s*total|balance\s*due|amount\s*due|total\s*due|balance\s*to\s*pay|amount\s*to\s*pay|total\s*to\s*pay|amount\s*payable|total\s*payable|incl(?:uding)?\.?\s*(?:tax|vat|gst)|inc\.?\s*(?:tax|vat|gst)/i.test(line)) return "grand";
+  if (/grand\s*total|balance\s*due|amount\s*due|total\s*due|balance\s*to\s*pay|amount\s*to\s*pay|total\s*to\s*pay|amount\s*payable|total\s*payable|incl(?:uding)?\.?\s*(?:tax|vat|gst)|inc\.?\s*(?:tax|vat|gst)|total\s*ttc|gesamtbetrag|zu\s*zahlen|à\s*payer|a\s*pagar|totale\s*da\s*pagare|te\s*betalen|お支払|合計金額/i.test(line)) return "grand";
   if (SKIP_TOTAL.test(line)) return "skip";
   if (TOTAL_WORDS.test(line)) return "total";
   return "";
@@ -2941,7 +2983,11 @@ function plausibleReceiptDate(date, today) {
 }
 
 // Pulls merchant, total, and date off a shop receipt.
-function parseReceiptText(text, today, dayFirst) {
+function parseReceiptText(text, today, dayFirst, currency) {
+  return withCurrency(currency, () => readReceiptText(text, today, dayFirst));
+}
+
+function readReceiptText(text, today, dayFirst) {
   const lines = cleanLines(text);
   const found = { merchant: "", totalMinor: 0, date: "", category: "", fields: 0 };
   if (!lines.length) return found;
@@ -2949,8 +2995,8 @@ function parseReceiptText(text, today, dayFirst) {
   let totalMinor = readLabeledTotal(lines);
   // Subtotal plus tax checks the total. When the total and the sum disagree, the one the
   // card, debit, or cash line paid wins; failing that, a total below the sum is a misread.
-  const sub = labelledAmount(lines, /\bsub\s*-?total\b/i);
-  const tax = labelledAmount(lines, /\b(?:sales\s*)?(?:tax|vat|gst|hst)\b/i);
+  const sub = labelledAmount(lines, /\bsub\s*-?total\b|\bzwischensumme\b|\bsous-?total\b|\bsubtotale\b|小計/i);
+  const tax = labelledAmount(lines, /\b(?:sales\s*)?(?:tax|vat|gst|hst|qst|pst|mwst|ust|tva|iva|btw)\b|消費税/i);
   const tender = tenderAmounts(lines);
   const paidOf = (amount) => tender.indexOf(amount) !== -1;
   if (sub && tax > 0 && tax < sub) {
@@ -2980,6 +3026,11 @@ function parseReceiptText(text, today, dayFirst) {
     });
   }
   if (totalMinor > 0) { found.totalMinor = totalMinor; found.fields += 1; }
+  // The tax on the receipt (for VAT/GST claims and the books), only when it fits the total.
+  if (tax > 0 && totalMinor > 0 && tax < totalMinor) {
+    found.taxMinor = tax;
+    if (sub && sub + tax === totalMinor) found.subtotalMinor = sub;
+  }
 
   for (let i = 0; i < lines.length && !found.date; i++) {
     // "11/2O/2O26": the reader's O for 0 inside a date.
@@ -3008,7 +3059,11 @@ function parseReceiptText(text, today, dayFirst) {
 }
 
 // Pulls client, number, total, and due date off a paper invoice.
-function parseInvoiceText(text, today, dayFirst) {
+function parseInvoiceText(text, today, dayFirst, currency) {
+  return withCurrency(currency, () => readInvoiceText(text, today, dayFirst));
+}
+
+function readInvoiceText(text, today, dayFirst) {
   const lines = cleanLines(text);
   const found = { client: "", number: "", totalMinor: 0, due: "", email: "", phone: "", fields: 0 };
   if (!lines.length) return found;
@@ -3460,6 +3515,99 @@ Object.keys(COUNTRY_CURRENCY).forEach((country) => {
   if (!CURRENCIES[code]) CURRENCIES[code] = { exponent: currencyDigits(code) };
 });
 
+// ---- Automatic tax rates ----
+// Standard VAT / GST / sales tax rates as of 2026, in basis points (8.25% is 825). Only rates known
+// with confidence are listed; anywhere else the app asks for the rate rather than guess. A rate
+// pair is [goods, services] where they differ. Rates change: the editor always lets the person
+// type their own, and says which rate it used.
+const TAX_RATES_ASOF = "2026";
+const TAX_RATES = {
+  AT: 2000, BE: 2100, BG: 2000, HR: 2500, CY: 1900, CZ: 2100, DK: 2500, EE: 2400, FI: 2550, FR: 2000, DE: 1900,
+  GR: 2400, HU: 2700, IE: 2300, IT: 2200, LV: 2100, LT: 2100, LU: 1700, MT: 1800, NL: 2100, PL: 2300, PT: 2300,
+  RO: 2100, SK: 2300, SI: 2200, ES: 2100, SE: 2500, GB: 2000, NO: 2500, CH: 810, LI: 810, IS: 2400, MC: 2000,
+  AD: 450, RS: 2000, ME: 2100, MK: 1800, AL: 2000, BA: 1700, MD: 2000, UA: 2000, BY: 2000, RU: 2200, GE: 1800,
+  AM: 2000, AZ: 1800, TR: 2000, XK: 1800, KZ: 1600, UZ: 1200, KG: 1200,
+  MX: 1600, AR: 2100, CL: 1900, CO: 1900, PE: 1800, EC: 1500, UY: 2200, PY: 1000, BO: 1300, CR: 1300, PA: 700,
+  DO: 1800, GT: 1200, HN: 1500, SV: 1300, NI: 1500, JM: 1500, TT: 1250, BS: 1000, BB: 1750, PR: 1150,
+  AU: 1000, NZ: 1500, SG: 900, JP: 1000, KR: 1000, IN: 1800, ID: 1100, TH: 700, PH: 1200, VN: 1000, TW: 500,
+  BD: 1500, LK: 1800, NP: 1300, KH: 1000, LA: 1000, MN: 1000,
+  CN: [1300, 600], MY: [1000, 800],
+  AE: 500, SA: 1500, BH: 1000, OM: 500, IL: 1800, JO: 1600, EG: 1400, MA: 2000, TN: 1900, DZ: 1900,
+  ZA: 1500, NG: 750, KE: 1600, TZ: 1800, UG: 1800, RW: 1800, ET: 1500, ZM: 1600, BW: 1400, NA: 1500, MU: 1500,
+  SN: 1800, CI: 1800, CM: 1925, MZ: 1600, AO: 1400,
+  HK: 0, MO: 0, QA: 0, KW: 0
+};
+
+// US state rates (the state's own part; cities and counties often add more). Most states do not
+// tax most services; these four tax services broadly.
+const US_STATE_RATES = {
+  AL: 400, AK: 0, AZ: 560, AR: 650, CA: 725, CO: 290, CT: 635, DE: 0, DC: 600, FL: 600, GA: 400, HI: 400, ID: 600,
+  IL: 625, IN: 700, IA: 600, KS: 650, KY: 600, LA: 500, ME: 550, MD: 600, MA: 625, MI: 600, MN: 688, MS: 700,
+  MO: 423, MT: 0, NE: 550, NV: 685, NH: 0, NJ: 663, NM: 488, NY: 400, NC: 475, ND: 500, OH: 575, OK: 450, OR: 0,
+  PA: 600, RI: 700, SC: 600, SD: 420, TN: 700, TX: 625, UT: 610, VT: 600, VA: 530, WA: 650, WV: 600, WI: 500, WY: 400
+};
+const US_SERVICE_TAX_STATES = ["HI", "NM", "SD", "WV"];
+const US_STATE_NAMES = { AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut", DE: "Delaware", DC: "District of Columbia", FL: "Florida", GA: "Georgia", HI: "Hawaii", ID: "Idaho", IL: "Illinois", IN: "Indiana", IA: "Iowa", KS: "Kansas", KY: "Kentucky", LA: "Louisiana", ME: "Maine", MD: "Maryland", MA: "Massachusetts", MI: "Michigan", MN: "Minnesota", MS: "Mississippi", MO: "Missouri", MT: "Montana", NE: "Nebraska", NV: "Nevada", NH: "New Hampshire", NJ: "New Jersey", NM: "New Mexico", NY: "New York", NC: "North Carolina", ND: "North Dakota", OH: "Ohio", OK: "Oklahoma", OR: "Oregon", PA: "Pennsylvania", RI: "Rhode Island", SC: "South Carolina", SD: "South Dakota", TN: "Tennessee", TX: "Texas", UT: "Utah", VT: "Vermont", VA: "Virginia", WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming" };
+
+// Canada: GST or HST for everything; provincial sales tax on goods where a province has its own.
+// Quebec's QST also covers services.
+const CA_PROVINCE_RATES = {
+  AB: { gst: 500 }, NT: { gst: 500 }, NU: { gst: 500 }, YT: { gst: 500 },
+  ON: { hst: 1300 }, NB: { hst: 1500 }, NL: { hst: 1500 }, PE: { hst: 1500 }, NS: { hst: 1400 },
+  BC: { gst: 500, pst: 7000, pstName: "PST" }, SK: { gst: 500, pst: 6000, pstName: "PST" }, MB: { gst: 500, pst: 7000, pstName: "RST" },
+  QC: { gst: 500, pst: 9975, pstName: "QST", pstServices: true }
+};
+const CA_PROVINCE_NAMES = { AB: "Alberta", BC: "British Columbia", MB: "Manitoba", NB: "New Brunswick", NL: "Newfoundland and Labrador", NS: "Nova Scotia", NT: "Northwest Territories", NU: "Nunavut", ON: "Ontario", PE: "Prince Edward Island", QC: "Quebec", SK: "Saskatchewan", YT: "Yukon" };
+
+function taxRegions(country) {
+  const names = country === "US" ? US_STATE_NAMES : country === "CA" ? CA_PROVINCE_NAMES : null;
+  return names ? Object.keys(names).map((code) => ({ code, name: names[code] })).sort((a, b) => a.name.localeCompare(b.name)) : [];
+}
+
+function taxPercentText(bps) {
+  return String(Math.round(bps * 10) / 1000) + "%";
+}
+
+// The tax to put on a line, worked out for the person: where the business is, whether it is
+// registered to charge tax, and whether the line is a service or goods. Always says why, and
+// always gives the line's taxes ready to use (none, one, or a federal and a provincial one).
+function taxRateFor(settings) {
+  const found = taxRateRule(settings);
+  if (!found.taxes) found.taxes = found.bps > 0 ? [{ name: defaultTaxName(String((settings || {}).country || "")), bps: found.bps }] : [];
+  return found;
+}
+
+function taxRateRule(settings) {
+  const s = settings || {};
+  const country = String(s.country || "");
+  const kind = s.kind === "goods" ? "goods" : "service";
+  // "Sales tax" reads as "sales tax" mid-sentence; VAT, GST, and IVA stay as they are.
+  const name = defaultTaxName(country).replace(/^Sales tax$/, "sales tax").replace(/^Consumption tax$/, "consumption tax");
+  if (s.registered === false) return { bps: 0, known: true, label: "No " + name, note: "You are not registered to charge " + name + ", so none is added." };
+  if (country === "US") {
+    const st = String(s.region || "");
+    if (!US_STATE_NAMES[st]) return { bps: 0, known: false, label: "Choose your state", note: "Pick your state and the sales tax is filled in for you." };
+    const state = US_STATE_NAMES[st];
+    if (!US_STATE_RATES[st]) return { bps: 0, known: true, label: "No sales tax", note: state + " has no state sales tax." };
+    if (kind === "service" && US_SERVICE_TAX_STATES.indexOf(st) === -1) return { bps: 0, known: true, label: "Services not taxed", note: state + " does not tax most services. Switch to Goods for materials or products." };
+    return { bps: US_STATE_RATES[st], known: true, label: state + " " + taxPercentText(US_STATE_RATES[st]), note: state + "'s state rate. Many cities and counties add more; if yours does, type your full rate." };
+  }
+  if (country === "CA") {
+    const pr = String(s.region || "");
+    if (!CA_PROVINCE_RATES[pr]) return { bps: 0, known: false, label: "Choose your province", note: "Pick your province and GST/HST is filled in for you." };
+    const p = CA_PROVINCE_RATES[pr];
+    const taxes = p.hst ? [{ name: "HST", bps: p.hst }] : [{ name: "GST", bps: p.gst }];
+    if (p.pst && (kind === "goods" || p.pstServices)) taxes.push({ name: p.pstName, milli: p.pst });
+    const milli = taxes.reduce((sum, t) => sum + taxMilli(t), 0);
+    return { bps: milli / 10, taxes, known: true, label: CA_PROVINCE_NAMES[pr] + " " + taxes.map((t) => t.name + " " + taxPercentText(taxMilli(t) / 10)).join(" + "), note: "Federal and provincial tax on " + (kind === "goods" ? "goods" : "services") + " in " + CA_PROVINCE_NAMES[pr] + ", shown separately on the invoice." };
+  }
+  const rate = TAX_RATES[country];
+  if (rate == null) return { bps: 0, known: false, label: "Enter your rate", note: "Type your " + name + " rate; Simple Accountz does not have one on file for this country." };
+  const bps = Array.isArray(rate) ? rate[kind === "goods" ? 0 : 1] : rate;
+  if (!bps) return { bps: 0, known: true, label: "No " + name, note: "There is no " + name + " to add here." };
+  return { bps, known: true, label: name + " " + taxPercentText(bps), note: "The standard " + name + " rate (" + TAX_RATES_ASOF + "). Reduced rates apply to some items; type yours if so." };
+}
+
 function defaultTaxName(country) {
   if (TAX_NAMES[country]) return TAX_NAMES[country].en;
   if (country === "US") return "Sales tax";
@@ -3522,7 +3670,7 @@ function invoiceRows(doc) {
   (doc.lines || []).forEach((line) => {
     if (!line || line.header || line.rateMinor == null) return;
     const amountMinor = divRoundHalfUp(BigInt(line.qtyBps) * BigInt(line.rateMinor), 10000n);
-    const taxBps = (Array.isArray(line.taxes) ? line.taxes : []).reduce((t, tax) => t + (tax && tax.bps > 0 ? tax.bps : 0), 0);
+    const taxBps = (Array.isArray(line.taxes) ? line.taxes : []).reduce((t, tax) => t + (taxRateValid(tax) ? taxMilli(tax) / 10 : 0), 0);
     rows.push({
       description: String(line.name || doc.subtitle || "Services"),
       qty: String(line.qtyBps / 10000),
@@ -4340,7 +4488,7 @@ function parseBookingText(raw, today) {
 }
 
 // Open invoices past due, open invoices due soon, and trips, as one sorted list for the Calendar screen.
-function calendarEntries(docs, itinerary, today) {
+function calendarEntries(docs, itinerary, today, country) {
   const day = today || todayIso();
   const out = [];
   (Array.isArray(docs) ? docs : []).forEach((doc) => {
@@ -4351,7 +4499,130 @@ function calendarEntries(docs, itinerary, today) {
     const days = Math.max(1, daysBetween(entry.startDate, entry.endDate) + 1);
     out.push({ id: "trip-" + entry.id, date: entry.startDate, days, title: "Trip: " + entry.destination, notes: entry.notes, kind: "trip" });
   });
+  if (country) taxDueEntries(country, day, 2).forEach((entry) => out.push(entry));
   return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+}
+
+// ---- Jobs (called Matters for lawyers) ----
+// Every invoice, expense, and drive can be tagged to a job; each job then shows money in, money
+// out, profit, its budget, and (for a lawyer's retainer) what is left. Kept with the books.
+function cleanJob(raw) {
+  if (!raw || typeof raw !== "object" || typeof raw.id !== "string" || !raw.id || raw.id.length > 120) return null;
+  const name = String(raw.name || "").trim().slice(0, 80);
+  if (!name) return null;
+  const money = (v) => (Number.isSafeInteger(v) && v > 0 ? v : 0);
+  return {
+    id: raw.id, name,
+    client: String(raw.client || "").trim().slice(0, 80),
+    budgetMinor: money(raw.budgetMinor),
+    retainerMinor: money(raw.retainerMinor),
+    markupBps: Number.isSafeInteger(raw.markupBps) && raw.markupBps >= 0 && raw.markupBps <= 10000 ? raw.markupBps : 0,
+    status: raw.status === "closed" ? "closed" : "open",
+    created: ISO_DATE.test(raw.created) ? raw.created : ""
+  };
+}
+
+function cleanJobs(raw) {
+  const seen = {};
+  return (Array.isArray(raw) ? raw : []).map(cleanJob).filter((j) => {
+    if (!j || seen[j.id]) return false;
+    seen[j.id] = true;
+    return true;
+  }).slice(0, 500);
+}
+
+function mergeJobs(mine, theirs) {
+  return cleanJobs(unionById(mine, theirs));
+}
+
+function newJob(fields, today) {
+  const f = fields || {};
+  return cleanJob(Object.assign({}, f, { id: uniqueId("job"), status: "open", created: today || todayIso() }));
+}
+
+function openJobs(jobs) {
+  return cleanJobs(jobs).filter((j) => j.status === "open");
+}
+
+// Money in, money out, and what is left, for one job. Drafts are not billed yet.
+function jobSummary(job, docs, transactions) {
+  const invoices = (docs || []).filter((d) => d && d.type === "invoice" && d.jobId === job.id && !d.closed && ISSUED_STORED.indexOf(d.stored) !== -1);
+  const calcs = invoices.map((d) => calculateDocument(d)).filter((c) => c.ok);
+  const billedMinor = calcs.reduce((sum, c) => sum + c.totalMinor, 0);
+  // Tax collected belongs to the tax office, not the business: profit is worked out before tax.
+  const netBilledMinor = calcs.reduce((sum, c) => sum + c.totalMinor - c.taxMinor - (c.shippingTaxMinor || 0), 0);
+  const paidMinor = invoices.reduce((sum, d) => sum + (Number.isSafeInteger(d.paidMinor) ? d.paidMinor : 0), 0);
+  const costs = (transactions || []).filter((t) => t && t.kind === "out" && t.jobId === job.id && Number.isSafeInteger(t.amountMinor));
+  const costMinor = costs.reduce((sum, t) => sum + Math.abs(t.amountMinor), 0);
+  const unbilled = costs.filter((t) => !t.billedDocId);
+  const out = {
+    invoices: invoices.length, billedMinor, netBilledMinor, paidMinor, owedMinor: Math.max(0, billedMinor - paidMinor),
+    costMinor, unbilledCosts: unbilled.length, unbilledMinor: unbilled.reduce((sum, t) => sum + Math.abs(t.amountMinor), 0),
+    profitMinor: netBilledMinor - costMinor,
+    budgetUsedPct: job.budgetMinor ? Math.round((costMinor * 100) / job.budgetMinor) : null,
+    retainerLeftMinor: job.retainerMinor ? job.retainerMinor - billedMinor : null
+  };
+  out.overBudget = !!job.budgetMinor && costMinor > job.budgetMinor;
+  out.retainerLow = !!job.retainerMinor && out.retainerLeftMinor < Math.round(job.retainerMinor / 5);
+  return out;
+}
+
+// A job's unbilled costs as invoice lines, at cost plus the job's markup (materials passed on).
+function jobCostLines(job, transactions) {
+  const markup = job.markupBps || 0;
+  return (transactions || []).filter((t) => t && t.kind === "out" && t.jobId === job.id && !t.billedDocId && Number.isSafeInteger(t.amountMinor) && t.amountMinor !== 0)
+    .map((t) => ({
+      txId: t.id,
+      name: String(t.name || "Materials").slice(0, 120) + (markup ? " (+" + taxPercentText(markup) + ")" : ""),
+      qtyBps: 10000,
+      rateMinor: divRoundHalfUp(BigInt(Math.abs(t.amountMinor)) * BigInt(10000 + markup), 10000n)
+    }));
+}
+
+// ---- Setting money aside for income tax ----
+// The share of this quarter's money in to keep for tax. A plain estimate the person sets; it is
+// not tax advice, and the app says so.
+const SET_ASIDE_DEFAULT_BPS = 2500;
+function quarterBounds(today) {
+  const day = today || todayIso();
+  const y = Number(day.slice(0, 4));
+  const q = Math.floor((Number(day.slice(5, 7)) - 1) / 3);
+  const start = y + "-" + String(q * 3 + 1).padStart(2, "0") + "-01";
+  return { start, end: shiftDate(addMonths(start, 3), -1) };
+}
+
+function taxSetAside(transactions, today, bps) {
+  const rate = Number.isSafeInteger(bps) && bps >= 0 && bps <= 6000 ? bps : SET_ASIDE_DEFAULT_BPS;
+  const { start, end } = quarterBounds(today);
+  const inMinor = (transactions || []).filter((t) => t && t.kind === "in" && Number.isSafeInteger(t.amountMinor) && t.date >= start && t.date <= end)
+    .reduce((sum, t) => sum + Math.abs(t.amountMinor), 0);
+  return { start, end, bps: rate, inMinor, setAsideMinor: divRoundHalfUp(BigInt(inMinor) * BigInt(rate), 10000n) };
+}
+
+// When income tax payments fall due, for the countries where they are fixed dates every year.
+const TAX_DUE_DATES = {
+  US: { name: "Estimated tax payment (IRS Form 1040-ES)", dates: ["01-15", "04-15", "06-15", "09-15"] },
+  CA: { name: "Income tax instalment (CRA)", dates: ["03-15", "06-15", "09-15", "12-15"] },
+  GB: { name: "Self Assessment payment (HMRC)", dates: ["01-31", "07-31"] },
+  AU: { name: "Quarterly BAS due (ATO)", dates: ["02-28", "04-28", "07-28", "10-28"] }
+};
+
+function taxDueEntries(country, today, count) {
+  const row = TAX_DUE_DATES[country];
+  if (!row) return [];
+  const day = today || todayIso();
+  const y = Number(day.slice(0, 4));
+  const all = [];
+  [y, y + 1].forEach((year) => row.dates.forEach((md) => { const d = year + "-" + md; if (d >= day) all.push(d); }));
+  return all.sort().slice(0, count || 2).map((date) => ({ id: "tax-" + country + "-" + date, date, days: 1, title: row.name, notes: "A due date from Simple Accountz. If it falls on a weekend or holiday it may move; check with your tax office.", kind: "tax" }));
+}
+
+// ---- Paying people back (HR, and anyone who bought something for the business) ----
+function reimbursementsOwed(transactions) {
+  const owed = (transactions || []).filter((t) => t && t.kind === "out" && t.reimburse && t.reimburse.status === "owed" && Number.isSafeInteger(t.amountMinor));
+  const byPerson = {};
+  owed.forEach((t) => { const who = String(t.reimburse.to || "Someone").slice(0, 80); byPerson[who] = (byPerson[who] || 0) + Math.abs(t.amountMinor); });
+  return { items: owed, totalMinor: owed.reduce((sum, t) => sum + Math.abs(t.amountMinor), 0), byPerson };
 }
 
 function cleanBudgets(raw) {
@@ -4595,12 +4866,12 @@ function canAfford(transactions, budget, today, currency, kind, amountMinor) {
 const PLAN_ORDER = ["free", "essentials", "plus", "premium"];
 const PLAN_NAMES = { free: "Free", essentials: "Essentials", plus: "Plus", premium: "Premium", owner: "Owner" };
 const PLAN_LIMITS = {
-  free: { scans: 8, budgetLines: 4, goals: 1, tips: 2, chartMonths: 3, questions: 8, exportBooks: false },
-  essentials: { scans: 40, budgetLines: 8, goals: 3, tips: 5, chartMonths: 6, questions: 40, exportBooks: true },
-  plus: { scans: 200, budgetLines: 99, goals: 10, tips: 99, chartMonths: 12, questions: 999, exportBooks: true },
-  premium: { scans: 9999, budgetLines: 99, goals: 20, tips: 99, chartMonths: 12, questions: 9999, exportBooks: true },
+  free: { scans: 8, budgetLines: 4, goals: 1, tips: 2, chartMonths: 3, questions: 8, exportBooks: false, jobs: 2, jobBilling: false },
+  essentials: { scans: 40, budgetLines: 8, goals: 3, tips: 5, chartMonths: 6, questions: 40, exportBooks: true, jobs: 10, jobBilling: false },
+  plus: { scans: 200, budgetLines: 99, goals: 10, tips: 99, chartMonths: 12, questions: 999, exportBooks: true, jobs: 999, jobBilling: true },
+  premium: { scans: 9999, budgetLines: 99, goals: 20, tips: 99, chartMonths: 12, questions: 9999, exportBooks: true, jobs: 9999, jobBilling: true },
   // The owner's own account: everything Premium has, without limits, plus the admin area.
-  owner: { scans: Infinity, budgetLines: Infinity, goals: Infinity, tips: Infinity, chartMonths: 12, questions: Infinity, exportBooks: true }
+  owner: { scans: Infinity, budgetLines: Infinity, goals: Infinity, tips: Infinity, chartMonths: 12, questions: Infinity, exportBooks: true, jobs: Infinity, jobBilling: true }
 };
 // Extras that can be bought on their own, once store purchases are connected.
 const ADDONS = [
@@ -4649,6 +4920,16 @@ function upgradeCopy(reason, context) {
       title: "You have used your " + (c.limit || 8) + " free auto-fills this month",
       body: "Your photos are still saved, and you can type the details yourself. Plus reads receipts and invoices for you, up to " + planLimits("plus").scans + " a month.",
       bullets: ["Auto-fill from every receipt and invoice", "A full budget with goals and the whole coach", "Spreadsheet and accounting exports"]
+    },
+    jobs: {
+      title: "More jobs are on " + (c.need === "essentials" ? "Essentials" : "Plus"),
+      body: "You have " + (c.limit || 2) + " open jobs on Free. Track every job's billed, costs, and profit with a paid plan, or close a finished job to make room.",
+      bullets: ["Profit for every job and matter", "Bill materials at cost plus your markup", "Retainer balances with a low-balance warning"]
+    },
+    jobBilling: {
+      title: "Bill a job's costs in one tap with Plus",
+      body: "Plus turns a job's receipts into an invoice at cost plus your markup, with the tax worked out, and marks them billed so nothing is charged twice.",
+      bullets: ["Materials billed at cost plus markup", "Tax filled in for you", "Nothing billed twice"]
     },
     budgetLines: {
       title: "A fuller budget is on Plus",
@@ -4858,7 +5139,7 @@ const SA = {
   mapLink,
   cleanTrip,
   cleanItineraryEntry, cleanItinerary, mergeItinerary, newItineraryEntry, upcomingItinerary, travelSearchLinks,
-  icsEscape, icsDate, icsFold, icsEvent, icsCalendar, calendarEntries, calendarFileLink, parseBookingText, CALENDAR_MAX, googleCalendarLink, outlookCalendarLink, gmailComposeLink, outlookComposeLink,
+  icsEscape, icsDate, icsFold, icsEvent, icsCalendar, calendarEntries, calendarFileLink, parseBookingText, CALENDAR_MAX, googleCalendarLink, outlookCalendarLink, gmailComposeLink, outlookComposeLink, taxRateFor, taxRegions, taxPercentText, taxMilli, cleanJob, cleanJobs, mergeJobs, newJob, openJobs, jobSummary, jobCostLines, quarterBounds, taxSetAside, taxDueEntries, reimbursementsOwed, SET_ASIDE_DEFAULT_BPS, TAX_RATES, US_STATE_RATES, CA_PROVINCE_RATES,
   convexHull,
   minAreaRect,
   DEMO_AUTH_CODE,

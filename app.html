@@ -753,6 +753,10 @@
   .wx-day.on { background: var(--lime, #9fe870); border-color: transparent; }
   .cal-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 20px; }
   .cal-links a, #cal-all-link { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+  .check-row { display: flex; align-items: center; gap: 8px; margin: 6px 0 12px; font-size: 14px; }
+  .check-row input { width: 20px; height: 20px; }
+  .field select { width: 100%; font: inherit; padding: 12px; border-radius: 14px; border: 1px solid rgba(22,51,0,.2); background: #fff; color: inherit; }
+  .tax-tag { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--linen); margin-left: 6px; }
   .wx-fact { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid rgba(22,51,0,.1); }
   .nav-apps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
   .nav-app { display: block; padding: 10px 8px; border-radius: 14px; border: 1px solid rgba(127,127,127,.3); background: var(--paper, #fff); color: inherit; font: inherit; text-align: center; text-decoration: none; cursor: pointer; }
@@ -1086,6 +1090,8 @@
         <button class="go biz-only" data-go="clients" onclick="goFromDrawer('clients')">Clients</button>
         <button class="go" data-go="hours" onclick="goFromDrawer('hours')">Job timer</button>
         <button class="go" data-go="mileage" onclick="goFromDrawer('mileage')">Drives</button>
+        <button class="go biz-only" data-go="jobs" onclick="goFromDrawer('jobs')">Jobs and matters</button>
+        <button class="go biz-only" data-go="reimburse" onclick="goFromDrawer('reimburse')">Paying people back</button>
         <button class="go" data-go="camera" onclick="goFromDrawer('camera')">Scan a receipt</button>
         <div class="drawer-label">Books</div>
         <button class="go" data-go="reports" onclick="goFromDrawer('reports')">Reports and spreadsheets</button>
@@ -1154,6 +1160,8 @@
           <button class="card" onclick="openInsight('out')"><span class="note">Money out</span><strong id="card-out">$420.00</strong><p>Tap for details</p></button>
           <button class="card" onclick="openBudget('home')"><span class="note">Budget</span><strong>Plan</strong><p>Limits, goals, and tips</p></button>
           <button class="card" onclick="show('banks')"><span class="note">Linked</span><strong id="card-linked">2</strong><p>Bank and card</p></button>
+          <button class="card" onclick="show('jobs')"><span class="note">Jobs</span><strong id="card-jobs">0</strong><p id="card-jobs-sub">Profit by job</p></button>
+          <button class="card" onclick="show('jobs')"><span class="note">Set aside for tax</span><strong id="card-setaside">$0.00</strong><p id="card-setaside-sub">This quarter</p></button>
         </div>
         <div class="section-label">Recent</div>
         <div class="upsell-home" data-upsell hidden></div>
@@ -1486,7 +1494,13 @@
         <div class="field"><label>Description</label><input id="draft-desc" value="Description"></div>
         <div class="field"><label>Quantity</label><input id="draft-qty" value="1" inputmode="decimal"></div>
         <div class="field"><label>Rate</label><input id="draft-rate" value="0" inputmode="decimal"></div>
-        <div class="field"><label>Tax %</label><input id="draft-tax" value="0" inputmode="decimal"></div>
+        <div class="field"><label>What you are billing for</label><div class="seg lime" id="draft-kind"><button type="button" data-kind="service" class="on" onclick="setDraftKind('service')">Service or labor</button><button type="button" data-kind="goods" onclick="setDraftKind('goods')">Goods or materials</button></div></div>
+        <div class="field" id="draft-region-field" hidden><label id="draft-region-label">State</label><select id="draft-region" onchange="setTaxRegion(this.value)"></select></div>
+        <label class="check-row"><input type="checkbox" id="draft-registered" checked onchange="setTaxRegistered(this.checked)"> <span id="draft-registered-label">I charge sales tax</span></label>
+        <div class="field"><label>Tax % <span class="tax-tag" id="draft-tax-tag">Automatic</span></label><input id="draft-tax" value="0" inputmode="decimal"></div>
+        <p class="note" id="draft-tax-note"></p>
+        <button type="button" class="textlink" id="draft-tax-auto" onclick="useAutomaticTax()" hidden>Use the automatic rate again</button>
+        <div class="field"><label>Job (optional)</label><select id="draft-job"></select></div>
         <p class="note" id="draft-math">The total updates as you type.</p>
         <p class="note">Tap Save draft to keep it. Send stays off until a client and a line are filled in.</p>
         <div style="height:88px"></div>
@@ -1693,6 +1707,9 @@
         <div class="field"><label>Date</label><input id="expense-date" value="Nov 18, 2026" data-iso="2026-11-18" readonly></div>
         <div class="field"><label>Total</label><input id="expense-total" value="$186.40"></div>
         <div class="field"><label>Category</label><input id="expense-category" value="Materials" list="expense-cats"><datalist id="expense-cats"></datalist></div>
+        <div class="field"><label>Job (optional)</label><select id="expense-job"></select></div>
+        <label class="check-row"><input type="checkbox" id="expense-reimburse" onchange="document.getElementById('expense-reimburse-to').hidden = !this.checked"> Someone paid for this and needs paying back</label>
+        <div class="field" id="expense-reimburse-to" hidden><label>Who to pay back</label><input id="expense-reimburse-name" placeholder="Their name" maxlength="80"></div>
         <button class="textlink danger-link" id="expense-delete" onclick="deleteExpense()" hidden>Delete this expense</button>
         <div style="height:88px"></div>
         <div class="sticky">
@@ -1870,6 +1887,7 @@
         <div class="field"><label id="mile-label">Miles</label><input id="mile-miles" inputmode="decimal" placeholder="12.5" oninput="mileMath()"></div>
         <div class="field"><label id="mile-rate-label">Rate per mile</label><input id="mile-rate" inputmode="decimal" placeholder="0.70" oninput="mileMath()"></div>
         <div class="field"><label>What for</label><input id="mile-purpose" placeholder="Site visit, supply run" maxlength="80"></div>
+        <div class="field"><label>Job (optional)</label><select id="mile-job"></select></div>
         <div class="field"><label>Date</label><input id="mile-date" type="date"></div>
         <p class="note" id="mile-math"></p>
         <div class="section-label">Recent drives</div>
@@ -1993,6 +2011,52 @@
           <button class="pill-outline" onclick="newCalendarEvent()">New event</button>
           <button class="pill" onclick="downloadCalendar()">Add all to calendar</button>
         </div>
+      </section>
+
+      <section class="screen no-tabs" id="jobs">
+        <button class="back" onclick="show('home')">Back</button>
+        <div class="top"><h2 class="title">Jobs and matters</h2></div>
+        <p class="note">Tag invoices, receipts, and drives to a job (a matter, for a lawyer) and see what each one really makes: billed, costs, profit, budget, and any retainer left.</p>
+        <div class="card" id="setaside-card">
+          <h3 id="setaside-amount">$0.00</h3>
+          <p id="setaside-sub">to set aside for tax this quarter</p>
+          <div class="field"><label>Share of money in to keep for tax (%)</label><input id="setaside-rate" inputmode="decimal" onchange="saveSetAsideRate(this.value)"></div>
+          <p class="note">An estimate you set, not tax advice. Many self-employed people keep 25 to 30%.</p>
+        </div>
+        <div id="job-list"></div>
+        <div class="section-label">New job or matter</div>
+        <div class="field"><label>Name</label><input id="job-name" placeholder="Kitchen remodel, Smith v. Jones" maxlength="80"></div>
+        <div class="field"><label>Client (optional)</label><input id="job-client" maxlength="80"></div>
+        <div class="field"><label>Budget (optional)</label><input id="job-budget" inputmode="decimal" placeholder="0.00"></div>
+        <div class="field"><label>Retainer received (optional)</label><input id="job-retainer" inputmode="decimal" placeholder="0.00"></div>
+        <div class="field"><label>Markup on materials (%, optional)</label><input id="job-markup" inputmode="decimal" placeholder="0"></div>
+        <button class="pill" onclick="addJob()" style="margin:10px 0 24px">Add job</button>
+      </section>
+
+      <section class="screen no-tabs" id="job-detail">
+        <button class="back" onclick="show('jobs')">Back</button>
+        <div class="top"><h2 class="title" id="jd-name">Job</h2></div>
+        <p class="note" id="jd-client"></p>
+        <div class="hero">
+          <div class="kicker">Profit so far</div>
+          <p class="amount" id="jd-profit">$0.00</p>
+          <p style="margin:0;color:var(--linen)" id="jd-sub"></p>
+        </div>
+        <div class="card" id="jd-facts"></div>
+        <p class="note" id="jd-warn" hidden></p>
+        <div class="dv-actions">
+          <button class="pill" id="jd-bill" onclick="billJobCosts()">Bill costs to the client</button>
+          <button class="pill-outline" onclick="newInvoiceForJob()">New invoice for this job</button>
+          <button class="textlink danger-link" id="jd-close" onclick="closeJob()">Close this job</button>
+        </div>
+      </section>
+
+      <section class="screen no-tabs" id="reimburse">
+        <button class="back" onclick="show('home')">Back</button>
+        <div class="top"><h2 class="title">Paying people back</h2></div>
+        <p class="note">Receipts someone paid for themselves (an employee, a partner) that the business owes back. Tick the box on an expense to add it here.</p>
+        <div class="hero"><div class="kicker">Owed</div><p class="amount" id="rb-total">$0.00</p><p style="margin:0;color:var(--linen)" id="rb-sub"></p></div>
+        <div id="rb-list"></div>
       </section>
 
       <section class="screen no-tabs" id="cal-add">
@@ -3725,9 +3789,15 @@
   function loadPlan() {
     try {
       const raw = JSON.parse(localStorage.getItem(PLAN_KEY) || "null");
-      if (raw && SA.PLAN_ORDER.indexOf(raw.tier) !== -1) return { tier: raw.tier, until: Number(raw.until) || 0, source: String(raw.source || ""), trialAvailable: raw.trialAvailable !== false };
+      if (raw && knownTier(raw.tier)) return { tier: raw.tier, until: Number(raw.until) || 0, source: String(raw.source || ""), trialAvailable: raw.trialAvailable !== false };
     } catch (error) {}
     return { tier: "free", until: 0, source: "", trialAvailable: true };
+  }
+
+  // Owner is not for sale (it is not in PLAN_ORDER), but it is a real plan the server hands the
+  // owner's account, so it must be taken, kept, and honored like any other.
+  function knownTier(tier) {
+    return tier === "owner" || SA.PLAN_ORDER.indexOf(tier) !== -1;
   }
 
   function savePlan() {
@@ -3735,15 +3805,21 @@
   }
 
   function takePlan(fromServer) {
-    if (!fromServer || SA.PLAN_ORDER.indexOf(fromServer.tier) === -1) return;
+    if (!fromServer || !knownTier(fromServer.tier)) return;
     plan = { tier: fromServer.tier, until: Number(fromServer.until) || 0, source: String(fromServer.source || ""), trialAvailable: fromServer.trialAvailable !== false };
     savePlan();
   }
 
-  // The plan in force right now. A trial that has run out is Free again, even offline.
+  // The plan in force right now. A trial that has run out is Free again, even offline. The owner
+  // never runs out and is above every plan, so nothing is ever locked or sold to them.
   function currentTier() {
     if (!LIVE) return "premium";
+    if (plan.tier === "owner" || isOwner()) return "owner";
     return plan.tier !== "free" && plan.until > Date.now() ? plan.tier : "free";
+  }
+
+  function noUpsell() {
+    return currentTier() === "owner";
   }
 
   function usageNow() {
@@ -3770,6 +3846,7 @@
   }
 
   function openUpgrade(reason, context) {
+    if (noUpsell()) return;
     const copy = SA.upgradeCopy(reason, context);
     document.getElementById("up-title").textContent = copy.title;
     document.getElementById("up-body").textContent = copy.body;
@@ -3872,7 +3949,7 @@
     if (!sub) return;
     const tier = currentTier();
     const left = SA.trialDaysLeft(plan, Date.now());
-    sub.textContent = tier === "free" ? "Free · tap to see what Plus adds" : SA.PLAN_NAMES[tier] + (left ? " trial · " + left + (left === 1 ? " day" : " days") + " left" : "");
+    sub.textContent = tier === "owner" ? "Owner · everything included, nothing to buy" : tier === "free" ? "Free · tap to see what Plus adds" : SA.PLAN_NAMES[tier] + (left ? " trial · " + left + (left === 1 ? " day" : " days") + " left" : "");
   }
 
   // The nudge on Home: what the plan would do for this person, in their own numbers. Dismissible.
@@ -3880,7 +3957,7 @@
     document.querySelectorAll("[data-upsell]").forEach((host) => {
       host.innerHTML = "";
       host.hidden = true;
-      if (!LIVE) return;
+      if (!LIVE || noUpsell()) return;
       const tier = currentTier();
       const left = SA.trialDaysLeft(plan, Date.now());
       let title = "", body = "", main = "", mainAction = null, dismissible = true;
@@ -3927,6 +4004,215 @@
         host.appendChild(x);
       }
     });
+  }
+
+  // ---- Jobs and matters ----
+  let jobs = [];
+  let viewingJobId = "";
+  let editorJobId = "";
+  const SETASIDE_KEY = "simpleaccountz.setaside.v1";
+
+  function fillJobSelect(id, selected) {
+    const select = document.getElementById(id);
+    if (!select) return;
+    select.innerHTML = "";
+    const none = document.createElement("option");
+    none.value = "";
+    none.textContent = "No job";
+    select.appendChild(none);
+    SA.openJobs(jobs).forEach((j) => { const o = document.createElement("option"); o.value = j.id; o.textContent = j.name + (j.client ? " \u00b7 " + j.client : ""); select.appendChild(o); });
+    select.value = selected && SA.openJobs(jobs).some((j) => j.id === selected) ? selected : "";
+  }
+
+  function moneyInput(id) {
+    const exponent = SA.CURRENCIES[businessCurrency] ? SA.CURRENCIES[businessCurrency].exponent : 2;
+    const raw = ((document.getElementById(id) || {}).value || "").trim();
+    if (!raw) return { ok: true, value: 0 };
+    return SA.parseDecimalToScale(raw.replace(/[^\d.,]/g, ""), exponent);
+  }
+
+  function addJob() {
+    const name = ((document.getElementById("job-name") || {}).value || "").trim();
+    if (!name) { showPull("Give the job a name."); return; }
+    if (!gate("jobs", SA.openJobs(jobs).length, "jobs")) return;
+    const budget = moneyInput("job-budget");
+    const retainer = moneyInput("job-retainer");
+    const markup = SA.parseDecimalToScale(((document.getElementById("job-markup") || {}).value || "0").trim() || "0", 2);
+    if (!budget.ok || !retainer.ok || !markup.ok) { showPull("Use numbers only for the budget, retainer, and markup."); return; }
+    const job = SA.newJob({ name, client: (document.getElementById("job-client") || {}).value, budgetMinor: budget.value, retainerMinor: retainer.value, markupBps: markup.value }, SA.LEDGER_TODAY);
+    if (!job) return;
+    jobs = jobs.concat([job]);
+    ["job-name", "job-client", "job-budget", "job-retainer", "job-markup"].forEach((id) => { const n = document.getElementById(id); if (n) n.value = ""; });
+    saveBooks();
+    renderJobs();
+    showPull(job.name + " added. Tag invoices, receipts, and drives to it.");
+  }
+
+  function renderJobs() {
+    const list = document.getElementById("job-list");
+    const open = SA.openJobs(jobs);
+    const card = document.getElementById("card-jobs");
+    if (card) card.textContent = String(open.length);
+    const totalProfit = open.reduce((sum, j) => sum + SA.jobSummary(j, docs, transactions).profitMinor, 0);
+    const cardSub = document.getElementById("card-jobs-sub");
+    if (cardSub) cardSub.textContent = open.length ? SA.formatMoney(totalProfit, businessCurrency) + " profit" : "Profit by job";
+    renderSetAside();
+    ["expense-job", "mile-job"].forEach((id) => { const n = document.getElementById(id); fillJobSelect(id, n ? n.value : ""); });
+    if (!list) return;
+    list.innerHTML = "";
+    if (!open.length) {
+      const p = document.createElement("p");
+      p.className = "note";
+      p.textContent = "No jobs yet. Add one below.";
+      list.appendChild(p);
+      return;
+    }
+    open.forEach((job) => {
+      const sum = SA.jobSummary(job, docs, transactions);
+      const row = document.createElement("button");
+      row.className = "card";
+      row.style.cssText = "display:block;width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer";
+      row.innerHTML = "<h3></h3><p></p><p class=\"note\"></p>";
+      row.children[0].textContent = job.name + (job.client ? " \u00b7 " + job.client : "");
+      row.children[1].textContent = "Profit " + SA.formatMoney(sum.profitMinor, businessCurrency) + " \u00b7 billed " + SA.formatMoney(sum.billedMinor, businessCurrency) + " \u00b7 costs " + SA.formatMoney(sum.costMinor, businessCurrency);
+      row.children[2].textContent = [sum.budgetUsedPct != null ? sum.budgetUsedPct + "% of budget used" : "", sum.retainerLeftMinor != null ? "Retainer left " + SA.formatMoney(sum.retainerLeftMinor, businessCurrency) : "", sum.unbilledCosts ? sum.unbilledCosts + " costs not billed yet" : ""].filter(Boolean).join(" \u00b7 ");
+      row.onclick = () => openJob(job.id);
+      list.appendChild(row);
+    });
+  }
+
+  function openJob(id) {
+    viewingJobId = id;
+    renderJobDetail();
+    show("job-detail");
+  }
+
+  function renderJobDetail() {
+    const job = jobs.find((j) => j.id === viewingJobId);
+    if (!job) return;
+    const sum = SA.jobSummary(job, docs, transactions);
+    const put = (id, text) => { const n = document.getElementById(id); if (n) n.textContent = text; };
+    put("jd-name", job.name);
+    put("jd-client", job.client ? "Client: " + job.client : "");
+    put("jd-profit", SA.formatMoney(sum.profitMinor, businessCurrency));
+    put("jd-sub", "Billed " + SA.formatMoney(sum.netBilledMinor, businessCurrency) + " before tax, minus costs of " + SA.formatMoney(sum.costMinor, businessCurrency));
+    const facts = document.getElementById("jd-facts");
+    if (facts) {
+      facts.innerHTML = "";
+      [["Invoices", String(sum.invoices)], ["Billed (with tax)", SA.formatMoney(sum.billedMinor, businessCurrency)], ["Paid", SA.formatMoney(sum.paidMinor, businessCurrency)], ["Still owed", SA.formatMoney(sum.owedMinor, businessCurrency)],
+        ["Costs", SA.formatMoney(sum.costMinor, businessCurrency)], ["Costs not billed yet", SA.formatMoney(sum.unbilledMinor, businessCurrency)],
+        ["Budget", job.budgetMinor ? SA.formatMoney(job.budgetMinor, businessCurrency) + " (" + sum.budgetUsedPct + "% used)" : "None set"],
+        ["Retainer left", job.retainerMinor ? SA.formatMoney(sum.retainerLeftMinor, businessCurrency) + " of " + SA.formatMoney(job.retainerMinor, businessCurrency) : "None"],
+        ["Markup on materials", job.markupBps ? SA.taxPercentText(job.markupBps) : "None"]].forEach(([k, v]) => {
+        const r = document.createElement("div");
+        r.className = "wx-fact";
+        r.innerHTML = '<span class="name"></span><span class="amt"></span>';
+        r.children[0].textContent = k;
+        r.children[1].textContent = v;
+        facts.appendChild(r);
+      });
+    }
+    const warn = document.getElementById("jd-warn");
+    if (warn) {
+      const lines = [sum.overBudget ? "Costs are over the budget." : "", sum.retainerLow ? "The retainer is running low: ask the client for more before billing past it." : ""].filter(Boolean);
+      warn.hidden = !lines.length;
+      warn.textContent = lines.join(" ");
+    }
+    const bill = document.getElementById("jd-bill");
+    if (bill) { bill.hidden = !sum.unbilledCosts; bill.textContent = "Bill " + sum.unbilledCosts + " cost" + (sum.unbilledCosts === 1 ? "" : "s") + " to the client" + (job.markupBps ? " (+" + SA.taxPercentText(job.markupBps) + ")" : ""); }
+  }
+
+  // Turns the job's unbilled receipts into one invoice at cost plus markup, taxed as goods.
+  function billJobCosts() {
+    const job = jobs.find((j) => j.id === viewingJobId);
+    if (!job) return;
+    if (!gate("jobBilling", 0, "jobBilling")) return;
+    const lines = SA.jobCostLines(job, transactions);
+    if (!lines.length) { showPull("Nothing left to bill on this job."); return; }
+    const rule = SA.taxRateFor({ country: countryCode, region: taxSettings.region, registered: taxSettings.registered, kind: "goods" });
+    const result = SA.createInvoice(docs, { name: job.client || job.name, description: job.name + " materials", lines, taxes: rule.taxes, taxName: SA.taxName(countryCode, "en"), currency: businessCurrency, jobId: job.id }, SA.LEDGER_TODAY);
+    if (!result.ok) { showPull("Those costs could not be billed. Check their amounts."); return; }
+    docs = result.docs;
+    const billed = {};
+    lines.forEach((l) => { billed[l.txId] = true; });
+    transactions = transactions.map((t) => (billed[t.id] ? Object.assign({}, t, { billedDocId: result.doc.id }) : t));
+    renderAll();
+    openDoc(result.doc.id);
+    showPull(result.doc.number + " made from " + lines.length + " cost" + (lines.length === 1 ? "" : "s") + ". Check it, then send.");
+  }
+
+  function newInvoiceForJob() {
+    const job = jobs.find((j) => j.id === viewingJobId);
+    if (!job) return;
+    editorJobId = job.id;
+    openInvoiceEditor();
+    if (job.client) setField("draft-client", job.client);
+  }
+
+  function closeJob() {
+    const job = jobs.find((j) => j.id === viewingJobId);
+    if (!job || !window.confirm("Close " + job.name + "? Its invoices and costs stay in the books.")) return;
+    jobs = jobs.map((j) => (j.id === job.id ? Object.assign({}, j, { status: "closed" }) : j));
+    saveBooks();
+    renderJobs();
+    show("jobs");
+  }
+
+  function setAsideRate() {
+    // Nothing saved yet is the default, not 0% (Number(null) is 0).
+    try { const raw = localStorage.getItem(SETASIDE_KEY); const v = raw == null || raw === "" ? NaN : Number(raw); return Number.isSafeInteger(v) && v >= 0 && v <= 6000 ? v : SA.SET_ASIDE_DEFAULT_BPS; } catch (error) { return SA.SET_ASIDE_DEFAULT_BPS; }
+  }
+  function saveSetAsideRate(text) {
+    const parsed = SA.parseDecimalToScale(String(text || "").trim() || "0", 2);
+    if (!parsed.ok || parsed.value > 6000) { showPull("Use a percent from 0 to 60."); renderSetAside(); return; }
+    try { localStorage.setItem(SETASIDE_KEY, String(parsed.value)); } catch (error) {}
+    renderSetAside();
+  }
+  function renderSetAside() {
+    const r = SA.taxSetAside(businessTransactions && accountKind !== "business" ? businessTransactions : transactions, SA.LEDGER_TODAY, setAsideRate());
+    const put = (id, text) => { const n = document.getElementById(id); if (n) n.textContent = text; };
+    put("card-setaside", SA.formatMoney(r.setAsideMinor, businessCurrency));
+    put("card-setaside-sub", SA.taxPercentText(r.bps) + " of this quarter");
+    put("setaside-amount", SA.formatMoney(r.setAsideMinor, businessCurrency));
+    put("setaside-sub", "to set aside for tax: " + SA.taxPercentText(r.bps) + " of " + SA.formatMoney(r.inMinor, businessCurrency) + " in since " + shortDate(r.start));
+    const rate = document.getElementById("setaside-rate");
+    if (rate && document.activeElement !== rate) rate.value = String(r.bps / 100);
+  }
+
+  function reimburseFromForm() {
+    const box = document.getElementById("expense-reimburse");
+    if (!box || !box.checked) return undefined;
+    const who = ((document.getElementById("expense-reimburse-name") || {}).value || "").trim().slice(0, 80);
+    return { to: who || "Someone", status: "owed" };
+  }
+
+  function renderReimburse() {
+    const owed = SA.reimbursementsOwed(businessTransactions && accountKind !== "business" ? businessTransactions : transactions);
+    const put = (id, text) => { const n = document.getElementById(id); if (n) n.textContent = text; };
+    put("rb-total", SA.formatMoney(owed.totalMinor, businessCurrency));
+    put("rb-sub", Object.keys(owed.byPerson).map((who) => who + " " + SA.formatMoney(owed.byPerson[who], businessCurrency)).join(" \u00b7 ") || "Nobody is owed anything.");
+    const list = document.getElementById("rb-list");
+    if (!list) return;
+    list.innerHTML = "";
+    owed.items.forEach((t) => {
+      const row = document.createElement("div");
+      row.className = "card";
+      row.innerHTML = "<h3></h3><p></p>";
+      row.children[0].textContent = (t.reimburse.to || "Someone") + " \u00b7 " + SA.formatMoney(Math.abs(t.amountMinor), t.currency || businessCurrency);
+      row.children[1].textContent = (t.name || "Expense") + " \u00b7 " + (t.date ? shortDate(t.date) : "");
+      const done = document.createElement("button");
+      done.className = "pill-outline small";
+      done.textContent = "Mark paid back";
+      done.onclick = () => markReimbursed(t.id);
+      row.appendChild(done);
+      list.appendChild(row);
+    });
+  }
+
+  function markReimbursed(id) {
+    transactions = transactions.map((t) => (t.id === id && t.reimburse ? Object.assign({}, t, { reimburse: Object.assign({}, t.reimburse, { status: "paid", paidOn: SA.LEDGER_TODAY }) }) : t));
+    renderAll();
+    showPull("Marked as paid back.");
   }
 
   // ---- Trips: a manual travel itinerary, synced with the books like everything else ----
@@ -4056,7 +4342,7 @@
     const empty = document.getElementById("cal-empty");
     const count = document.getElementById("cal-count");
     if (!list) return;
-    const entries = SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY);
+    const entries = SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY, countryCode);
     list.innerHTML = "";
     if (empty) empty.hidden = !!entries.length;
     if (count) count.textContent = entries.length + (entries.length === 1 ? " upcoming" : " upcoming");
@@ -4083,13 +4369,13 @@
   // is honored by every phone, computer, and store app; an automatic hand-off is not.
   let calPage = { entries: [], all: false, editingId: "" };
   function downloadCalendarEntry(id) {
-    const entries = SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY);
+    const entries = SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY, countryCode);
     const item = entries.find((entry) => entry.id === id);
     openCalendarPage(item ? [item] : [], false);
   }
 
   function downloadCalendar() {
-    openCalendarPage(SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY), true);
+    openCalendarPage(SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY, countryCode), true);
   }
 
   function newCalendarEvent() {
@@ -5006,11 +5292,88 @@
     else bubble.textContent = "Oak Street is overdue by " + owed + ". A $400 deposit in Harbor Checking is still unmatched. I can remind the client, match the deposit, or file the lumber receipt.";
   }
 
+  // ---- Tax, worked out for the person ----
+  // Where the business is (country, and state or province), whether it is registered to charge
+  // tax, and whether the line is a service or goods decide the rate. Typing a rate overrides it.
+  const TAX_KEY = "simpleaccountz.tax.v1";
+  let taxSettings = loadTaxSettings();
+  let draftKind = "service";
+  let draftTaxManual = false;
+  let draftAutoTaxes = [];
+
+  function loadTaxSettings() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(TAX_KEY) || "null") || {};
+      return { region: typeof raw.region === "string" ? raw.region.slice(0, 4) : "", registered: raw.registered !== false };
+    } catch (error) { return { region: "", registered: true }; }
+  }
+  function saveTaxSettings() {
+    try { localStorage.setItem(TAX_KEY, JSON.stringify(taxSettings)); } catch (error) {}
+  }
+  function setDraftKind(kind) {
+    draftKind = kind === "goods" ? "goods" : "service";
+    document.querySelectorAll("#draft-kind button").forEach((b) => b.classList.toggle("on", b.dataset.kind === draftKind));
+    autoTax();
+  }
+  function setTaxRegion(code) { taxSettings.region = code; saveTaxSettings(); autoTax(); }
+  function setTaxRegistered(on) { taxSettings.registered = !!on; saveTaxSettings(); autoTax(); }
+  function useAutomaticTax() { draftTaxManual = false; autoTax(); }
+
+  function currentTaxRule() {
+    return SA.taxRateFor({ country: countryCode, region: taxSettings.region, registered: taxSettings.registered, kind: draftKind });
+  }
+
+  function autoTax() {
+    const name = SA.taxName(countryCode, "en");
+    const regions = SA.taxRegions(countryCode);
+    const field = document.getElementById("draft-region-field");
+    const select = document.getElementById("draft-region");
+    if (field && select) {
+      field.hidden = !regions.length;
+      document.getElementById("draft-region-label").textContent = countryCode === "CA" ? "Province or territory" : "State";
+      if (select.options.length !== regions.length + 1 || select.dataset.country !== countryCode) {
+        select.innerHTML = "";
+        select.dataset.country = countryCode;
+        const blank = document.createElement("option");
+        blank.value = "";
+        blank.textContent = countryCode === "CA" ? "Choose your province" : "Choose your state";
+        select.appendChild(blank);
+        regions.forEach((r) => { const o = document.createElement("option"); o.value = r.code; o.textContent = r.name; select.appendChild(o); });
+      }
+      select.value = regions.some((r) => r.code === taxSettings.region) ? taxSettings.region : "";
+    }
+    const reg = document.getElementById("draft-registered");
+    if (reg) reg.checked = taxSettings.registered;
+    const regLabel = document.getElementById("draft-registered-label");
+    if (regLabel) regLabel.textContent = "I am registered to charge " + name.replace(/^Sales tax$/, "sales tax").replace(/^Consumption tax$/, "consumption tax");
+    const rule = currentTaxRule();
+    const tag = document.getElementById("draft-tax-tag");
+    const note = document.getElementById("draft-tax-note");
+    const again = document.getElementById("draft-tax-auto");
+    if (!draftTaxManual) {
+      draftAutoTaxes = rule.taxes;
+      const input = document.getElementById("draft-tax");
+      if (input) input.value = String(Math.round(rule.bps * 10) / 1000);
+    }
+    if (tag) tag.textContent = draftTaxManual ? "Your rate" : (rule.known ? "Automatic \u00b7 " + rule.label : rule.label);
+    if (note) note.textContent = draftTaxManual ? "You typed this rate. The automatic one would be " + rule.label + "." : rule.note;
+    if (again) again.hidden = !draftTaxManual;
+    applyDraftMath();
+  }
+
+  // The line's taxes: the automatic ones, or the rate the person typed (up to three decimals).
+  function draftTaxes() {
+    if (!draftTaxManual) return { ok: true, taxes: draftAutoTaxes.map((t) => Object.assign({}, t)) };
+    const typed = SA.parseDecimalToScale(document.getElementById("draft-tax").value, 3);
+    if (!typed.ok) return { ok: false };
+    return { ok: true, taxes: typed.value > 0 ? [{ name: SA.taxName(countryCode, "en"), milli: typed.value }] : [] };
+  }
+
   function draftDocumentFromInputs() {
     const exponent = SA.CURRENCIES[businessCurrency] ? SA.CURRENCIES[businessCurrency].exponent : 2;
     const qty = SA.parseDecimalToScale(document.getElementById("draft-qty").value, 4);
     const rate = SA.parseDecimalToScale(document.getElementById("draft-rate").value, exponent);
-    const tax = SA.parseDecimalToScale(document.getElementById("draft-tax").value, 2);
+    const tax = draftTaxes();
     if (!qty.ok || !rate.ok || !tax.ok) return { ok: false };
     return {
       ok: true,
@@ -5019,7 +5382,7 @@
           name: document.getElementById("draft-desc").value.trim() || "Description",
           qtyBps: qty.value,
           rateMinor: rate.value,
-          taxes: tax.value > 0 ? [{ bps: tax.value }] : []
+          taxes: tax.taxes
         }]
       }
     };
@@ -5031,7 +5394,7 @@
     if (!math || !total) return;
     const built = draftDocumentFromInputs();
     if (!built.ok) {
-      math.textContent = "Enter a quantity, a rate, and a tax percent.";
+      math.textContent = "Enter a quantity and a rate, using numbers only.";
       return;
     }
     const calc = SA.calculateDocument(built.doc);
@@ -5617,8 +5980,8 @@
   // still missing, look again a different way, then keep the best of what each look found.
   async function readPage(canvas, kind, onProgress) {
     const parse = (text) => (kind === "invoice"
-      ? SA.parseInvoiceText(text, SA.LEDGER_TODAY, countryCode !== "US")
-      : SA.parseReceiptText(text, SA.LEDGER_TODAY, countryCode !== "US"));
+      ? SA.parseInvoiceText(text, SA.LEDGER_TODAY, countryCode !== "US", businessCurrency)
+      : SA.parseReceiptText(text, SA.LEDGER_TODAY, countryCode !== "US", businessCurrency));
     const passes = [
       (report) => readText(forReadingFlat(canvas).toDataURL("image/png"), report, "6"),
       (report) => readText(forReading(canvas).toDataURL("image/jpeg", 0.9), report, "4")
@@ -5638,12 +6001,16 @@
 
   // High-contrast grey copy: the second look at a page.
   function forReading(canvas) {
-    const width = Math.min(1400, canvas.width);
+    // Shrink big photos to 1400px wide, and enlarge small crops (up to 2x) to that width too:
+    // the text reader misses letters much under about 30px tall.
+    const width = canvas.width > 1400 ? 1400 : Math.min(1400, canvas.width * 2);
     const height = Math.round(canvas.height * width / canvas.width);
     const out = document.createElement("canvas");
     out.width = width;
     out.height = height;
     const ctx = out.getContext("2d", { willReadFrequently: true });
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
     ctx.drawImage(canvas, 0, 0, width, height);
     const image = ctx.getImageData(0, 0, width, height);
     const data = image.data;
@@ -5792,8 +6159,10 @@
   }
 
   // Puts what was read into the form, leaving anything it is unsure of blank.
+  let receiptTaxMinor = 0;
   function applyScanToReceipt(scan, onlyEmpty) {
     const note = document.getElementById("receipt-scan-note");
+    receiptTaxMinor = scan && scan.taxMinor > 0 ? scan.taxMinor : 0;
     const open = (id) => !onlyEmpty || !document.getElementById(id).value.trim();
     if (scan && scan.capped) {
       if (note) { note.textContent = "Auto-fill is used up for this month. Type the details yourself, or see what Plus adds."; note.hidden = false; }
@@ -5893,6 +6262,10 @@
   }
 
   function beginReceipt() {
+    receiptTaxMinor = 0;
+    const reimburse = document.getElementById("expense-reimburse");
+    if (reimburse) { reimburse.checked = false; document.getElementById("expense-reimburse-to").hidden = true; document.getElementById("expense-reimburse-name").value = ""; }
+    fillJobSelect("expense-job", "");
     editingExpenseId = null;
     receiptPhoto = null;
     const note = document.getElementById("receipt-scan-note");
@@ -6165,6 +6538,9 @@
       currency: businessCurrency,
       accountId: SA.expenseAccountId(links, accountKind),
       category: document.getElementById("expense-category").value.trim(),
+      jobId: (document.getElementById("expense-job") || {}).value || undefined,
+      taxMinor: receiptTaxMinor || undefined,
+      reimburse: reimburseFromForm(),
       receiptPhoto: staged.photo || undefined
     }, businessCurrency);
     transactions = result.transactions;
@@ -6588,6 +6964,7 @@
     accountKind = saved.accountKind;
     budgets = SA.cleanBudgets(saved.budgets);
     itinerary = SA.cleanItinerary(saved.itinerary);
+    jobs = SA.cleanJobs(saved.jobs);
     pendingKind = accountKind;
     transactions = accountKind === "personal" ? personalTransactions : businessTransactions;
     businessLinks = [];
@@ -6608,7 +6985,7 @@
     const business = accountKind === "business" ? transactions : businessTransactions;
     const personal = accountKind === "personal" ? transactions : personalTransactions;
     const text = SA.serializeBooks({
-      businessName, accountKind, docs, business, personal, uploads, autoMode, autoHandled, autoSkip, deleted: deletedIds, activity: activityLog, budgets, itinerary
+      businessName, accountKind, docs, business, personal, uploads, autoMode, autoHandled, autoSkip, deleted: deletedIds, activity: activityLog, budgets, itinerary, jobs
     });
     try {
       localStorage.setItem(SA.BOOKS_KEY, text);
@@ -7189,7 +7566,7 @@
     const business = accountKind === "business" ? transactions : businessTransactions;
     const personal = accountKind === "personal" ? transactions : personalTransactions;
     return JSON.parse(SA.serializeBooks({
-      businessName, accountKind, docs, business, personal, uploads, autoMode, autoHandled, autoSkip, deleted: deletedIds, activity: activityLog, budgets, itinerary
+      businessName, accountKind, docs, business, personal, uploads, autoMode, autoHandled, autoSkip, deleted: deletedIds, activity: activityLog, budgets, itinerary, jobs
     }));
   }
 
@@ -8348,18 +8725,20 @@
       document.getElementById("draft-desc").placeholder = "What you did";
       document.getElementById("draft-qty").value = "1";
       document.getElementById("draft-rate").value = "";
-      document.getElementById("draft-tax").value = "0";
       document.getElementById("draft-due").value = SA.shiftDate(SA.LEDGER_TODAY, 14);
     }
+    draftTaxManual = false;
+    fillJobSelect("draft-job", editorJobId);
+    editorJobId = "";
     show("editor-draft");
-    applyDraftMath();
+    autoTax();
   }
 
   function saveInvoiceLive() {
     const exponent = SA.CURRENCIES[businessCurrency] ? SA.CURRENCIES[businessCurrency].exponent : 2;
     const qty = SA.parseDecimalToScale(document.getElementById("draft-qty").value, 4);
     const rate = SA.parseDecimalToScale(document.getElementById("draft-rate").value, exponent);
-    const tax = SA.parseDecimalToScale(document.getElementById("draft-tax").value, 2);
+    const tax = draftTaxes();
     const math = document.getElementById("draft-math");
     if (!qty.ok || !rate.ok || !tax.ok) {
       math.textContent = "Check the quantity, rate, and tax. Use numbers only.";
@@ -8372,8 +8751,9 @@
       description: document.getElementById("draft-desc").value,
       qtyBps: qty.value,
       rateMinor: rate.value,
-      taxBps: tax.value,
+      taxes: tax.taxes,
       taxName: SA.taxName(countryCode, "en"),
+      jobId: (document.getElementById("draft-job") || {}).value || "",
       due: document.getElementById("draft-due").value,
       currency: businessCurrency
     }, SA.LEDGER_TODAY);
@@ -8717,7 +9097,7 @@
     const made = mileFields();
     if (!made.ok) { document.getElementById("mile-math").textContent = "Enter the miles and the rate, using numbers only."; return; }
     try { localStorage.setItem(MILE_RATE_KEY, document.getElementById("mile-rate").value.trim()); } catch (error) {}
-    const result = SA.addExpense(transactions, Object.assign({ accountId: SA.expenseAccountId(links, accountKind) }, made.expense), businessCurrency);
+    const result = SA.addExpense(transactions, Object.assign({ accountId: SA.expenseAccountId(links, accountKind) }, made.expense, { jobId: (document.getElementById("mile-job") || {}).value || undefined }), businessCurrency);
     pendingTrip = null;
     transactions = result.transactions;
     if (result.added) showPull("Drive saved: " + SA.formatMoney(made.expense.amountMinor, businessCurrency) + ".");
@@ -9677,6 +10057,8 @@
     renderDriveList();
     renderItinerary();
     renderCalendar();
+    renderJobs();
+    renderReimburse();
     renderRegions();
     renderAuto();
     renderEmptyStates();
@@ -9797,6 +10179,7 @@
     taxPeriod = btn.dataset.period;
     renderTaxes();
   });
+  document.getElementById("draft-tax").addEventListener("input", () => { draftTaxManual = true; autoTax(); });
   ["draft-qty", "draft-rate", "draft-tax", "draft-desc", "draft-client"].forEach((id) => {
     document.getElementById(id).addEventListener("input", () => {
       applyDraftMath();
