@@ -1837,7 +1837,7 @@
       <section class="screen no-tabs" id="mileage">
         <button class="back" onclick="show('money')">Back</button>
         <h2 class="title">Drives</h2>
-        <div class="card" id="drive-card"><h3 class="timer-clock" id="drive-distance">0.0 mi</h3><p id="drive-state">Tap Start when you set off. It tracks the route and distance by GPS (the phone apps keep going with the screen off; on the web, keep this page open) and files the trip when you tap End.</p><div class="smap" id="drive-map" hidden></div></div>
+        <div class="card" id="drive-card"><h3 class="timer-clock" id="drive-distance">0.0 mi</h3><p id="drive-state">Tap Start when you set off. It tracks the route and distance by GPS while Simple Accountz is open on screen, and files the trip when you tap End.</p><div class="smap" id="drive-map" hidden></div></div>
         <div class="field"><label for="drive-from">From (leave blank to use where you are)</label><input id="drive-from" maxlength="200" list="recent-places" placeholder="Starting address" autocomplete="off" oninput="driveAddressChanged()"></div>
         <div class="field"><label for="drive-dest">To (address or place)</label><input id="drive-dest" maxlength="200" list="recent-places" placeholder="1800 Market St, Philadelphia, PA" autocomplete="off" oninput="driveAddressChanged()"></div>
         <datalist id="recent-places"></datalist>
@@ -2342,7 +2342,6 @@
   let outbox = [];
   let draftSeq = 0;
   let pullTimer = null;
-  let twoFactorOn = false;
   const account = { email: "field@example.com", recoveryToken: SA.RECOVERY_TOKEN };
   const methodLabels = {
     card: "Card",
@@ -3410,7 +3409,6 @@
       state.textContent = "That code did not match.";
       return;
     }
-    twoFactorOn = true;
     state.textContent = "Two-factor is on";
     document.getElementById("security-sub").textContent = "Two-factor on";
   }
@@ -7534,7 +7532,6 @@
     }
   }
 
-  const PERSON_FILTERS = [["all", "Everyone"], ["waiting", "Waiting"], ["denied", "Denied"], ["suspended", "Suspended"], ["active", "Active"], ["paid", "Paid"]];
 
   function personMatches(item) {
     const q = el("rv-search").value.trim().toLowerCase();
@@ -7936,7 +7933,6 @@
     const doc = docs.find(item => item.id === id);
     if (!doc) { show("documents"); return; }
     viewingDocId = id;
-    const calc = SA.calculateDocument(doc);
     document.getElementById("dv-title").textContent = doc.number || "Invoice";
     const chip = document.getElementById("dv-chip");
     chip.className = "chip " + doc.chip;
@@ -8426,42 +8422,8 @@
     if (node) node.textContent = text;
   }
 
-  // On the phone apps, a background location service keeps the drive going with the screen off or
-  // another app in front. It is used when the app has it; everywhere else the page's own location
-  // watch runs, and that only works while the page is open.
-  let driveBgId = null;
-  let driveBgStarting = false;
-  function bgPlugin() {
-    const plugins = window.Capacitor && window.Capacitor.Plugins;
-    return window.SA_NATIVE && plugins && plugins.BackgroundGeolocation && typeof plugins.BackgroundGeolocation.addWatcher === "function" ? plugins.BackgroundGeolocation : null;
-  }
-
-  function startBackgroundDrive(bg) {
-    if (driveBgId != null || driveBgStarting) return;
-    driveBgStarting = true;
-    bg.addWatcher({
-      backgroundTitle: "Tracking your drive",
-      backgroundMessage: "Simple Accountz is logging this drive. Tap to open it.",
-      requestPermissions: true,
-      stale: false,
-      distanceFilter: 10
-    }, (location, error) => {
-      if (error) {
-        setDriveState(error.code === "NOT_AUTHORIZED"
-          ? "Allow location \u201cAlways\u201d (or \u201cAllow all the time\u201d) for Simple Accountz so drives keep tracking in the background."
-          : "Waiting for a GPS signal\u2026");
-        return;
-      }
-      const drive = readDrive();
-      if (!drive || !location) return;
-      writeDrive(SA.driveStep(drive, { lat: location.latitude, lon: location.longitude, accuracy: location.accuracy, at: location.time || Date.now() }));
-      renderDrive();
-    }).then((id) => { driveBgId = id; driveBgStarting = false; }).catch(() => { driveBgStarting = false; });
-  }
-
+  // Drives use the page's own location watch everywhere, so it only runs while the app is on screen.
   function watchDrive() {
-    const bg = bgPlugin();
-    if (bg) { startBackgroundDrive(bg); return; }
     if (driveWatch != null || !navigator.geolocation) return;
     driveWatch = navigator.geolocation.watchPosition((pos) => {
       const drive = readDrive();
@@ -8471,15 +8433,12 @@
     }, (error) => {
       setDriveState(error && error.code === 1
         ? "Location is off for Simple Accountz. Allow location in your settings to track drives."
-        : "Waiting for a GPS signal…");
+        : "Waiting for a GPS signal\u2026");
     }, { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
     holdScreen();
   }
 
   function stopWatch() {
-    const bg = bgPlugin();
-    if (bg && driveBgId != null) { try { bg.removeWatcher({ id: driveBgId }); } catch (error) {} }
-    driveBgId = null;
     if (driveWatch != null && navigator.geolocation) navigator.geolocation.clearWatch(driveWatch);
     driveWatch = null;
     releaseScreen();
@@ -8498,8 +8457,7 @@
     }
     const clock = (at) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     if (drive && drive.paused) setDriveState("Paused at " + clock(drive.pausedAt || Date.now()) + ". Miles and route are not tracked until you resume.");
-    else if (drive && !bgPlugin()) setDriveState("Tracking since " + clock(drive.startedAt) + (drive.start ? " from " + SA.placeText(drive.start) : "") + ". On the web, tracking only runs while this page is open and on screen. The Android and iPhone apps keep going in the background.");
-    else if (drive) setDriveState("Tracking since " + clock(drive.startedAt) + (drive.start ? " from " + SA.placeText(drive.start) : "") + ". Tracking continues in the background, even with the screen off or another app open.");
+    else if (drive) setDriveState("Tracking since " + clock(drive.startedAt) + (drive.start ? " from " + SA.placeText(drive.start) : "") + ". Keep Simple Accountz open on screen while you drive. It does not track in the background.");
     renderDriveMap(drive);
     document.querySelectorAll("#nav-apps .nav-sub").forEach((node) => { node.textContent = drive ? "Directions" : "Start and go"; });
     renderPlaces();
@@ -8521,7 +8479,7 @@
     }));
     watchDrive();
     renderDrive();
-    showPull(bgPlugin() ? "Drive started. You can lock the screen or switch apps." : "Drive started. Keep this page open while you drive.");
+    showPull("Drive started. Keep Simple Accountz open on screen while you drive.");
   }
 
   function quickDrive() {
@@ -8924,14 +8882,11 @@
     const body = document.getElementById("loc-ask-body");
     const list = document.getElementById("loc-ask-list");
     if (!body || !list) return;
-    const background = !!bgPlugin();
     body.textContent = "This happens only after you tap Start drive, and stops when you tap End drive. It is never collected when no drive is running, and it is never sold or shared.";
     const points = [
       "What it records: the route you take, where the drive started and ended, and the distance.",
       "What it is for: the mileage log saved with that drive\u2019s expense, for your own records and taxes.",
-      background
-        ? "It keeps recording in the background, with the screen off or another app open, so a drive is not cut short. Your phone shows a notification the whole time."
-        : "On the web it only records while this page is open.",
+      "It only records while Simple Accountz is open on screen, never in the background.",
       "You can pause a drive for breaks, and delete any drive afterwards."
     ];
     list.innerHTML = "";
@@ -9106,7 +9061,6 @@
       list.appendChild(empty);
       return;
     }
-    const apple = /iPhone|iPad|Macintosh/.test(navigator.userAgent || "");
     drives.forEach((tx) => {
       const row = document.createElement("div");
       row.className = "drive-row";
