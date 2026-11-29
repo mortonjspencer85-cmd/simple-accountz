@@ -1569,7 +1569,8 @@ function addUpload(files, staged) {
       name: staged.name,
       type: staged.type,
       size: staged.size,
-      data: staged.data
+      data: staged.data,
+      addedOn: staged.addedOn || todayIso()
     }]),
     added: true
   };
@@ -3590,7 +3591,7 @@ function taxRateRule(settings) {
     const state = US_STATE_NAMES[st];
     if (!US_STATE_RATES[st]) return { bps: 0, known: true, label: "No sales tax", note: state + " has no state sales tax." };
     if (kind === "service" && US_SERVICE_TAX_STATES.indexOf(st) === -1) return { bps: 0, known: true, label: "Services not taxed", note: state + " does not tax most services. Switch to Goods for materials or products." };
-    return { bps: US_STATE_RATES[st], known: true, label: state + " " + taxPercentText(US_STATE_RATES[st]), note: state + "'s state rate. Many cities and counties add more; if yours does, type your full rate." };
+    return { bps: US_STATE_RATES[st], taxes: [{ name: state + " sales tax", bps: US_STATE_RATES[st] }], known: true, label: state + " " + taxPercentText(US_STATE_RATES[st]), note: state + "'s state rate. Many cities and counties add more; if yours does, type your full rate." };
   }
   if (country === "CA") {
     const pr = String(s.region || "");

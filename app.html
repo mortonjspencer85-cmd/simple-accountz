@@ -1093,6 +1093,7 @@
         <button class="go biz-only" data-go="jobs" onclick="goFromDrawer('jobs')">Jobs and matters</button>
         <button class="go biz-only" data-go="reimburse" onclick="goFromDrawer('reimburse')">Paying people back</button>
         <button class="go" data-go="camera" onclick="goFromDrawer('camera')">Scan a receipt</button>
+        <button class="go" data-go="files" onclick="goFromDrawer('files')">Saved files</button>
         <div class="drawer-label">Books</div>
         <button class="go" data-go="reports" onclick="goFromDrawer('reports')">Reports and spreadsheets</button>
         <button class="go biz-only" data-go="taxes" onclick="goFromDrawer('taxes')">Tax packet</button>
@@ -1487,10 +1488,12 @@
       <section class="screen no-tabs" id="editor-draft">
         <button class="back" onclick="show('home')">Back</button>
         <div class="top"><h2 class="title">Invoice</h2><span class="chip draft">Draft</span></div>
-        <div class="field"><label>Client</label><input id="draft-client" placeholder="Add a client"></div>
+        <div class="field"><label>Client</label><select id="draft-client-pick" onchange="pickDraftClient(this.value)"></select></div>
+        <div class="field"><label>Client name</label><input id="draft-client" placeholder="Add a client"></div>
         <div class="field live-only"><label>Client email (optional)</label><input id="draft-email" type="email" autocomplete="email" placeholder="name@example.com"></div>
         <div class="field live-only"><label>Client mobile for texts (optional)</label><input id="draft-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(555) 010-2299"></div>
-        <div class="field live-only"><label>Due date</label><input id="draft-due" type="date"></div>
+        <div class="field live-only"><label>Payment terms</label><select id="draft-terms" onchange="pickTerms(this.value)"><option value="0">Due on receipt</option><option value="7">Net 7 (a week)</option><option value="14" selected>Net 14 (two weeks)</option><option value="30">Net 30</option><option value="45">Net 45</option><option value="60">Net 60</option><option value="90">Net 90</option><option value="">Pick a date</option></select></div>
+        <div class="field live-only"><label>Due date</label><input id="draft-due" type="date" onchange="document.getElementById('draft-terms').value = ''"></div>
         <div class="field"><label>Description</label><input id="draft-desc" value="Description"></div>
         <div class="field"><label id="draft-qty-label">Quantity</label><input id="draft-qty" value="1" inputmode="decimal"></div>
         <div class="field"><label>Rate</label><input id="draft-rate" value="0" inputmode="decimal"></div>
@@ -1677,8 +1680,12 @@
 
       <section class="screen no-tabs" id="files">
         <button class="back" onclick="show('documents')">Back</button>
-        <h2 class="title">Files</h2>
-        <p class="note" id="files-note">Upload a PDF, JPEG, PNG, WebP, CSV, or text file. It stays on this device. It is not sent anywhere.</p>
+        <h2 class="title">Saved files</h2>
+        <p class="note" id="files-note">Every invoice you make, every receipt, every scan, and every file you upload is kept here. Tap one to open it, or the x to delete it. They stay on this device, and sync with your account when you are signed in.</p>
+        <div class="section-label">Invoices</div>
+        <div id="saved-invoices"></div>
+        <div class="section-label">Receipts</div>
+        <div id="saved-receipts"></div>
         <div class="section-label">Scanned invoices</div>
         <div id="scan-list"></div>
         <div class="section-label">Uploads</div>
@@ -1689,6 +1696,21 @@
         <div class="sticky">
           <span class="note">On this device</span>
           <button class="pill" onclick="document.getElementById('upload-file').click()">Upload file</button>
+        </div>
+      </section>
+
+      <section class="screen no-tabs" id="file-view">
+        <button class="back" onclick="show('files')">Back</button>
+        <h2 class="title" id="fv-name">File</h2>
+        <p class="note" id="fv-meta"></p>
+        <img id="fv-img" alt="The uploaded file" hidden style="width:100%;border-radius:14px;margin-bottom:12px">
+        <pre id="fv-text" hidden style="white-space:pre-wrap;word-break:break-word;background:#fff;border-radius:14px;padding:12px;font-size:13px;max-height:320px;overflow:auto"></pre>
+        <p class="note" id="fv-note"></p>
+        <div class="dv-actions">
+          <button class="pill" id="fv-receipt" onclick="readFileAs('receipt')" hidden>Read it as a receipt</button>
+          <button class="pill" id="fv-invoice" onclick="readFileAs('invoice')" hidden>Read it as an invoice</button>
+          <button class="pill-outline" onclick="saveFileCopy()">Save a copy</button>
+          <button class="textlink danger-link" onclick="deleteViewedFile()">Delete this file</button>
         </div>
       </section>
 
@@ -1706,7 +1728,8 @@
         <div class="field"><label>Merchant</label><input id="expense-merchant" value="Harbor Lumber"></div>
         <div class="field"><label>Date</label><input id="expense-date" value="Nov 18, 2026" data-iso="2026-11-18" readonly></div>
         <div class="field"><label>Total</label><input id="expense-total" value="$186.40"></div>
-        <div class="field"><label>Category</label><input id="expense-category" value="Materials" list="expense-cats"><datalist id="expense-cats"></datalist></div>
+        <div class="field"><label>Category</label><select id="expense-cat-pick" onchange="pickCategory(this.value)"></select></div>
+        <div class="field"><label>Category (type your own)</label><input id="expense-category" value="Materials" list="expense-cats"><datalist id="expense-cats"></datalist></div>
         <div class="field"><label>Job (optional)</label><select id="expense-job"></select></div>
         <label class="check-row"><input type="checkbox" id="expense-reimburse" onchange="document.getElementById('expense-reimburse-to').hidden = !this.checked"> Someone paid for this and needs paying back</label>
         <div class="field" id="expense-reimburse-to" hidden><label>Who to pay back</label><input id="expense-reimburse-name" placeholder="Their name" maxlength="80"></div>
@@ -1791,6 +1814,7 @@
         <button class="set-row live-only" id="plan-row" onclick="show('paywall')"><span class="name">Your plan</span><span class="sub" id="plan-sub">Free</span></button>
         <button class="preview-only set-row" id="platform-row" onclick="show('platform')" hidden><span class="name">Creator console</span><span class="sub" id="platform-sub">Spencer only</span></button>
         <button class="set-row biz-only" onclick="show('industry')"><span class="name">Your line of work</span><span class="sub" id="industry-sub">Any business</span></button>
+        <div class="field biz-only" id="set-region-field" hidden><label id="set-region-label">State</label><select id="set-region" onchange="setTaxRegion(this.value)"></select></div>
         <button class="set-row" onclick="show('region')"><span class="name">Country and currency</span><span class="sub" id="region-sub">United States · USD</span></button>
         <button class="set-row" onclick="show('banks')"><span class="name">Banks and cards</span><span class="sub" id="banks-sub">Business checking and credit</span></button>
         <button class="preview-only set-row biz-only" onclick="show('payments')"><span class="name">Get paid</span><span class="sub">Stripe connected · PayPal off</span></button>
@@ -2361,6 +2385,9 @@
           <h2 class="title" style="margin-bottom:12px">Camera</h2>
           <button class="choice" onclick="closeSheet(); beginInvoiceScan()">Scan an invoice<span>Photograph a paper invoice. It stays a draft until you send it.</span></button>
           <button class="choice" onclick="closeSheet(); beginReceipt()">Photo of a receipt<span>Take a picture of a paper receipt. It is filed when you save the expense.</span></button>
+          <button class="choice" onclick="closeSheet(); uploadFromDevice('receipt')">Upload a receipt from this device<span>Choose a photo or screenshot of a receipt from your files or photos. It is read and filled in for you.</span></button>
+          <button class="choice" onclick="closeSheet(); uploadFromDevice('invoice')">Upload an invoice from this device<span>Choose a photo or screenshot of an invoice. It stays a draft until you send it.</span></button>
+          <button class="choice" onclick="closeSheet(); uploadFromDevice('file')">Save any file<span>A PDF, CSV, photo, or text file. It is kept under Saved files.</span></button>
           <button class="choice" onclick="closeSheet(); typeReceipt()">Type in a receipt<span>No photo. Enter the shop, date, and total yourself.</span></button>
           <button class="choice" onclick="closeSheet(); typeInvoice()">Type in a paper invoice<span>No photo. Enter the client and total. It stays a draft.</span></button>
           <button class="textlink" onclick="closeSheet()">Cancel</button>
@@ -2513,13 +2540,51 @@
   };
   let statusFilter = "all";
 
+  const navStack = [];
+  // One step back: the screen's own Back button when it has one (so it tidies up after itself),
+  // otherwise the screen the person came from.
+  function goBack() {
+    const current = document.querySelector(".screen.on");
+    if (!current || current.id === "home") return false;
+    const back = current.querySelector(":scope > .back");
+    if (back && back.offsetParent !== null) { back.click(); return true; }
+    const previous = navStack[navStack.length - 1];
+    show(previous && document.getElementById(previous) ? previous : "home");
+    return true;
+  }
+
+  function bindSwipeBack() {
+    let start = null;
+    document.addEventListener("touchstart", (e) => {
+      const t = e.touches && e.touches[0];
+      start = t && e.touches.length === 1 ? { x: t.clientX, y: t.clientY, at: Date.now(), target: e.target } : null;
+    }, { passive: true });
+    document.addEventListener("touchend", (e) => {
+      const begin = start; start = null;
+      const t = e.changedTouches && e.changedTouches[0];
+      if (!begin || !t) return;
+      const dx = t.clientX - begin.x, dy = t.clientY - begin.y;
+      if (dx < 90 || Math.abs(dy) > 60 || Math.abs(dx) < Math.abs(dy) * 2 || Date.now() - begin.at > 700) return;
+      if (begin.x > window.innerWidth * 0.3) return;
+      const skip = begin.target && begin.target.closest && begin.target.closest(".smap, .chart, .pz-stage, .donut-wrap, input, textarea, select, .wx-strip, .cal-links, #camera, #drawer, .sheet");
+      if (skip || document.getElementById("overlay").classList.contains("on")) return;
+      goBack();
+    }, { passive: true });
+  }
+
   function show(id) {
     if (id === "home" && canSeePlatform()) id = "platform";
     if (id === "platform" && !canSeePlatform()) return;
     const next = document.getElementById(id);
     if (!next || !next.classList.contains("screen")) return;
+    const was = document.querySelector(".screen.on");
     document.querySelectorAll(".screen").forEach(s => s.classList.remove("on"));
     next.classList.add("on");
+    // Remember where the person came from, so a swipe (or the phone's back) can go there.
+    if (was && was.id !== id) {
+      if (navStack[navStack.length - 1] === id) navStack.pop();
+      else { navStack.push(was.id); if (navStack.length > 30) navStack.shift(); }
+    }
     const tabs = document.getElementById("tabs");
     tabs.classList.toggle("hide", !tabScreens.has(id));
     document.querySelectorAll(".tab").forEach(t => {
@@ -4014,6 +4079,44 @@
     });
   }
 
+  // ---- Drop-down boxes ----
+  function fillSelect(select, options, selected, firstLabel) {
+    if (!select) return;
+    select.innerHTML = "";
+    if (firstLabel != null) { const o = document.createElement("option"); o.value = ""; o.textContent = firstLabel; select.appendChild(o); }
+    options.forEach(([value, label]) => { const o = document.createElement("option"); o.value = value; o.textContent = label; select.appendChild(o); });
+    select.value = options.some(([value]) => value === selected) ? selected : "";
+  }
+
+  function renderPickers() {
+    const clients = SA.clientSummaries(docs, SA.LEDGER_TODAY);
+    fillSelect(document.getElementById("draft-client-pick"), clients.map((c) => [c.name, c.name]), "", clients.length ? "Choose an existing client, or type a new one below" : "No clients yet: type one below");
+    fillSelect(document.getElementById("expense-cat-pick"), SA.budgetCategories(accountKind).map((c) => [c, c]), (document.getElementById("expense-category") || {}).value, "Choose a category");
+    const regions = SA.taxRegions(countryCode);
+    const field = document.getElementById("set-region-field");
+    if (field) {
+      field.hidden = !regions.length;
+      document.getElementById("set-region-label").textContent = countryCode === "CA" ? "Province or territory (sets your sales tax)" : "State (sets your sales tax)";
+      fillSelect(document.getElementById("set-region"), regions.map((r) => [r.code, r.name]), taxSettings.region, countryCode === "CA" ? "Choose your province" : "Choose your state");
+    }
+  }
+
+  function pickDraftClient(name) {
+    if (!name) return;
+    const row = SA.clientSummaries(docs, SA.LEDGER_TODAY).find((c) => c.name === name);
+    setField("draft-client", name);
+    if (row) { setField("draft-email", row.email); setField("draft-phone", row.phone); }
+  }
+
+  function pickTerms(days) {
+    if (days === "") return;
+    setField("draft-due", SA.shiftDate(SA.LEDGER_TODAY, Number(days) || 0));
+  }
+
+  function pickCategory(name) {
+    if (name) setField("expense-category", name);
+  }
+
   // ---- Your line of work ----
   const INDUSTRY_KEY = "simpleaccountz.industry.v1";
   let industryId = (() => { try { const v = localStorage.getItem(INDUSTRY_KEY); return v && SA.INDUSTRIES[v] ? v : "general"; } catch (error) { return "general"; } })();
@@ -5393,7 +5496,7 @@
     document.querySelectorAll("#draft-kind button").forEach((b) => b.classList.toggle("on", b.dataset.kind === draftKind));
     autoTax();
   }
-  function setTaxRegion(code) { taxSettings.region = code; saveTaxSettings(); autoTax(); }
+  function setTaxRegion(code) { taxSettings.region = code; saveTaxSettings(); autoTax(); renderPickers(); }
   function setTaxRegistered(on) { taxSettings.registered = !!on; saveTaxSettings(); autoTax(); }
   function useAutomaticTax() { draftTaxManual = false; autoTax(); }
 
@@ -6881,8 +6984,9 @@
       return;
     }
     uploads = result.files;
-    renderFiles();
-    setFilesNote(staged.name + " stays on this device. It has not been sent.");
+    renderAll();
+    setFilesNote(staged.name + " is saved. It stays on this device. It has not been sent.");
+    viewFile(result.files[result.files.length - 1].id);
   }
 
   function useSampleFile() {
@@ -6908,49 +7012,107 @@
     reader.readAsDataURL(file);
   }
 
+  function savedRow(host, title, amount, sub, open, remove, label) {
+    const row = document.createElement("button");
+    row.className = "doc";
+    row.type = "button";
+    row.innerHTML = '<span class="name"></span><span class="amt"></span><span class="sub"></span>';
+    row.querySelector(".name").textContent = title;
+    row.querySelector(".amt").textContent = amount;
+    row.querySelector(".sub").textContent = sub;
+    row.onclick = open;
+    const line = document.createElement("div");
+    line.className = "file-row";
+    line.appendChild(row);
+    const x = document.createElement("button");
+    x.className = "row-x";
+    x.type = "button";
+    x.textContent = "\u00d7";
+    x.setAttribute("aria-label", "Delete " + label);
+    x.onclick = remove;
+    line.appendChild(x);
+    host.appendChild(line);
+  }
+
   function renderFiles() {
-    const scans = document.getElementById("scan-list");
-    const list = document.getElementById("upload-list");
-    if (!scans || !list) return;
-    scans.innerHTML = "";
-    const scanned = docs.filter((doc) => doc.scan);
-    if (!scanned.length) {
-      const empty = document.createElement("p");
-      empty.className = "note";
-      empty.textContent = "No scanned invoices yet.";
-      scans.appendChild(empty);
-    } else {
-      scanned.forEach((doc) => scans.appendChild(docButton(doc)));
+    const hosts = ["saved-invoices", "saved-receipts", "scan-list", "upload-list"].map((id) => document.getElementById(id));
+    if (hosts.some((n) => !n)) return;
+    hosts.forEach((n) => { n.innerHTML = ""; });
+    const [invHost, recHost, scans, list] = hosts;
+    const none = (host, text) => { const p = document.createElement("p"); p.className = "note"; p.textContent = text; host.appendChild(p); };
+    const newest = (a, b) => String(b.created || b.date || "").localeCompare(String(a.created || a.date || ""));
+    const invoices = docs.filter((d) => d.type === "invoice" && !d.scan).slice().sort(newest);
+    if (!invoices.length) none(invHost, "No invoices yet. Every invoice you make is saved here.");
+    invoices.forEach((d) => savedRow(invHost, (d.number || "Draft") + " \u00b7 " + (d.name || ""), SA.formatMoney(d.totalMinor != null ? d.totalMinor : SA.balanceOf(d), d.currency), (d.display || d.stored || "") + (d.created ? " \u00b7 " + shortDate(d.created) : ""),
+      () => openDoc(d.id), () => { viewingDocId = d.id; deleteDraftLive(); show("files"); }, d.number || "this invoice"));
+    const receipts = transactions.filter((t) => t.kind === "out" && t.receiptPhoto).slice().sort(newest);
+    if (!receipts.length) none(recHost, "No receipts yet. Every receipt you save is kept here with its photo.");
+    receipts.forEach((t) => savedRow(recHost, t.name || "Receipt", SA.formatMoney(Math.abs(t.amountMinor), t.currency), (t.date ? shortDate(t.date) : "") + (t.category ? " \u00b7 " + t.category : ""),
+      () => { openSavedExpense(t); show("expense"); }, () => { editingExpenseId = t.id; deleteExpense(); show("files"); }, t.name || "this receipt"));
+    const scanned = docs.filter((d) => d.scan).slice().sort(newest);
+    if (!scanned.length) none(scans, "No scanned invoices yet.");
+    scanned.forEach((d) => savedRow(scans, d.name || "Scanned invoice", SA.formatMoney(d.totalMinor != null ? d.totalMinor : (d.balanceMinor || 0), d.currency), "Scan" + (d.created ? " \u00b7 " + shortDate(d.created) : ""),
+      () => { openSavedScan(d); show("invoice-review"); }, () => { editingScanId = d.id; deleteScan(); }, "this scan"));
+    if (!uploads.length) none(list, "No files uploaded yet.");
+    uploads.forEach((file) => savedRow(list, file.name, file.addedOn ? shortDate(file.addedOn) : "Saved", file.type, () => viewFile(file.id), () => deleteUpload(file.id), file.name));
+  }
+
+  // ---- Opening a saved file ----
+  let viewingFileId = "";
+  function viewFile(id) {
+    const file = uploads.find((row) => row.id === id);
+    if (!file) return;
+    viewingFileId = id;
+    const isImage = /^image\//.test(file.type);
+    const isText = file.type === "text/plain" || file.type === "text/csv";
+    document.getElementById("fv-name").textContent = file.name;
+    document.getElementById("fv-meta").textContent = file.type + (file.size ? " \u00b7 " + Math.max(1, Math.round(file.size / 1024)) + " KB" : "") + (file.addedOn ? " \u00b7 added " + shortDate(file.addedOn) : "");
+    const img = document.getElementById("fv-img");
+    const pre = document.getElementById("fv-text");
+    img.hidden = !isImage;
+    if (isImage) img.src = file.data; else img.removeAttribute("src");
+    pre.hidden = !isText;
+    pre.textContent = "";
+    if (isText) {
+      try {
+        const bytes = Uint8Array.from(atob(String(file.data).split(",")[1] || ""), (c) => c.charCodeAt(0));
+        pre.textContent = new TextDecoder().decode(bytes).slice(0, 6000);
+      } catch (error) { pre.textContent = "This file could not be shown. Use Save a copy."; }
     }
-    list.innerHTML = "";
-    if (!uploads.length) {
-      const empty = document.createElement("p");
-      empty.className = "note";
-      empty.textContent = "No files uploaded yet.";
-      list.appendChild(empty);
-    } else {
-      uploads.forEach((file) => {
-        const row = document.createElement("button");
-        row.className = "doc";
-        row.type = "button";
-        row.innerHTML = '<span class="name"></span><span class="amt"></span><span class="sub"></span>';
-        row.querySelector(".name").textContent = file.name;
-        row.querySelector(".sub").textContent = file.type;
-        row.querySelector(".amt").textContent = "On device";
-        row.onclick = () => openUpload(file);
-        const line = document.createElement("div");
-        line.className = "file-row";
-        line.appendChild(row);
-        const remove = document.createElement("button");
-        remove.className = "row-x";
-        remove.type = "button";
-        remove.textContent = "\u00d7";
-        remove.setAttribute("aria-label", "Delete " + file.name);
-        remove.onclick = () => deleteUpload(file.id);
-        line.appendChild(remove);
-        list.appendChild(line);
-      });
-    }
+    document.getElementById("fv-receipt").hidden = !isImage;
+    document.getElementById("fv-invoice").hidden = !isImage;
+    document.getElementById("fv-note").textContent = isImage ? "Tap Read it as a receipt or an invoice and the details are filled in for you to check and save."
+      : (isText ? "" : "PDFs open in your own viewer: tap Save a copy. Simple Accountz keeps it here.");
+    show("file-view");
+  }
+
+  // Reads a saved photo the same way a fresh scan is read, so an uploaded receipt is calculated.
+  function readFileAs(kind) {
+    const file = uploads.find((row) => row.id === viewingFileId);
+    if (!file || !/^image\//.test(file.type)) return;
+    if (kind === "invoice") { editingScanId = null; invoiceScan = null; acceptInvoicePhoto(file.data, undefined); }
+    else { receiptTaxMinor = 0; editingExpenseId = null; receiptPhoto = null; acceptReceiptPhoto(file.data, undefined); }
+  }
+
+  function saveFileCopy() {
+    const file = uploads.find((row) => row.id === viewingFileId);
+    if (!file) return;
+    try { saveFile(file.name, file.type, atob(String(file.data).split(",")[1] || ""), true); } catch (error) { showPull("That file could not be saved."); }
+  }
+
+  function deleteViewedFile() {
+    const id = viewingFileId;
+    deleteUpload(id);
+    if (!uploads.some((row) => row.id === id)) show("files");
+  }
+
+  // Camera button, "from this device": choose a photo or file instead of taking one.
+  function uploadFromDevice(kind) {
+    if (kind === "file") { show("files"); document.getElementById("upload-file").click(); return; }
+    if (kind === "invoice") { editingScanId = null; invoiceScan = null; document.getElementById("invoice-library").click(); return; }
+    receiptTaxMinor = 0; editingExpenseId = null; receiptPhoto = null;
+    fillJobSelect("expense-job", "");
+    document.getElementById("receipt-library").click();
   }
 
   function renderWarnings() {
@@ -8771,8 +8933,7 @@
     app.addListener("backButton", () => {
       const overlay = document.getElementById("overlay");
       if (overlay && overlay.classList.contains("on")) { closeSheet(); return; }
-      const current = document.querySelector(".screen.on");
-      if (current && current.id !== "home") { show("home"); return; }
+      if (goBack()) return;
       app.exitApp();
     });
   }
@@ -8804,6 +8965,8 @@
       document.getElementById("draft-qty").value = "1";
       document.getElementById("draft-rate").value = "";
       document.getElementById("draft-due").value = SA.shiftDate(SA.LEDGER_TODAY, 14);
+      document.getElementById("draft-terms").value = "14";
+      renderPickers();
     }
     draftTaxManual = false;
     fillJobSelect("draft-job", editorJobId);
@@ -10100,12 +10263,6 @@
     showPull(file.name + " was deleted.");
   }
 
-  function openUpload(file) {
-    const when = file.addedOn ? " · added " + shortDate(file.addedOn) : "";
-    setFilesNote(file.name + " · " + (file.type || "File") + (file.sizeLabel ? " · " + file.sizeLabel : "")
-      + when + ". It stays on this device unless you are signed in, and it has not been emailed to anyone.");
-  }
-
   function renderCategoryChoices() {
     const box = document.getElementById("expense-cats");
     if (!box) return;
@@ -10138,6 +10295,7 @@
     renderJobs();
     renderReimburse();
     renderIndustry();
+    renderPickers();
     renderRegions();
     renderAuto();
     renderEmptyStates();
@@ -10191,6 +10349,7 @@
   bindCamera();
   bindPullAll();
   window.addEventListener("sa-shared", takeSharedText);
+  bindSwipeBack();
   if (LIVE) startLive();
   renderAll();
   renderWeather();
