@@ -2042,7 +2042,8 @@ function emptyBooks() {
     autoSkip: [],
     deleted: {},
     activity: [],
-    budgets: cleanBudgets(null)
+    budgets: cleanBudgets(null),
+    itinerary: []
   };
 }
 
@@ -2062,7 +2063,8 @@ function serializeBooks(state) {
     autoSkip: Array.isArray(s.autoSkip) ? s.autoSkip : [],
     deleted: cleanDeleted(s.deleted),
     activity: cleanActivity(s.activity),
-    budgets: cleanBudgets(s.budgets)
+    budgets: cleanBudgets(s.budgets),
+    itinerary: cleanItinerary(s.itinerary)
   });
 }
 
@@ -2086,7 +2088,8 @@ function restoreBooks(text) {
     autoSkip: Array.isArray(raw.autoSkip) ? raw.autoSkip.filter((item) => typeof item === "string") : [],
     deleted: cleanDeleted(raw.deleted),
     activity: cleanActivity(raw.activity),
-    budgets: cleanBudgets(raw.budgets)
+    budgets: cleanBudgets(raw.budgets),
+    itinerary: cleanItinerary(raw.itinerary)
   };
 }
 
@@ -2169,7 +2172,8 @@ function mergeBooks(local, server) {
     autoSkip: unionStrings(mine.autoSkip, theirs.autoSkip),
     // Newest first, both devices' entries kept, capped.
     activity: unionById(mine.activity, theirs.activity).sort((a, b) => (a.at < b.at ? 1 : (a.at > b.at ? -1 : 0))).slice(0, ACTIVITY_MAX),
-    budgets: mergeBudgets(mine.budgets, theirs.budgets)
+    budgets: mergeBudgets(mine.budgets, theirs.budgets),
+    itinerary: withoutDeleted(mergeItinerary(mine.itinerary, theirs.itinerary), deleted)
   };
 }
 
@@ -4082,6 +4086,137 @@ function cleanBudget(raw) {
   return out;
 }
 
+// ---- Trips: a manual travel itinerary (destination, dates, confirmation, cost) kept with the
+// books, so it syncs the same way everything else does. "Trip" elsewhere in this file means a
+// recorded drive; to keep the two apart this one is always called an itinerary entry.
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function cleanItineraryEntry(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  if (typeof raw.id !== "string" || !raw.id || raw.id.length > 120) return null;
+  const destination = String(raw.destination || "").trim().slice(0, 140);
+  if (!destination) return null;
+  const startDate = ISO_DATE.test(raw.startDate) ? raw.startDate : "";
+  if (!startDate) return null;
+  const endDate = ISO_DATE.test(raw.endDate) && raw.endDate >= startDate ? raw.endDate : startDate;
+  const out = { id: raw.id, destination, startDate, endDate };
+  const notes = String(raw.notes || "").trim().slice(0, 500);
+  if (notes) out.notes = notes;
+  const confirmation = String(raw.confirmation || "").trim().slice(0, 80);
+  if (confirmation) out.confirmation = confirmation;
+  if (Number.isSafeInteger(raw.costMinor) && raw.costMinor > 0) {
+    out.costMinor = raw.costMinor;
+    out.currency = CURRENCIES[raw.currency] ? raw.currency : "USD";
+  }
+  if (typeof raw.expenseId === "string" && raw.expenseId) out.expenseId = raw.expenseId;
+  return out;
+}
+
+// Every entry the two devices have between them, newest first, capped so a device can't be made
+// to hold an unbounded list.
+function cleanItinerary(raw) {
+  const seen = {};
+  return (Array.isArray(raw) ? raw : [])
+    .map(cleanItineraryEntry)
+    .filter((entry) => {
+      if (!entry || seen[entry.id]) return false;
+      seen[entry.id] = true;
+      return true;
+    })
+    .sort((a, b) => (a.startDate < b.startDate ? -1 : a.startDate > b.startDate ? 1 : 0))
+    .slice(0, 500);
+}
+
+function mergeItinerary(mine, theirs) {
+  return cleanItinerary(unionById(mine, theirs));
+}
+
+function newItineraryEntry(destination, startDate, endDate, notes, confirmation, costMinor, currency, now) {
+  return cleanItineraryEntry({
+    id: uniqueId("trip"), destination, startDate, endDate: endDate || startDate, notes, confirmation,
+    costMinor: Number.isFinite(costMinor) && costMinor > 0 ? Math.round(costMinor) : undefined, currency,
+    createdAt: now || Date.now()
+  });
+}
+
+// Trips from today onward (an in-progress trip whose end date has not passed yet still counts).
+function upcomingItinerary(itinerary, today) {
+  const day = today || todayIso();
+  return cleanItinerary(itinerary).filter((entry) => entry.endDate >= day);
+}
+
+// Opens each site's own search for the destination and dates; nothing is booked by this app.
+function travelSearchLinks(destination, startDate, endDate) {
+  const place = cleanAddress(destination);
+  if (!place) return null;
+  const q = encodeURIComponent(place);
+  const checkin = ISO_DATE.test(startDate) ? startDate : "";
+  const checkout = ISO_DATE.test(endDate) && endDate > checkin ? endDate : "";
+  return {
+    flights: "https://www.google.com/travel/flights?q=" + encodeURIComponent("Flights to " + place) + (checkin ? "%20on%20" + checkin : ""),
+    hotels: "https://www.booking.com/searchresults.html?ss=" + q + (checkin ? "&checkin=" + checkin : "") + (checkout ? "&checkout=" + checkout : ""),
+    airbnb: "https://www.airbnb.com/s/" + q + "/homes" + (checkin ? "?checkin=" + checkin + (checkout ? "&checkout=" + checkout : "") : "")
+  };
+}
+
+// ---- Calendar: what's coming up, built from invoices due and trips, as plain .ics text any
+// phone calendar can import. Nothing here is sent anywhere; the file is made on the device.
+function icsEscape(text) {
+  return String(text == null ? "" : text).replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\n/g, "\\n");
+}
+
+function icsDate(iso) {
+  return ISO_DATE.test(iso) ? iso.replace(/-/g, "") : "";
+}
+
+// One all-day VEVENT block. ics "DTEND" is exclusive, so a one-day event ends the next day.
+function icsEvent(entry) {
+  const start = icsDate(entry.date);
+  if (!start) return "";
+  const end = icsDate(shiftDate(entry.date, Math.max(1, entry.days || 1)));
+  const stamp = (entry.stamp || new Date().toISOString()).replace(/[-:]/g, "").slice(0, 15) + "Z";
+  const lines = [
+    "BEGIN:VEVENT",
+    "UID:" + icsEscape(entry.id) + "@simpleaccountz.com",
+    "DTSTAMP:" + stamp,
+    "DTSTART;VALUE=DATE:" + start,
+    "DTEND;VALUE=DATE:" + end,
+    "SUMMARY:" + icsEscape(entry.title)
+  ];
+  if (entry.notes) lines.push("DESCRIPTION:" + icsEscape(entry.notes));
+  lines.push("END:VEVENT");
+  return lines.join("\r\n");
+}
+
+// Folds a list of calendar entries into one .ics file a phone calendar can import.
+function icsCalendar(entries, calName) {
+  const body = (entries || []).map(icsEvent).filter(Boolean).join("\r\n");
+  return [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Simple Accountz//Calendar//EN",
+    "CALSCALE:GREGORIAN",
+    "X-WR-CALNAME:" + icsEscape(calName || "Simple Accountz"),
+    body,
+    "END:VCALENDAR"
+  ].filter(Boolean).join("\r\n") + "\r\n";
+}
+
+// Open invoices past due, open invoices due soon, and trips, as one sorted list for the Calendar screen.
+function calendarEntries(docs, itinerary, today) {
+  const day = today || todayIso();
+  const out = [];
+  (Array.isArray(docs) ? docs : []).forEach((doc) => {
+    if (doc.type !== "invoice" || !isOpenInvoice(doc) || !doc.due) return;
+    out.push({ id: "due-" + doc.id, date: doc.due, days: 1, title: (doc.due < day ? "Overdue: " : "Due: ") + (doc.number || "Invoice") + " \u00b7 " + doc.name, notes: "Balance: " + formatMoney(balanceOf(doc), doc.currency), kind: "invoice" });
+  });
+  cleanItinerary(itinerary).filter((entry) => entry.endDate >= day).forEach((entry) => {
+    const days = Math.max(1, daysBetween(entry.startDate, entry.endDate) + 1);
+    out.push({ id: "trip-" + entry.id, date: entry.startDate, days, title: "Trip: " + entry.destination, notes: entry.notes, kind: "trip" });
+  });
+  return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+}
+
 function cleanBudgets(raw) {
   const value = raw && typeof raw === "object" ? raw : {};
   return { business: cleanBudget(value.business), personal: cleanBudget(value.personal) };
@@ -4585,6 +4720,8 @@ const SA = {
   placeText,
   mapLink,
   cleanTrip,
+  cleanItineraryEntry, cleanItinerary, mergeItinerary, newItineraryEntry, upcomingItinerary, travelSearchLinks,
+  icsEscape, icsDate, icsEvent, icsCalendar, calendarEntries,
   convexHull,
   minAreaRect,
   DEMO_AUTH_CODE,

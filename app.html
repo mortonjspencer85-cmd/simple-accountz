@@ -1083,6 +1083,9 @@
         <button class="go" data-go="reports" onclick="goFromDrawer('reports')">Reports and spreadsheets</button>
         <button class="go biz-only" data-go="taxes" onclick="goFromDrawer('taxes')">Tax packet</button>
         <button class="go" data-go="banks" onclick="goFromDrawer('banks')">Banks and cards</button>
+        <div class="drawer-label">Travel</div>
+        <button class="go" data-go="calendar" onclick="goFromDrawer('calendar')">Calendar</button>
+        <button class="go" data-go="itinerary" onclick="goFromDrawer('itinerary')">Trips</button>
         <div class="drawer-label" data-admin hidden>Admin</div>
         <button class="go" data-admin hidden onclick="closeDrawer(); openAdmin('overview')">Admin area</button>
         <button class="go" data-admin hidden onclick="closeDrawer(); openAdmin('people')">People</button>
@@ -1123,6 +1126,7 @@
           <button class="pill-outline small" id="home-timer" onclick="quickTimer()">Start job timer</button>
           <button class="pill-outline small" id="home-drive" onclick="quickDrive()">Start drive</button>
         </div>
+        <div class="card" style="margin:0 0 10px" id="weather-card"><div class="weather-row" id="weather-row" style="display:flex;align-items:center;justify-content:space-between;gap:8px"></div></div>
         <button class="biz" onclick="show('account-setup')"><span class="dot"></span> <span id="biz-label">Field &amp; Co. · United States</span></button>
         <button class="sync-chip live-only" id="sync-status" onclick="show('account')"><span class="dot"></span><span id="sync-status-text">Sign up free to back up and sync</span></button>
         <div class="auto-panel" id="auto-panel" hidden></div>
@@ -1949,6 +1953,34 @@
           <button class="pill preview-only" onclick="openSheet('link')">Link account</button>
           <button class="pill live-only" id="bank-connect" onclick="connectBank()">Connect a bank or card</button>
         </div>
+      </section>
+
+      <section class="screen no-tabs" id="calendar">
+        <button class="back" onclick="show('home')">Back</button>
+        <div class="top"><h2 class="title">Calendar</h2></div>
+        <p class="note">Invoice due dates and trips, soonest first. Add any one, or all of them, to your phone&rsquo;s own calendar app &mdash; nothing stays synced here, each download is a one-time file your calendar keeps.</p>
+        <div id="cal-list"></div>
+        <p class="note" id="cal-empty" hidden>Nothing coming up. Open invoices and trips with dates will show here.</p>
+        <div style="height:88px"></div>
+        <div class="sticky">
+          <span class="note" id="cal-count">0 upcoming</span>
+          <button class="pill" onclick="downloadCalendar()">Add all to calendar</button>
+        </div>
+      </section>
+
+      <section class="screen no-tabs" id="itinerary">
+        <button class="back" onclick="show('home')">Back</button>
+        <div class="top"><h2 class="title">Trips</h2></div>
+        <p class="note">Log where you&rsquo;re going, then search flights, hotels, and places to stay. Simple Accountz does not book travel or charge you for it &mdash; each button opens that site&rsquo;s own search in a new tab.</p>
+        <div id="trip-list"></div>
+        <div class="section-label">Add a trip</div>
+        <div class="field"><label>Destination</label><input id="trip-dest" placeholder="City, state, or country"></div>
+        <div class="field"><label>Leaving</label><input id="trip-start" type="date"></div>
+        <div class="field"><label>Returning</label><input id="trip-end" type="date"></div>
+        <div class="field"><label>Confirmation # (optional)</label><input id="trip-confirm" placeholder="Airline or hotel confirmation"></div>
+        <div class="field"><label>Notes (optional)</label><input id="trip-notes" placeholder="What this trip is for"></div>
+        <div class="field"><label>Cost (optional &mdash; logs as a business expense)</label><input id="trip-cost" inputmode="decimal" placeholder="0.00"></div>
+        <button class="pill" onclick="addItinerary()" style="margin:10px 0 24px">Add trip</button>
       </section>
 
       <section class="screen no-tabs" id="bank-detail">
@@ -3846,6 +3878,178 @@
         host.appendChild(x);
       }
     });
+  }
+
+  // ---- Trips: a manual travel itinerary, synced with the books like everything else ----
+  let itinerary = [];
+
+  function renderItinerary() {
+    const list = document.getElementById("trip-list");
+    if (!list) return;
+    list.innerHTML = "";
+    const upcoming = SA.upcomingItinerary(itinerary, SA.LEDGER_TODAY);
+    if (!upcoming.length) {
+      const empty = document.createElement("p");
+      empty.className = "note";
+      empty.textContent = "No trips yet. Add one below.";
+      list.appendChild(empty);
+      return;
+    }
+    upcoming.forEach((entry) => {
+      const card = document.createElement("div");
+      card.className = "card";
+      const title = document.createElement("h3");
+      title.textContent = entry.destination;
+      const sub = document.createElement("p");
+      const dates = entry.startDate === entry.endDate ? shortDate(entry.startDate) : shortDate(entry.startDate) + " – " + shortDate(entry.endDate);
+      sub.textContent = dates + (entry.confirmation ? " · Confirmation " + entry.confirmation : "") + (entry.costMinor ? " · " + SA.formatMoney(entry.costMinor, entry.currency) : "");
+      card.appendChild(title);
+      card.appendChild(sub);
+      if (entry.notes) {
+        const notes = document.createElement("p");
+        notes.className = "note";
+        notes.textContent = entry.notes;
+        card.appendChild(notes);
+      }
+      const links = SA.travelSearchLinks(entry.destination, entry.startDate, entry.endDate);
+      const row = document.createElement("div");
+      row.className = "nav-apps";
+      if (links) {
+        [["flights", "Flights"], ["hotels", "Hotels"], ["airbnb", "Airbnb"]].forEach(([key, label]) => {
+          const btn = document.createElement("button");
+          btn.className = "pill-outline small";
+          btn.textContent = label;
+          btn.onclick = () => window.open(links[key], "_blank", "noopener");
+          row.appendChild(btn);
+        });
+      }
+      card.appendChild(row);
+      const actions = document.createElement("div");
+      actions.className = "nav-apps";
+      const calBtn = document.createElement("button");
+      calBtn.className = "pill-outline small";
+      calBtn.textContent = "Add to calendar";
+      calBtn.onclick = () => downloadCalendarEntry("trip-" + entry.id);
+      actions.appendChild(calBtn);
+      const delBtn = document.createElement("button");
+      delBtn.className = "pill-outline small";
+      delBtn.textContent = "Delete";
+      delBtn.onclick = () => deleteItinerary(entry.id);
+      actions.appendChild(delBtn);
+      card.appendChild(actions);
+      list.appendChild(card);
+    });
+  }
+
+  function addItinerary() {
+    const destination = (document.getElementById("trip-dest") || {}).value || "";
+    const startDate = (document.getElementById("trip-start") || {}).value || "";
+    const endDate = (document.getElementById("trip-end") || {}).value || "";
+    const confirmation = (document.getElementById("trip-confirm") || {}).value || "";
+    const notes = (document.getElementById("trip-notes") || {}).value || "";
+    const costField = document.getElementById("trip-cost");
+    const exponent = SA.CURRENCIES[businessCurrency] ? SA.CURRENCIES[businessCurrency].exponent : 2;
+    const parsedCost = costField && costField.value ? SA.parseDecimalToScale(costField.value, exponent) : { ok: true, value: 0 };
+    if (!SA.cleanAddress(destination)) { showPull("Enter where you're going."); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) { showPull("Enter the date you're leaving."); return; }
+    const entry = SA.newItineraryEntry(destination, startDate, endDate, notes, confirmation, parsedCost.ok && parsedCost.value > 0 ? parsedCost.value : 0, businessCurrency);
+    if (!entry) { showPull("Enter where you're going and when."); return; }
+    if (entry.costMinor && accountKind === "business") {
+      const result = SA.addExpense(transactions, {
+        date: startDate, name: "Trip: " + entry.destination, amountMinor: entry.costMinor,
+        currency: businessCurrency, accountId: SA.expenseAccountId(links, accountKind), category: "Travel"
+      }, businessCurrency);
+      if (result.added) { transactions = result.transactions; entry.expenseId = result.transactions[result.transactions.length - 1].id; }
+    }
+    itinerary = itinerary.concat([entry]);
+    ["trip-dest", "trip-start", "trip-end", "trip-confirm", "trip-notes", "trip-cost"].forEach((id) => { const node = document.getElementById(id); if (node) node.value = ""; });
+    saveBooks();
+    renderItinerary();
+    renderCalendar();
+    showPull("Trip added.");
+  }
+
+  function deleteItinerary(id) {
+    if (!window.confirm("Delete this trip? This cannot be undone.")) return;
+    itinerary = itinerary.filter((entry) => entry.id !== id);
+    tombstone(id);
+    saveBooks();
+    renderItinerary();
+    renderCalendar();
+  }
+
+  // ---- Calendar: invoice due dates and trips, exported as .ics for the phone's own calendar ----
+  function renderCalendar() {
+    const list = document.getElementById("cal-list");
+    const empty = document.getElementById("cal-empty");
+    const count = document.getElementById("cal-count");
+    if (!list) return;
+    const entries = SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY);
+    list.innerHTML = "";
+    if (empty) empty.hidden = !!entries.length;
+    if (count) count.textContent = entries.length + (entries.length === 1 ? " upcoming" : " upcoming");
+    entries.forEach((item) => {
+      const row = document.createElement("div");
+      row.className = "card";
+      const title = document.createElement("h3");
+      title.textContent = item.title;
+      const sub = document.createElement("p");
+      sub.textContent = shortDate(item.date) + (item.notes ? " · " + item.notes : "");
+      const btn = document.createElement("button");
+      btn.className = "pill-outline small";
+      btn.textContent = "Add to calendar";
+      btn.onclick = () => downloadCalendarEntry(item.id);
+      row.appendChild(title);
+      row.appendChild(sub);
+      row.appendChild(btn);
+      list.appendChild(row);
+    });
+  }
+
+  function downloadCalendarEntry(id) {
+    const entries = SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY);
+    const item = entries.find((entry) => entry.id === id);
+    if (!item) return;
+    saveFile("simple-accountz.ics", "text/calendar", SA.icsCalendar([item], bizName()), false);
+  }
+
+  function downloadCalendar() {
+    const entries = SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY);
+    if (!entries.length) { showPull("Nothing coming up yet."); return; }
+    saveFile("simple-accountz.ics", "text/calendar", SA.icsCalendar(entries, bizName()), false);
+  }
+
+  // ---- Weather: the phone's own location, read only when the person taps the button ----
+  const WEATHER_URL = "https://weather-production-032f27e2.up.railway.app/";
+  function renderWeather(state) {
+    const row = document.getElementById("weather-row");
+    if (!row) return;
+    row.innerHTML = "";
+    const span = document.createElement("span");
+    span.className = "note";
+    if (state && state.text) { span.textContent = state.text; row.appendChild(span); return; }
+    span.textContent = "Weather";
+    row.appendChild(span);
+    const btn = document.createElement("button");
+    btn.className = "textlink";
+    btn.id = "weather-ask";
+    btn.textContent = state === "loading" ? "Finding your weather…" : (state === "error" ? "Could not get the weather. Try again" : "Show weather for my location");
+    btn.disabled = state === "loading";
+    btn.onclick = askWeather;
+    row.appendChild(btn);
+  }
+
+  function askWeather() {
+    if (!navigator.geolocation) { renderWeather("error"); return; }
+    renderWeather("loading");
+    navigator.geolocation.getCurrentPosition(async (pos) => {
+      try {
+        const res = await fetch(WEATHER_URL + "?lat=" + pos.coords.latitude.toFixed(3) + "&lon=" + pos.coords.longitude.toFixed(3), { signal: AbortSignal.timeout(10000) });
+        const data = await res.json();
+        if (!res.ok || !data || !data.ok) { renderWeather("error"); return; }
+        renderWeather({ text: Math.round(data.tempF) + "°F, " + data.description + (data.city ? " in " + data.city : "") });
+      } catch (error) { renderWeather("error"); }
+    }, () => { renderWeather({ text: "Allow location to see your weather." }); }, { timeout: 10000 });
   }
 
   // ---- Budget: limits, charts, the coach, and goals ----
@@ -6129,6 +6333,7 @@
     personalTransactions = saved.personal;
     accountKind = saved.accountKind;
     budgets = SA.cleanBudgets(saved.budgets);
+    itinerary = SA.cleanItinerary(saved.itinerary);
     pendingKind = accountKind;
     transactions = accountKind === "personal" ? personalTransactions : businessTransactions;
     businessLinks = [];
@@ -6149,7 +6354,7 @@
     const business = accountKind === "business" ? transactions : businessTransactions;
     const personal = accountKind === "personal" ? transactions : personalTransactions;
     const text = SA.serializeBooks({
-      businessName, accountKind, docs, business, personal, uploads, autoMode, autoHandled, autoSkip, deleted: deletedIds, activity: activityLog, budgets
+      businessName, accountKind, docs, business, personal, uploads, autoMode, autoHandled, autoSkip, deleted: deletedIds, activity: activityLog, budgets, itinerary
     });
     try {
       localStorage.setItem(SA.BOOKS_KEY, text);
@@ -6730,7 +6935,7 @@
     const business = accountKind === "business" ? transactions : businessTransactions;
     const personal = accountKind === "personal" ? transactions : personalTransactions;
     return JSON.parse(SA.serializeBooks({
-      businessName, accountKind, docs, business, personal, uploads, autoMode, autoHandled, autoSkip, deleted: deletedIds, activity: activityLog, budgets
+      businessName, accountKind, docs, business, personal, uploads, autoMode, autoHandled, autoSkip, deleted: deletedIds, activity: activityLog, budgets, itinerary
     }));
   }
 
@@ -9195,6 +9400,8 @@
     renderForecast();
     renderProfileIcon();
     renderDriveList();
+    renderItinerary();
+    renderCalendar();
     renderRegions();
     renderAuto();
     renderEmptyStates();
@@ -9249,6 +9456,7 @@
   bindPullAll();
   if (LIVE) startLive();
   renderAll();
+  renderWeather();
   if (LIVE) fitLiveShell(); else setShell("ios");
   document.getElementById("docsearch").addEventListener("input", renderDocs);
   document.getElementById("docseg").addEventListener("click", (e) => {
