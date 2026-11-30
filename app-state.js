@@ -2288,12 +2288,81 @@ function minAreaRect(hull) {
     best = { area, corners: [at(minU, minV), at(maxU, minV), at(maxU, maxV), at(minU, maxV)] };
   }
   if (!best) return null;
-  // Name the corners the way the rest of the app expects: top left first, then clockwise.
-  const mid = best.corners.reduce((sum, pt) => ({ x: sum.x + pt.x / 4, y: sum.y + pt.y / 4 }), { x: 0, y: 0 });
-  const ordered = best.corners.slice().sort((a, b) => Math.atan2(a.y - mid.y, a.x - mid.x) - Math.atan2(b.y - mid.y, b.x - mid.x));
+  return orderQuad(best.corners);
+}
+
+// Name the corners the way the rest of the app expects: top left first, then clockwise.
+function orderQuad(points) {
+  const mid = points.reduce((sum, pt) => ({ x: sum.x + pt.x / 4, y: sum.y + pt.y / 4 }), { x: 0, y: 0 });
+  const ordered = points.slice().sort((a, b) => Math.atan2(a.y - mid.y, a.x - mid.x) - Math.atan2(b.y - mid.y, b.x - mid.x));
   let first = 0;
   ordered.forEach((pt, i) => { if (pt.x + pt.y < ordered[first].x + ordered[first].y) first = i; });
   return ordered.slice(first).concat(ordered.slice(0, first)).map((pt) => ({ x: Math.round(pt.x * 10) / 10, y: Math.round(pt.y * 10) / 10 }));
+}
+
+// Where the line through a and b meets the line through d and c, or null when they run parallel.
+function lineMeet(a, b, c, d) {
+  const rx = b.x - a.x, ry = b.y - a.y, sx = c.x - d.x, sy = c.y - d.y;
+  const denom = rx * sy - ry * sx;
+  if (Math.abs(denom) < 1e-9) return null;
+  const t = ((d.x - a.x) * sy - (d.y - a.y) * sx) / denom;
+  return { x: a.x + t * rx, y: a.y + t * ry };
+}
+
+function polyArea(points) {
+  let total = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    total += a.x * b.y - b.x * a.y;
+  }
+  return total / 2;
+}
+
+// Shrinks a convex outline to `count` sides by dropping, again and again, the side whose removal
+// adds the least area and letting its two neighbours run on until they meet. A page held at an
+// angle is a four-sided shape with a short far edge, not a rectangle, and this finds its real
+// four corners where a plain rectangle sits loose around it.
+function reduceHull(hull, count) {
+  if (!hull || hull.length < count) return null;
+  let poly = hull.map((p) => ({ x: p.x, y: p.y }));
+  const orient = polyArea(poly) >= 0 ? 1 : -1;
+  while (poly.length > count) {
+    const m = poly.length;
+    let best = -1, bestAdd = Infinity, bestPoint = null;
+    for (let i = 0; i < m; i++) {
+      const a = poly[(i + m - 1) % m], b = poly[i], c = poly[(i + 1) % m], d = poly[(i + 2) % m];
+      const p = lineMeet(a, b, c, d);
+      if (!p) continue;
+      const cross = (c.x - b.x) * (p.y - b.y) - (c.y - b.y) * (p.x - b.x);
+      if (cross * orient >= 0) continue;
+      const add = Math.abs(cross) / 2;
+      if (add < bestAdd) { bestAdd = add; best = i; bestPoint = p; }
+    }
+    if (best < 0) return null;
+    poly = [bestPoint].concat(poly.slice(best).concat(poly.slice(0, best)).slice(2));
+  }
+  return poly;
+}
+
+// Inside a shape that holds a page and perhaps a lit patch of the table beside it, keep only what
+// is as bright as the paper (at least 70% of its white), so the outline follows the page and not
+// the glow around it. Print and folds are closed over afterwards. A shape with nothing to peel
+// off comes back as it was.
+function paperCore(gray, mask, width, height) {
+  const n = width * height;
+  const hist = new Uint32Array(256);
+  let count = 0;
+  for (let i = 0; i < n; i++) if (mask[i]) { hist[gray[i]] += 1; count += 1; }
+  if (count < n * 0.04) return mask;
+  let white = 255;
+  for (let v = 0, seen = 0; v < 256; v++) { seen += hist[v]; if (seen > count * 0.9) { white = v; break; } }
+  const floor = white * 0.7;
+  const core = new Uint8Array(n);
+  let kept = 0;
+  for (let i = 0; i < n; i++) if (mask[i] && gray[i] >= floor) { core[i] = 1; kept += 1; }
+  if (kept >= count * 0.97 || kept < n * 0.04) return mask;
+  return closeMask(closeMask(core, width, height), width, height);
 }
 
 // Finds the page by what it is not: the edges of the picture show the table,
@@ -2338,8 +2407,12 @@ function findDocumentQuad(gray, width, height) {
 
   // First by difference from the surface; if that misses, by plain brightness
   // (a white receipt on anything darker). Gaps from print or shadow are closed first.
-  return quadFromMask(closeMask(fg, width, height), width, height, cut)
-    || quadFromMask(closeMask(brightMask(gray), width, height), width, height, cut);
+  const attempt = (mask) => {
+    const closed = closeMask(mask, width, height);
+    const core = paperCore(gray, closed, width, height);
+    return quadFromMask(core, width, height, cut) || (core !== closed ? quadFromMask(closed, width, height, cut) : null);
+  };
+  return attempt(fg) || attempt(brightMask(gray));
 }
 
 function brightMask(gray) {
@@ -2408,8 +2481,16 @@ function quadFromMask(fg, width, height, cut) {
     if (first >= 0) { edge.push({ x: first, y }); if (last !== first) edge.push({ x: last, y }); }
   }
   if (edge.length < 8) return null;
-  const rect = minAreaRect(convexHull(edge));
-  if (!rect || rect.length !== 4) return null;
+  const hull = convexHull(edge);
+  const boxed = minAreaRect(hull);
+  if (!boxed || boxed.length !== 4) return null;
+  // Use the four-sided outline when it fits the page tighter than the plain rectangle does.
+  let rect = boxed;
+  const tight = reduceHull(hull, 4);
+  if (tight && tight.length === 4) {
+    const fitted = Math.abs(polyArea(tight));
+    if (fitted <= Math.abs(polyArea(boxed)) * 1.02 && fitted <= Math.abs(polyArea(hull)) * 1.25) rect = orderQuad(tight);
+  }
   const margin = Math.max(2, Math.round(Math.min(width, height) * 0.015));
   const touches = rect.some((c) => c.x <= margin || c.y <= margin || c.x >= width - 1 - margin || c.y >= height - 1 - margin);
   const corners = rect.map((c) => ({ x: Math.max(0, Math.min(width - 1, c.x)), y: Math.max(0, Math.min(height - 1, c.y)) }));
@@ -3901,6 +3982,210 @@ function drivesSummary(drives) {
   return out;
 }
 
+// ---- Cash flow, bills, what is safe to spend, and saying an expense out loud ----
+// Adds whole months to a date without drifting: Jan 31 plus one month is Feb 28 (or 29), and plus
+// two months it is Mar 31 again.
+function addMonthsIso(date, n) {
+  const p = String(date).split("-").map(Number);
+  const index = p[1] - 1 + n;
+  const y = p[0] + Math.floor(index / 12);
+  const m = ((index % 12) + 12) % 12;
+  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return y + "-" + String(m + 1).padStart(2, "0") + "-" + String(Math.min(p[2], last)).padStart(2, "0");
+}
+
+// The dates a monthly bill is next expected, from `from` to `to`, counted from its last charge.
+function billDates(bill, from, to) {
+  const out = [];
+  for (let n = 1; n <= 36; n++) {
+    const date = addMonthsIso(bill.last, n);
+    if (date > to) break;
+    if (date >= from) out.push(date);
+  }
+  return out;
+}
+
+// The bills that repeat every month (subscriptions, memberships) and when each is due next.
+function upcomingBills(transactions, today, days, currency) {
+  const day = today || todayIso();
+  const end = shiftDate(day, days || 30);
+  const out = [];
+  findRecurring(transactions, currency).forEach((bill) => {
+    billDates(bill, day, end).forEach((date) => out.push({ name: bill.name, date, minor: bill.monthlyMinor }));
+  });
+  return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+}
+
+// The next weeks, week by week. Open invoices land in the week they are due (overdue ones in this
+// week, and ones with no due date in the next); repeating bills land on their dates; everything
+// else follows what was spent over the last 90 days, less the bills that repeat. Income that
+// comes without an invoice (all of it, for a personal account) follows the last 90 days too.
+// It is an estimate.
+function cashFlowWeeks(docs, transactions, today, weeks, currency, kind) {
+  const day = today || todayIso();
+  const count = Math.max(1, Math.min(26, Math.floor(Number(weeks)) || 13));
+  const horizon = shiftDate(day, count * 7 - 1);
+  const since = shiftDate(day, -90);
+  let spent = 0;
+  let earned = 0;
+  let loose = 0;
+  (transactions || []).forEach((tx) => {
+    if (!tx || tx.currency !== currency || tx.date <= since || tx.date > day) return;
+    if (tx.kind === "out") spent += tx.amountMinor || 0;
+    else if (tx.kind === "in") { earned += tx.amountMinor || 0; if (!tx.invoiceId) loose += tx.amountMinor || 0; }
+  });
+  const bills = upcomingBills(transactions, day, count * 7 - 1, currency);
+  const repeating = findRecurring(transactions, currency).reduce((sum, bill) => sum + bill.monthlyMinor * 3, 0);
+  const weeklyOut = Math.max(0, Math.round((spent - repeating) * 7 / 90));
+  // Invoices already cover what is billed, so a business only adds what came in without one.
+  const weeklyIn = Math.round((kind === "personal" ? earned : loose) * 7 / 90);
+  const rows = [];
+  for (let i = 0; i < count; i++) {
+    rows.push({ start: shiftDate(day, i * 7), end: shiftDate(day, i * 7 + 6), inMinor: weeklyIn, lateMinor: 0, outMinor: weeklyOut, billsMinor: 0, netMinor: 0, runningMinor: 0 });
+  }
+  const slot = (date) => Math.min(count - 1, Math.max(0, Math.floor(daysBetween(day, date) / 7)));
+  let invoices = 0;
+  (docs || []).forEach((doc) => {
+    if (!isOpenInvoice(doc) || doc.currency !== currency) return;
+    const owe = balanceOf(doc);
+    if (!(owe > 0)) return;
+    if (doc.due && doc.due < day) { rows[0].inMinor += owe; rows[0].lateMinor += owe; invoices += 1; return; }
+    if (doc.due && doc.due > horizon) return;
+    rows[doc.due ? slot(doc.due) : Math.min(1, count - 1)].inMinor += owe;
+    invoices += 1;
+  });
+  bills.forEach((bill) => { const row = rows[slot(bill.date)]; row.outMinor += bill.minor; row.billsMinor += bill.minor; });
+  let running = 0;
+  let low = null;
+  const total = { inMinor: 0, outMinor: 0, billsMinor: 0 };
+  rows.forEach((row) => {
+    row.netMinor = row.inMinor - row.outMinor;
+    running += row.netMinor;
+    row.runningMinor = running;
+    total.inMinor += row.inMinor; total.outMinor += row.outMinor; total.billsMinor += row.billsMinor;
+    if (!low || running < low.runningMinor) low = row;
+  });
+  return { weeks: rows, bills, invoices, inMinor: total.inMinor, outMinor: total.outMinor, billsMinor: total.billsMinor, netMinor: running, lateMinor: rows[0].lateMinor, low: low && low.runningMinor < 0 ? low : null };
+}
+
+// What can be spent today without running short this month. With a budget it is what is left of
+// the budget, spread over the days left. Without one it is a usual month's income (the larger of
+// this month so far and the average of the last three whole months), less what is already spent
+// and the repeating bills still to come.
+function safeToSpend(state) {
+  const s = state || {};
+  const today = s.today || LEDGER_TODAY;
+  const currency = s.currency || "USD";
+  const kind = s.kind === "personal" ? "personal" : "business";
+  const txs = Array.isArray(s.transactions) ? s.transactions : [];
+  const budget = cleanBudget(s.budget && (s.budget.limits || s.budget.goals) ? s.budget : null);
+  const bst = budgetStatus(txs, budget, today, currency, kind);
+  const daysLeft = bst.days - bst.day + 1;
+  if (bst.hasBudget) {
+    const left = bst.totalLimit - bst.budgetedSpent;
+    return { basis: "budget", daysLeft, leftMinor: Math.max(0, left), perDayMinor: bst.perDayLeft, over: left < 0 };
+  }
+  const month = periodTotals(txs, "month", today, currency);
+  let usual = month ? month.inMinor : 0;
+  let sum = 0;
+  let seen = 0;
+  for (let back = 1; back <= 3; back++) {
+    const start = monthStart(today, back);
+    const end = monthEnd(start);
+    let inMinor = 0;
+    txs.forEach((tx) => {
+      if (tx.currency !== currency || tx.date < start || tx.date > end) return;
+      if (tx.kind === "in") inMinor += tx.amountMinor;
+      else if (tx.kind === "refund") inMinor -= tx.amountMinor;
+    });
+    if (inMinor > 0) { sum += inMinor; seen += 1; }
+  }
+  if (seen) usual = Math.max(usual, Math.round(sum / seen));
+  if (!(usual > 0)) return { basis: "none", daysLeft, leftMinor: 0, perDayMinor: 0, over: false };
+  const lastDay = monthEnd(today.slice(0, 8) + "01");
+  const billsLeft = upcomingBills(txs, shiftDate(today, 1), 31, currency).filter((bill) => bill.date <= lastDay).reduce((total, bill) => total + bill.minor, 0);
+  const left = usual - (month ? month.outMinor : 0) - billsLeft;
+  return { basis: "pace", daysLeft, leftMinor: Math.max(0, left), perDayMinor: Math.max(0, Math.floor(left / Math.max(1, daysLeft))), over: left < 0 };
+}
+
+// "I spent $12.50 on lunch yesterday", "paid 45 for gas at Shell", "add an expense: 30 groceries".
+// Turns a spoken or typed sentence into an expense ready to confirm, or { ok: false } when it is
+// not one (a question about spending is never read as an expense).
+const SPOKEN_LEAD = /^(?:(?:please|hey|ok|okay|so)[, ]+)?(?:(?:i|we)(?:\s+have|'ve)?\s+)?(?:just\s+)?(?:spent|paid(?:\s+for)?|bought|purchased|picked\s+up|grabbed)\b|^(?:please\s+)?(?:add|log|record|save)\s+(?:an?\s+|my\s+)?(?:expense|purchase|spend|receipt)\b/i;
+const SPOKEN_DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+function parseSpokenExpense(text, today, currency) {
+  const raw = String(text || "").trim().replace(/\s+/g, " ").slice(0, 200);
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(today || "")) ? String(today) : todayIso();
+  if (!raw || !SPOKEN_LEAD.test(raw)) return { ok: false };
+  // "I paid invoice 1042" is a payment on an invoice, not money spent.
+  if (/\b(?:invoices?|estimates?|quotes?)\b|#\s*\d/i.test(raw)) return { ok: false };
+  let rest = raw.replace(SPOKEN_LEAD, " ").replace(/^[\s,:;-]+/, "");
+  let date = day;
+  const when = /\b(day before yesterday|yesterday|last night|today|this morning|tonight|(?:last\s+|on\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)|on\s+(\d{4}-\d{2}-\d{2}))\b/i.exec(rest);
+  if (when) {
+    const word = when[1].toLowerCase();
+    if (when[3]) date = when[3];
+    else if (when[2]) {
+      let back = (new Date(day + "T00:00:00Z").getUTCDay() - SPOKEN_DAYS.indexOf(when[2].toLowerCase()) + 7) % 7;
+      if (/^last\s/.test(word) && back === 0) back = 7;
+      date = shiftDate(day, -back);
+    } else if (word === "day before yesterday") date = shiftDate(day, -2);
+    else if (word === "yesterday" || word === "last night") date = shiftDate(day, -1);
+    rest = rest.replace(when[0], " ");
+  }
+  const found = [];
+  const re = /(?:([$£€¥₹])\s*)?(\d[\d.,]*\d|\d)(?:\s*(dollars?|bucks?|euros?|pounds?|quid|usd|eur|gbp))?/gi;
+  let m;
+  // A number of minutes, hours, miles, or items is not the amount.
+  const counted = /^\s*(?:minutes?|mins?|hours?|hrs?|miles?|mi|km|kilomet\w*|days?|weeks?|months?|years?|times?|items?|pieces?|pcs|lbs?|kg|gallons?|liters?|litres?)\b/i;
+  while ((m = re.exec(rest))) {
+    if (!(m[1] || m[3]) && counted.test(rest.slice(m.index + m[0].length))) continue;
+    found.push({ text: m[0], num: m[2], at: m.index, marked: !!(m[1] || m[3]), cents: /[.,]\d{2}$/.test(m[2]) });
+  }
+  if (!found.length) return { ok: false };
+  const after = (t) => /\b(?:for|spent|paid|cost|costs|was|total|about|around)\s*$/i.test(rest.slice(Math.max(0, t.at - 14), t.at));
+  const pick = found.find((t) => t.marked) || found.find((t) => t.cents) || found.find(after) || found.find((t) => t.at === 0) || found[found.length - 1];
+  const amountMinor = withCurrency(currency, () => parseMoneyToken(pick.num));
+  if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0 || amountMinor > 100000000000) return { ok: false };
+  const left = rest.slice(0, pick.at).replace(/\b(?:for|of|at|about|around|roughly|approximately|total of)\s*$/i, "");
+  let name = (left + " " + rest.slice(pick.at + pick.text.length)).replace(/\s+/g, " ").trim();
+  name = name.replace(/^(?:on|for|at|to|from|in|the|a|an)\s+/i, "").replace(/[\s,.;:-]+$/, "").replace(/\s+(?:on|for|at|to|from|and|with)$/i, "").trim();
+  name = (name.charAt(0).toUpperCase() + name.slice(1)).slice(0, 80) || "Expense";
+  return { ok: true, expense: { date, name, amountMinor, currency, category: "" } };
+}
+
+// Plain-language tips for the tax packet, from the numbers in the period. They point at things
+// worth a second look; they are not tax advice, and a preparer decides what is deductible.
+function taxTips(transactions, bounds, currency, kind) {
+  const tips = [];
+  const list = (transactions || []).filter((tx) => tx && tx.kind === "out" && tx.currency === currency && tx.date >= bounds.start && tx.date <= bounds.end);
+  if (!list.length) return tips;
+  const money = (minor) => formatMoney(minor, currency);
+  const byCategory = {};
+  list.forEach((tx) => { const name = categoryOf(tx, kind); byCategory[name] = (byCategory[name] || 0) + tx.amountMinor; });
+  const biggest = list.filter((tx) => !tx.mileage).sort((a, b) => b.amountMinor - a.amountMinor).slice(0, 10);
+  const bare = biggest.filter((tx) => !tx.receiptPhoto);
+  if (bare.length) tips.push({ id: "receipts", title: bare.length + " of your " + biggest.length + " biggest expenses have no receipt photo", body: "The largest is " + bare[0].name + ", " + money(bare[0].amountMinor) + ". A photo is the proof if you are ever asked." });
+  const uncategorized = list.filter((tx) => !tx.category && !tx.mileage && categoryOf(tx, kind) === "Other");
+  if (uncategorized.length >= 3) tips.push({ id: "uncategorized", title: uncategorized.length + " expenses are filed under Other", body: "Give them a category so you can see what is claimable and what is not." });
+  const drives = list.filter((tx) => tx.mileage);
+  if (drives.length) {
+    const mi = drives.filter((tx) => tx.mileage.unit !== "km").reduce((sum, tx) => sum + (tx.mileage.milesHundredths || 0), 0);
+    const km = drives.filter((tx) => tx.mileage.unit === "km").reduce((sum, tx) => sum + (tx.mileage.milesHundredths || 0), 0);
+    tips.push({ id: "mileage", title: drives.length + " drive" + (drives.length === 1 ? "" : "s") + " logged, " + [mi ? (mi / 100).toFixed(1) + " mi" : "", km ? (km / 100).toFixed(1) + " km" : ""].filter(Boolean).join(" + "), body: "Mileage is claimed instead of fuel and repairs for the same trips, never as well as them." });
+  }
+  if (kind !== "personal") {
+    if (byCategory.Meals) tips.push({ id: "meals", title: "Meals: " + money(byCategory.Meals), body: "Meals are often only partly deductible (half, in the US). Note who was there and why." });
+    if (byCategory.Equipment) tips.push({ id: "equipment", title: "Equipment: " + money(byCategory.Equipment), body: "Larger purchases are sometimes written off over several years instead of at once. Ask your preparer which applies." });
+    if (byCategory.Software) tips.push({ id: "software", title: "Software and subscriptions: " + money(byCategory.Software), body: "Check each one is still used for the business, and cancel the rest." });
+  } else {
+    if (byCategory.Health) tips.push({ id: "health", title: "Health: " + money(byCategory.Health), body: "Some countries let you deduct or claim medical costs once they pass a limit. Keep the receipts." });
+    if (byCategory.Savings) tips.push({ id: "savings", title: "Savings: " + money(byCategory.Savings), body: "Money paid into a retirement or pension account can lower your tax in many countries. Ask which of yours qualify." });
+  }
+  return tips.slice(0, 6);
+}
+
 // ---- Card details: everything behind a number on Money, Home, and Reports ----
 function monthStart(date, back) {
   const parts = date.split("-").map(Number);
@@ -4073,6 +4358,8 @@ function categorizeExpenses(transactions, kind) {
 const REPORT_INTENTS = [
   ["setlimit", /\b(?:set|make|change|raise|lower)\b.*\bbudget\b.*\b(?:to|at)\b\s*\$?\s*\d/i],
   ["afford", /\b(afford|can i buy|can i spend|should i buy|splurge)\b/i],
+  ["forecast", /\b(forecast|cash ?flow|runway|projection|projected|coming weeks|next (?:30|60|90) days|next (?:few )?(?:weeks|months))\b/i],
+  ["safe", /\b(safe to spend|spend today|spend per day|daily allowance|allowance)\b/i],
   ["subscriptions", /\b(subscriptions?|recurring|memberships?|cancel)\b/i],
   ["goal", /\b(goals?|emergency fund|saving for)\b/i],
   ["budget", /\b(budgets?|on track|left to spend|how much can i spend|overspend\w*|over budget)\b/i],
@@ -4127,6 +4414,24 @@ function answerReport(question, state) {
   const budget = cleanBudget(s.budget && (s.budget.limits || s.budget.goals) ? s.budget : null);
   const exponent = CURRENCIES[currency] ? CURRENCIES[currency].exponent : 2;
   const bst = budgetStatus(s.transactions || [], budget, today, currency, kind);
+  // A sentence like "I spent $12.50 on lunch" is an expense to confirm, not a question.
+  const spoken = parseSpokenExpense(question, today, currency);
+  if (spoken.ok) {
+    const e = spoken.expense;
+    return { intent: "logexpense", period, title: "Add this expense?", lines: [money(e.amountMinor) + " \u00b7 " + e.name + " \u00b7 " + e.date, "Tap Add it and it goes in your books."], breakdown: b, actions: [{ op: "addExpense", label: "Add it", expense: e }], followUps: ["How is my budget?", "What did I spend this month?"] };
+  }
+  if (intent === "forecast") {
+    const f = cashFlowWeeks(s.docs || [], s.transactions || [], today, 13, currency, kind);
+    const net = (f.netMinor < 0 ? "-" : "") + money(Math.abs(f.netMinor));
+    return { intent, period, title: "The next 13 weeks", lines: [money(f.inMinor) + " coming in, " + money(f.outMinor) + " going out, " + net + " net.", f.low ? "Money gets tight the week of " + f.low.start + ": you would be " + money(-f.low.runningMinor) + " behind." : "No tight week ahead.", f.bills.length ? f.bills.length + " repeating bill" + (f.bills.length === 1 ? "" : "s") + " are due, " + money(f.billsMinor) + " in all." : ""].filter(Boolean), breakdown: b, actions: [{ op: "openCashFlow", label: "Open the forecast" }], followUps: ["How is my budget?", "Who owes me money?"] };
+  }
+  if (intent === "safe") {
+    const sp = safeToSpend(s);
+    const lines = sp.basis === "none" ? ["I need some income or a budget to work this out. Set a budget, or record what comes in."]
+      : sp.over ? ["You are over this month's plan, so nothing is safe to spend until it resets."]
+      : [money(sp.perDayMinor) + " a day is safe to spend, with " + money(sp.leftMinor) + " left for the " + sp.daysLeft + " days to go.", sp.basis === "budget" ? "That is from your budget." : "That is a usual month's income, less what is spent and the bills still to come."];
+    return { intent, period, title: "Safe to spend today", lines, breakdown: b, actions: [{ op: "openBudget", label: "Open the budget" }], followUps: ["How is my budget?", "How can I save money?"] };
+  }
   if (intent === "setlimit") {
     const m = /(?:set|make|change|raise|lower)\s+(?:my\s+|the\s+)?(.+?)\s+budget\s+(?:to|at)\s+\$?\s*([\d,]+(?:\.\d{1,2})?)/i.exec(question) || /budget\s+(?:for|on)\s+(.+?)\s+(?:to|at)\s+\$?\s*([\d,]+(?:\.\d{1,2})?)/i.exec(question);
     const amount = m ? parseDecimalToScale(m[2].replace(/,/g, ""), exponent) : { ok: false };
@@ -5300,7 +5605,7 @@ const SA = {
   mapLink,
   cleanTrip,
   cleanItineraryEntry, cleanItinerary, mergeItinerary, newItineraryEntry, upcomingItinerary, travelSearchLinks,
-  icsEscape, icsDate, icsFold, icsEvent, icsCalendar, calendarEntries, calendarFileLink, parseBookingText, CALENDAR_MAX, googleCalendarLink, outlookCalendarLink, gmailComposeLink, outlookComposeLink, mapScale, drivesInPeriod, drivesSummary, mileRateFor, photoQuality, scanAdvice, searchBooks, INDUSTRIES, setIndustry, industryOf, businessCategoriesFor, taxRateFor, taxRegions, taxPercentText, taxMilli, cleanJob, cleanJobs, mergeJobs, newJob, openJobs, jobSummary, jobCostLines, quarterBounds, taxSetAside, taxDueEntries, reimbursementsOwed, SET_ASIDE_DEFAULT_BPS, TAX_RATES, US_STATE_RATES, CA_PROVINCE_RATES,
+  icsEscape, icsDate, icsFold, icsEvent, icsCalendar, calendarEntries, calendarFileLink, parseBookingText, CALENDAR_MAX, googleCalendarLink, outlookCalendarLink, gmailComposeLink, outlookComposeLink, pointInQuad, orderQuad, reduceHull, paperCore, addMonthsIso, billDates, upcomingBills, cashFlowWeeks, safeToSpend, parseSpokenExpense, taxTips, mapScale, drivesInPeriod, drivesSummary, mileRateFor, photoQuality, scanAdvice, searchBooks, INDUSTRIES, setIndustry, industryOf, businessCategoriesFor, taxRateFor, taxRegions, taxPercentText, taxMilli, cleanJob, cleanJobs, mergeJobs, newJob, openJobs, jobSummary, jobCostLines, quarterBounds, taxSetAside, taxDueEntries, reimbursementsOwed, SET_ASIDE_DEFAULT_BPS, TAX_RATES, US_STATE_RATES, CA_PROVINCE_RATES,
   convexHull,
   minAreaRect,
   DEMO_AUTH_CODE,

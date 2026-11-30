@@ -769,6 +769,14 @@
   .smap .dim { opacity: .45; }
   .smap .scale { position: absolute; left: 8px; bottom: 6px; min-width: 24px; height: 15px; box-sizing: border-box; border: 2px solid rgba(0,0,0,.75); border-top: 0; background: rgba(255,255,255,.75); color: #202124; font: 600 10px/13px system-ui, sans-serif; text-align: center; white-space: nowrap; pointer-events: none; }
   .smap:focus-visible { outline: 3px solid var(--spruce); outline-offset: 2px; }
+  .smap .ctl button.busy { opacity: .5; pointer-events: none; }
+  .fc-row { display: grid; grid-template-columns: 78px 1fr auto; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid rgba(127,127,127,.18); font-size: 13px; }
+  .fc-bars { display: grid; gap: 3px; }
+  .fc-bars i { display: block; height: 7px; border-radius: 4px; min-width: 2px; }
+  .fc-bars .in { background: var(--spruce); }
+  .fc-bars .out { background: #d9534f; }
+  .fc-net { font-weight: 700; min-width: 70px; text-align: right; }
+  .fc-net.neg, #cash-net.neg { color: #c0392b; }
   #dmap-period { margin: 10px 0 4px; }
   .dmap-card { display: grid; gap: 4px; margin-top: 10px; }
   .dmap-card[hidden] { display: none; }
@@ -1127,6 +1135,7 @@
         <button class="go" data-go="files" onclick="goFromDrawer('files')">Saved files</button>
         <button class="go" data-go="search" onclick="goFromDrawer('search')">Search everything</button>
         <button class="go" data-go="drives-map" onclick="goFromDrawer('drives-map'); renderDrivesMap()">Map of drives</button>
+        <button class="go" data-go="cashflow" onclick="goFromDrawer('cashflow'); renderCashFlow()">Cash forecast</button>
         <div class="drawer-label">Books</div>
         <button class="go" data-go="reports" onclick="goFromDrawer('reports')">Reports and spreadsheets</button>
         <button class="go biz-only" data-go="taxes" onclick="goFromDrawer('taxes')">Tax packet</button>
@@ -1144,14 +1153,14 @@
       </nav>
       <div class="drawer-veil" id="drawer-veil" onclick="closeDrawer()"></div>
       <div class="loc-ask" id="loc-ask" role="dialog" aria-label="Allow location" hidden>
-        <b>Simple Accountz collects location to log your business drives</b>
+        <b id="loc-ask-title">Simple Accountz collects location to log your business drives</b>
         <p id="loc-ask-body">This happens only after you tap Start drive, and stops when you tap End drive. It is never collected when no drive is running, and it is never sold or shared.</p>
         <ul class="loc-list" id="loc-ask-list">
           <li>What it records: the route you take, where the drive started and ended, and the distance.</li>
           <li>What it is for: the mileage log saved with that drive&rsquo;s expense, for your own records and taxes.</li>
           <li>You can pause a drive for breaks, and delete any drive afterwards.</li>
         </ul>
-        <div class="loc-actions"><button class="pill-outline small" onclick="answerLocation(false)">Not now</button><button class="pill small" id="loc-ask-yes" onclick="answerLocation(true)">Continue</button></div>
+        <div class="loc-actions"><button class="pill-outline small" onclick="answerLocation(false)">Don't share</button><button class="pill small" id="loc-ask-yes" onclick="answerLocation(true)">Share</button></div>
       </div>
       <div class="undo-bar" id="undo-bar" hidden role="status"><span id="undo-text"></span><button id="undo-btn" type="button">Undo</button></div>
       <div class="run-bar" id="run-bar" hidden>
@@ -1197,6 +1206,7 @@
           <button class="card" onclick="openBudget('home')"><span class="note">Budget</span><strong>Plan</strong><p>Limits, goals, and tips</p></button>
           <button class="card" onclick="show('banks')"><span class="note">Linked</span><strong id="card-linked">2</strong><p>Bank and card</p></button>
           <button class="card" onclick="show('jobs')"><span class="note">Jobs</span><strong id="card-jobs">0</strong><p id="card-jobs-sub">Profit by job</p></button>
+          <button class="card" onclick="openCashFlow('home')"><span class="note">Cash forecast</span><strong id="card-forecast">$0.00</strong><p id="card-forecast-sub">Net, next 13 weeks</p></button>
           <button class="card" onclick="show('jobs')"><span class="note">Set aside for tax</span><strong id="card-setaside">$0.00</strong><p id="card-setaside-sub">This quarter</p></button>
         </div>
         <div class="section-label">Recent</div>
@@ -1212,6 +1222,8 @@
           </button>
           <div class="dash">
             <button class="card" onclick="openBudget('home')"><span class="note">Budget</span><strong>Plan</strong><p>Limits, goals, and tips</p></button>
+            <button class="card" onclick="openBudget('home')"><span class="note">Safe to spend today</span><strong id="card-safe">Set up</strong><p id="card-safe-sub">Add income or a budget</p></button>
+            <button class="card" onclick="openCashFlow('home')"><span class="note">Cash forecast</span><strong id="pcard-forecast">$0.00</strong><p id="pcard-forecast-sub">Net, next 13 weeks</p></button>
             <button class="card" onclick="beginReceipt()"><span class="note">Receipt photo</span><strong>Take</strong><p>Picture of a receipt</p></button>
             <button class="card" onclick="show('banks')"><span class="note">Personal accounts</span><strong id="personal-linked">2</strong><p>Checking and credit</p></button>
           </div>
@@ -1819,6 +1831,9 @@
         <div class="card"><h3 id="tax-income">$0.00 in</h3><p id="tax-expense">Expenses in this period</p></div>
         <div class="section-label">Expenses by category</div>
         <div id="tax-categories"></div>
+        <div class="section-label">Worth a second look</div>
+        <div id="tax-tips"></div>
+        <p class="note">Tips are pointers from your own numbers, not tax advice. Your preparer decides what is deductible.</p>
         <div class="card">
           <h3>Before you file</h3>
           <p>Use the tax collected figure for the payments in this period.</p>
@@ -1840,6 +1855,7 @@
         <button class="set-row live-only" onclick="show('account')"><span class="name">Account and sync</span><span class="sub" id="acct-sub">Not signed in · sign up to back up and sync</span></button>
         <div class="field live-only" style="margin-top:4px"><label>Business name</label><input id="biz-name" placeholder="Your business" onchange="setBusinessName(this.value)"></div>
         <button class="set-row" onclick="openAccountSetup()"><span class="name">Account type</span><span class="sub" id="account-sub">Business</span></button>
+        <button class="set-row" id="loc-row" onclick="toggleLocation()"><span class="name">Share my location</span><span class="switch" id="loc-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="loc-sub"></span></button>
         <button class="set-row live-only" id="share-row" onclick="toggleSharing()"><span class="name">Share device and usage info</span><span class="switch" id="share-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="share-sub">On</span></button>
         <button class="set-row live-only" id="notify-test-row" onclick="sendPushTest()"><span class="name">Send a test notification</span><span class="sub" id="notify-test-sub">Checks that this device can hear from Simple Accountz</span></button>
         <button class="set-row live-only" id="notify-row" onclick="toggleNotify()"><span class="name">Notify me about activity</span><span class="switch off" id="notify-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="notify-sub">Off · tap to be told what happens</span></button>
@@ -2073,6 +2089,24 @@
           <button class="pill-outline" onclick="newCalendarEvent()">New event</button>
           <button class="pill" onclick="downloadCalendar()">Add all to calendar</button>
         </div>
+      </section>
+
+      <section class="screen no-tabs" id="cashflow">
+        <button class="back" onclick="backFromCashFlow()">Back</button>
+        <div class="top"><h2 class="title">Cash forecast</h2></div>
+        <p class="note" id="cash-note"></p>
+        <div class="seg" id="cash-span" aria-label="How far ahead"><button type="button" data-weeks="4" onclick="setCashSpan(4)">4 weeks</button><button type="button" data-weeks="13" class="on" onclick="setCashSpan(13)">13 weeks</button><button type="button" data-weeks="26" onclick="setCashSpan(26)">26 weeks</button></div>
+        <div class="dash">
+          <div class="card"><span class="note">Coming in</span><strong id="cash-in">$0.00</strong><p id="cash-in-sub"></p></div>
+          <div class="card"><span class="note">Going out</span><strong id="cash-out">$0.00</strong><p id="cash-out-sub"></p></div>
+          <div class="card"><span class="note">Net</span><strong id="cash-net">$0.00</strong><p id="cash-net-sub"></p></div>
+        </div>
+        <div class="card" id="cash-warn" hidden><h3 id="cash-warn-title"></h3><p id="cash-warn-body"></p></div>
+        <div class="section-label">Week by week</div>
+        <div id="cash-weeks"></div>
+        <div class="section-label">Bills coming up</div>
+        <div id="cash-bills"></div>
+        <p class="note">An estimate from your invoices, your repeating bills, and your spending over the last 90 days. It is not a promise.</p>
       </section>
 
       <section class="screen no-tabs" id="drives-map">
@@ -2389,7 +2423,7 @@
         <div id="ai-action"></div>
         <div class="section-label">Ask about your books</div>
         <form class="ask-box" onsubmit="event.preventDefault(); askBooks(document.getElementById('ask-input').value)">
-          <input id="ask-input" maxlength="200" placeholder="Type or tap the mic and speak" aria-label="Ask about your books">
+          <input id="ask-input" maxlength="200" placeholder="Ask, or say: I spent $12 on lunch" aria-label="Ask about your books">
           <button type="button" class="ask-mic" id="ask-mic" onclick="speakToAssistant()" aria-label="Speak your question" title="Speak"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>
           <button class="pill small" type="submit">Ask</button>
         </form>
@@ -3124,6 +3158,8 @@
     const personalLinked = document.getElementById("personal-linked");
     if (personalSpent) personalSpent.textContent = SA.formatMoney(month.outMinor, businessCurrency);
     if (personalLinked) personalLinked.textContent = String(links.length);
+    renderCashCards();
+    renderLocationRow();
     document.getElementById("biz-label").textContent = accountKind === "business"
       ? (LIVE ? bizName() : "Field & Co.") + " · " + regionName
       : "Personal · " + regionName;
@@ -4237,6 +4273,94 @@
     else if (r.kind === "trip") show("itinerary");
   }
 
+  // ---- Cash forecast: the next weeks, week by week ----
+  let cashWeeks = 13;
+  let cashBack = "home";
+  function openCashFlow(from) { cashBack = from || "home"; show("cashflow"); renderCashFlow(); }
+  function backFromCashFlow() { show(cashBack || "home"); }
+  function setCashSpan(weeks) { cashWeeks = [4, 13, 26].indexOf(Number(weeks)) !== -1 ? Number(weeks) : 13; renderCashFlow(); }
+
+  function renderCashFlow() {
+    const el2 = (id) => document.getElementById(id);
+    if (!el2("cash-weeks")) return;
+    const money = (minor) => SA.formatMoney(minor, businessCurrency);
+    const personal = accountKind === "personal";
+    const f = SA.cashFlowWeeks(docs, transactions, SA.LEDGER_TODAY, cashWeeks, businessCurrency, accountKind);
+    document.querySelectorAll("#cash-span button").forEach((b) => b.classList.toggle("on", Number(b.dataset.weeks) === cashWeeks));
+    el2("cash-note").textContent = personal
+      ? "What your income, bills, and everyday spending add up to, week by week, going by the last 90 days."
+      : "Open invoices land in the week they are due and repeating bills on their dates. Money that comes in without an invoice, and the rest of your spending, follow the last 90 days.";
+    el2("cash-in").textContent = money(f.inMinor);
+    el2("cash-in-sub").textContent = personal ? "Your usual income" : f.invoices + " open invoice" + (f.invoices === 1 ? "" : "s") + (f.lateMinor ? " · " + money(f.lateMinor) + " overdue" : "");
+    el2("cash-out").textContent = money(f.outMinor);
+    el2("cash-out-sub").textContent = f.bills.length + " repeating bill" + (f.bills.length === 1 ? "" : "s") + " · " + money(f.billsMinor);
+    el2("cash-net").textContent = (f.netMinor < 0 ? "−" : "") + money(Math.abs(f.netMinor));
+    el2("cash-net").classList.toggle("neg", f.netMinor < 0);
+    el2("cash-net-sub").textContent = "Over " + cashWeeks + " weeks";
+    el2("cash-warn").hidden = !f.low;
+    if (f.low) {
+      el2("cash-warn-title").textContent = "Money gets tight the week of " + shortDate(f.low.start);
+      el2("cash-warn-body").textContent = "By then you would be " + money(-f.low.runningMinor) + " behind. Chase overdue invoices, move a bill, or hold back spending before then.";
+    }
+    const host = el2("cash-weeks");
+    host.innerHTML = "";
+    const top = Math.max(1, Math.max.apply(null, f.weeks.map((w) => Math.max(w.inMinor, w.outMinor))));
+    f.weeks.forEach((w, i) => {
+      const row = document.createElement("div");
+      row.className = "fc-row";
+      row.innerHTML = '<span class="fc-date"></span><span class="fc-bars"><i class="in"></i><i class="out"></i></span><span class="fc-net"></span>';
+      row.querySelector(".fc-date").textContent = i === 0 ? "This week" : shortDate(w.start);
+      row.querySelector(".in").style.width = Math.round(w.inMinor / top * 100) + "%";
+      row.querySelector(".out").style.width = Math.round(w.outMinor / top * 100) + "%";
+      const net = row.querySelector(".fc-net");
+      net.textContent = (w.netMinor < 0 ? "−" : "+") + money(Math.abs(w.netMinor));
+      net.classList.toggle("neg", w.netMinor < 0);
+      row.setAttribute("aria-label", "Week of " + shortDate(w.start) + ": " + money(w.inMinor) + " in, " + money(w.outMinor) + " out");
+      host.appendChild(row);
+    });
+    const bills = el2("cash-bills");
+    bills.innerHTML = "";
+    if (!f.bills.length) {
+      const none = document.createElement("p");
+      none.className = "note";
+      none.textContent = "No repeating bills found yet. They show up once a charge has come in at the same amount two months running.";
+      bills.appendChild(none);
+    }
+    f.bills.slice(0, 40).forEach((bill) => {
+      const row = document.createElement("div");
+      row.className = "doc";
+      row.innerHTML = '<span class="name"></span><span class="amt"></span><span class="sub"></span>';
+      row.querySelector(".name").textContent = bill.name;
+      row.querySelector(".amt").textContent = money(bill.minor);
+      row.querySelector(".sub").textContent = shortDate(bill.date);
+      bills.appendChild(row);
+    });
+  }
+
+  // The two Home cards: the forecast, and (for a personal account) what is safe to spend today.
+  function renderCashCards() {
+    const money = (minor) => SA.formatMoney(minor, businessCurrency);
+    const put = (id, text) => { const node = document.getElementById(id); if (node) node.textContent = text; };
+    const f = SA.cashFlowWeeks(docs, transactions, SA.LEDGER_TODAY, 13, businessCurrency, accountKind);
+    ["card-forecast", "pcard-forecast"].forEach((id) => put(id, (f.netMinor < 0 ? "−" : "") + money(Math.abs(f.netMinor))));
+    ["card-forecast-sub", "pcard-forecast-sub"].forEach((id) => put(id, f.low ? "Tight the week of " + shortDate(f.low.start) : "Net, next 13 weeks"));
+    const safe = SA.safeToSpend(bookState());
+    if (safe.basis === "none") { put("card-safe", "Set up"); put("card-safe-sub", "Add income or a budget"); return; }
+    put("card-safe", safe.over ? "Over" : money(safe.perDayMinor));
+    put("card-safe-sub", safe.over ? "Over this month's plan" : "a day · " + money(safe.leftMinor) + " left, " + safe.daysLeft + " days" + (safe.basis === "budget" ? " · budget" : ""));
+  }
+
+  // ---- Say it, log it ----
+  // "I spent $12.50 on lunch yesterday", typed or spoken: shown back for one tap, then filed.
+  function addSpokenExpense(expense) {
+    const result = SA.addExpense(transactions, Object.assign({ accountId: SA.expenseAccountId(links, accountKind) }, expense), businessCurrency);
+    if (result.added) {
+      transactions = result.transactions;
+      renderAll();
+      showPull("Expense saved: " + SA.formatMoney(expense.amountMinor, businessCurrency) + " for " + expense.name + ".");
+    } else showPull(result.reason === "duplicate" ? "That expense is already in the books." : "This expense was not added.");
+  }
+
   // ---- Drop-down boxes ----
   function fillSelect(select, options, selected, firstLabel) {
     if (!select) return;
@@ -5258,6 +5382,8 @@
     if (action.op === "openBudget") openBudget("assistant");
     else if (action.op === "autoBudget") { autoBudget(); openBudget("assistant"); }
     else if (action.op === "setLimit") { setLimit(action.arg, action.amount); openBudget("assistant"); }
+    else if (action.op === "addExpense") addSpokenExpense(action.expense);
+    else if (action.op === "openCashFlow") openCashFlow("assistant");
     else if (action.op === "newGoal") { openBudget("assistant"); const field = document.getElementById("bg-goal-name"); if (field) field.focus(); }
   }
 
@@ -5483,7 +5609,8 @@
   function askBooks(question) {
     const q = String(question || "").trim();
     if (!q) return;
-    if (!SA.planGate(currentTier(), "questions", usageNow().questions).ok) {
+    const spoken = SA.parseSpokenExpense(q, SA.LEDGER_TODAY, businessCurrency);
+    if (!spoken.ok && !SA.planGate(currentTier(), "questions", usageNow().questions).ok) {
       const copy = SA.upgradeCopy("questions", { limit: SA.planLimits(currentTier()).questions });
       assistantStarted = true;
       show("assistant");
@@ -5499,7 +5626,7 @@
       spot.appendChild(more);
       return;
     }
-    bumpUsage("questions");
+    if (!spoken.ok) bumpUsage("questions");
     const answer = SA.answerReport(q, bookState());
     assistantStarted = true;
     show("assistant");
@@ -5606,6 +5733,20 @@
         line.querySelector(".name").textContent = row.category;
         line.querySelector(".amt").textContent = SA.formatMoney(row.amountMinor, businessCurrency);
         list.appendChild(line);
+      });
+    }
+    const tipsHost = document.getElementById("tax-tips");
+    if (tipsHost) {
+      tipsHost.innerHTML = "";
+      const tips = SA.taxTips(transactions, { start: packet.start, end: packet.end }, businessCurrency, accountKind);
+      if (!tips.length) { const none = document.createElement("p"); none.className = "note"; none.textContent = "Nothing to flag in this period."; tipsHost.appendChild(none); }
+      tips.forEach((tip) => {
+        const card = document.createElement("div");
+        card.className = "card";
+        card.innerHTML = "<h3></h3><p></p>";
+        card.querySelector("h3").textContent = tip.title;
+        card.querySelector("p").textContent = tip.body;
+        tipsHost.appendChild(card);
       });
     }
   }
@@ -7435,7 +7576,6 @@
     if (openDrive && !openDrive.paused) watchDrive();
     paidReturn();
     renderRunning();
-    setTimeout(maybeAskLocation, 2500);
     if (DEMO) {
       const screen = /[?&]screen=([a-z-]+)/.exec(location.search);
       if (screen && document.getElementById(screen[1])) setTimeout(() => show(screen[1]), 0);
@@ -9839,6 +9979,7 @@
         distanceFilter: 10
       }, (loc, error) => {
         if (error) {
+          if (error.code === "NOT_AUTHORIZED") setLocationChoice("no");
           setDriveState(error.code === "NOT_AUTHORIZED"
             ? "Location is off for Simple Accountz. Allow location in your settings to track drives."
             : "Waiting for a GPS signal\u2026");
@@ -9858,6 +9999,7 @@
       writeDrive(SA.driveStep(drive, { lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy, at: pos.timestamp || Date.now() }));
       renderDrive();
     }, (error) => {
+      if (error && error.code === 1) setLocationChoice("no");
       setDriveState(error && error.code === 1
         ? "Location is off for Simple Accountz. Allow location in your settings to track drives."
         : "Waiting for a GPS signal\u2026");
@@ -9900,9 +10042,20 @@
     renderRunning();
   }
 
-  function toggleDrive() {
+  async function toggleDrive() {
     if (readDrive()) { endDrive(); return; }
     if (!navigator.geolocation) { setDriveState("This device cannot share its location, so type the trip below."); return; }
+    const choice = locationChoice();
+    if (choice === "no") {
+      setDriveState("Location sharing is off, so this drive cannot be tracked. Turn it on in Settings, or type the trip below.");
+      showPull("Location sharing is off. You can turn it on in Settings.");
+      return;
+    }
+    if (!choice && !(await askShareLocation("drive"))) {
+      setDriveState("Okay, nothing is tracked. Type the trip below, or turn location sharing on in Settings.");
+      return;
+    }
+    if (readDrive()) return;
     writeDrive(Object.assign(SA.newDrive(Date.now()), {
       from: SA.cleanAddress((document.getElementById("drive-from") || {}).value),
       to: SA.cleanAddress((document.getElementById("drive-dest") || {}).value)
@@ -10013,33 +10166,91 @@
     else show(target);
   }
 
-  // ---- Ask once (and again a week after "Not now") to use location for drives ----
+  // ---- Sharing your location: asked once, remembered, the same on every device ----
+  // Anything that needs the person's position (the map's locate button, Start drive) first asks in
+  // the app, in plain words, what the location is for. "Share" then lets the phone or browser show
+  // its own question. "Don't share" is remembered and respected: nothing asks again, the buttons
+  // say it is off, and Settings can change it at any time. If the phone or browser itself refuses,
+  // that is remembered too, so nobody is nagged on any device.
   const LOC_KEY = "simpleaccountz.locask.v1";
-  async function maybeAskLocation() {
-    if (!navigator.geolocation) return;
-    let saved = null;
-    try { saved = JSON.parse(localStorage.getItem(LOC_KEY) || "null"); } catch (error) { saved = null; }
-    if (saved && (saved.answer !== "later" || Date.now() - Number(saved.at || 0) < 7 * 86400000)) return;
+  const LOCPREF_KEY = "simpleaccountz.locpref.v1";
+  const LOCATION_BLOCKED = "Your phone or browser is blocking location for Simple Accountz. Allow it in its settings, then switch location sharing back on in Settings here.";
+  let locAskDone = null;
+
+  function locationChoice() {
     try {
-      if (navigator.permissions && navigator.permissions.query) {
-        const state = await navigator.permissions.query({ name: "geolocation" });
-        if (state.state !== "prompt") return;
-      }
-    } catch (error) {}
-    renderLocationAsk();
-    document.getElementById("loc-ask").hidden = false;
+      const saved = JSON.parse(localStorage.getItem(LOCPREF_KEY) || "null");
+      if (saved && (saved.choice === "yes" || saved.choice === "no")) return saved.choice;
+      // The old drive question: its Continue button was a yes.
+      const old = JSON.parse(localStorage.getItem(LOC_KEY) || "null");
+      return old && old.answer === "asked" ? "yes" : "";
+    } catch (error) { return ""; }
+  }
+
+  function setLocationChoice(choice) {
+    try { localStorage.setItem(LOCPREF_KEY, JSON.stringify({ choice, at: Date.now() })); } catch (error) { /* a private window keeps nothing */ }
+    renderLocationRow();
+  }
+
+  function renderLocationRow() {
+    const sw = document.getElementById("loc-switch");
+    const sub = document.getElementById("loc-sub");
+    const choice = locationChoice();
+    if (sw) sw.classList.toggle("off", choice !== "yes");
+    if (sub) sub.textContent = choice === "yes" ? "On · used only when you tap the locate button on a map or Start drive."
+      : choice === "no" ? "Off · Simple Accountz does not ask for your location. Tap to allow it."
+      : "Not set · you are asked the first time it is needed.";
+  }
+
+  // One look at where the device is: { lat, lon, accuracy } or { error: "denied" | "timeout" | "unavailable" | "unsupported" }.
+  function readPosition() {
+    return new Promise((resolve) => {
+      if (!navigator.geolocation) { resolve({ error: "unsupported" }); return; }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy }),
+        (err) => resolve({ error: err && err.code === 1 ? "denied" : err && err.code === 3 ? "timeout" : "unavailable" }),
+        { enableHighAccuracy: true, maximumAge: 30000, timeout: 15000 });
+    });
+  }
+
+  function askShareLocation(purpose) {
+    return new Promise((resolve) => {
+      if (locAskDone) locAskDone(false);
+      locAskDone = resolve;
+      renderLocationAsk(purpose);
+      document.getElementById("loc-ask").hidden = false;
+    });
   }
 
   function answerLocation(yes) {
     document.getElementById("loc-ask").hidden = true;
-    try { localStorage.setItem(LOC_KEY, JSON.stringify({ answer: yes ? "asked" : "later", at: Date.now() })); } catch (error) {}
-    if (!yes) return;
-    navigator.geolocation.getCurrentPosition(
-      () => showPull("Location is on. Tap Start drive to track a trip."),
-      (error) => showPull(error && error.code === 1
-        ? "Location stays off. You can turn it on later in your phone or browser settings."
-        : "Location is on. Tap Start drive to track a trip."),
-      { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
+    setLocationChoice(yes ? "yes" : "no");
+    const done = locAskDone;
+    locAskDone = null;
+    if (done) done(!!yes);
+  }
+
+  // The person's position for a map: asks first if they have not said yes or no, and says why when
+  // there is none. Returns { lat, lon, accuracy } or null.
+  async function locateMe(purpose) {
+    if (!navigator.geolocation) { showPull("This device cannot share its location."); return null; }
+    const choice = locationChoice();
+    if (choice === "no") { showPull("Location sharing is off. You can turn it on in Settings."); return null; }
+    if (!choice && !(await askShareLocation(purpose))) { showPull("Okay, your location stays private. You can change this in Settings."); return null; }
+    const got = await readPosition();
+    if (got.error === "denied") { setLocationChoice("no"); showPull(LOCATION_BLOCKED); return null; }
+    if (got.error) { showPull(got.error === "timeout" ? "Still looking for you. Try again in a moment, outdoors if you can." : "Your position could not be found. Check that location is on for this device."); return null; }
+    setLocationChoice("yes");
+    return got;
+  }
+
+  async function toggleLocation() {
+    if (locationChoice() === "yes") { setLocationChoice("no"); showPull("Location sharing is off."); return; }
+    if (!navigator.geolocation) { showPull("This device cannot share its location."); return; }
+    setLocationChoice("yes");
+    const got = await readPosition();
+    if (got.error === "denied") { setLocationChoice("no"); showPull(LOCATION_BLOCKED); }
+    else showPull(got.error ? "Location sharing is on. Your position could not be found just now." : "Location sharing is on.");
   }
 
   // ---- QR codes: sign in on another device, and get back in when locked out ----
@@ -10165,13 +10376,13 @@
     if (!host) return null;
     if (host._map) return host._map;
     const ns = "http://www.w3.org/2000/svg";
-    host.innerHTML = '<div class="tiles"></div><svg></svg><div class="ctl"><button type="button" aria-label="Zoom in">+</button><button type="button" aria-label="Zoom out">−</button><button type="button" aria-label="Show my route"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button></div><div class="scale" aria-hidden="true"></div><div class="credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div>';
+    host.innerHTML = '<div class="tiles"></div><svg></svg><div class="ctl"><button type="button" aria-label="Zoom in">+</button><button type="button" aria-label="Zoom out">−</button><button type="button" aria-label="Show my location" title="Show my location"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button></div><div class="scale" aria-hidden="true"></div><div class="credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div>';
     host.tabIndex = 0;
     host.setAttribute("role", "application");
     host.setAttribute("aria-label", "Map. Drag or use the arrow keys to move, plus and minus to zoom.");
     const tiles = host.querySelector(".tiles");
     const svg = host.querySelector("svg");
-    const st = { zoom: 15, cx: 0, cy: 0, route: [], hi: [], here: null, start: null, end: null, pins: [], onPin: null, follow: true, imgs: {} };
+    const st = { zoom: 15, cx: 0, cy: 0, route: [], hi: [], me: null, live: false, here: null, start: null, end: null, pins: [], onPin: null, follow: true, imgs: {} };
     const size = () => ({ w: host.clientWidth || 320, h: host.clientHeight || 240 });
     function setCenter(lat, lon) { const w = SA.mapWorld(lat, lon, st.zoom); st.cx = w.x; st.cy = w.y; }
     function centerLatLon() { return SA.mapLatLon(st.cx, st.cy, st.zoom); }
@@ -10226,10 +10437,16 @@
       if (st.end) { const q = toScreen(st.end.lat, st.end.lon); add("circle", { cx: q.x, cy: q.y, r: 8, class: "pin-end" }); }
       if (st.here) {
         const q = toScreen(st.here.lat, st.here.lon);
-        add("circle", { cx: q.x, cy: q.y, r: 22, class: "here-halo" });
+        add("circle", { cx: q.x, cy: q.y, r: haloRadius(), class: "here-halo" });
         add("circle", { cx: q.x, cy: q.y, r: 8, class: "here" });
       }
       drawScale();
+    }
+    // The ring around the blue dot is as wide as the phone's own guess at how far off it might be.
+    function haloRadius() {
+      const acc = st.here && Number(st.here.acc);
+      if (!(acc > 0)) return 22;
+      return Math.max(14, Math.min(120, Math.round(acc / SA.mapScale(st.here.lat, st.zoom, "km", 1).metersPerPixel)));
     }
     // A scale bar in the country's own unit, true for the latitude in the middle of the map.
     function drawScale() {
@@ -10326,13 +10543,28 @@
     const buttons = host.querySelectorAll(".ctl button");
     buttons[0].onclick = () => zoomTo(st.zoom + 1);
     buttons[1].onclick = () => zoomTo(st.zoom - 1);
-    buttons[2].onclick = () => { st.follow = true; if (st.here) { st.zoom = Math.max(st.zoom, 15); setCenter(st.here.lat, st.here.lon); draw(); } else fit(); };
+    // Where am I? On a drive in progress, the tracker's position. Anywhere else, the person is asked
+    // once (and the answer remembered), then found; the button never silently does nothing.
+    buttons[2].onclick = async () => {
+      st.follow = true;
+      if (st.live && st.here) { st.zoom = Math.max(st.zoom, 15); setCenter(st.here.lat, st.here.lon); draw(); return; }
+      buttons[2].classList.add("busy");
+      const got = await locateMe("map");
+      buttons[2].classList.remove("busy");
+      if (!got) return;
+      st.me = { lat: got.lat, lon: got.lon, acc: got.accuracy };
+      st.here = st.me;
+      st.zoom = Math.max(st.zoom, 15);
+      setCenter(got.lat, got.lon);
+      draw();
+    };
     const api = {
       // route: [[ [lat, lon], ... ], ...]; here, start, end: { lat, lon } or null.
       set(data) {
         st.route = (Array.isArray(data.route) ? data.route : []).filter((seg) => Array.isArray(seg) && seg.length)
           .map((seg) => seg.filter((pt) => Array.isArray(pt) && Number.isFinite(pt[0]) && Number.isFinite(pt[1])));
-        st.here = data.here || null;
+        st.here = data.here || st.me || null;
+        st.live = !!data.live;
         st.start = data.start || null;
         st.end = data.end || null;
         st.pins = (Array.isArray(data.pins) ? data.pins : []).filter((pin) => pin && Number.isFinite(pin.lat) && Number.isFinite(pin.lon));
@@ -10402,7 +10634,7 @@
     const note = document.getElementById("dmap-note");
     if (!host || !note) return;
     document.querySelectorAll("#dmap-period button").forEach((b) => b.classList.toggle("on", b.dataset.period === drivesPeriod));
-    const drives = SA.drivesInPeriod(transactions, drivesPeriod, SA.todayIso(new Date())).slice(0, 150);
+    const drives = SA.drivesInPeriod(transactions, drivesPeriod, SA.LEDGER_TODAY).slice(0, 150);
     const chosen = drives.find((tx) => tx.id === mapDriveId && driveOnMap(tx)) || null;
     if (!chosen) mapDriveId = null;
     const route = [], pins = [];
@@ -10479,16 +10711,26 @@
   const placeOf = (point) => (point && Number.isFinite(point.lat) && Number.isFinite(point.lon) ? { lat: point.lat, lon: point.lon } : null);
 
   // Google Play asks for this in the app, in plain words, before the system prompt appears.
-  function renderLocationAsk() {
+  function renderLocationAsk(purpose) {
+    const drive = purpose === "drive";
+    const title = document.getElementById("loc-ask-title");
     const body = document.getElementById("loc-ask-body");
     const list = document.getElementById("loc-ask-list");
-    if (!body || !list) return;
-    body.textContent = "This happens only after you tap Start drive, and stops when you tap End drive. It is never collected when no drive is running, and it is never sold or shared.";
-    const points = [
+    if (!title || !body || !list) return;
+    title.textContent = drive ? "Simple Accountz collects location to log your business drives" : "Share your location to see where you are on the map?";
+    body.textContent = drive
+      ? "This happens only after you tap Start drive, and stops when you tap End drive. It is never collected when no drive is running, and it is never sold or shared."
+      : "Your position is used only when you tap the locate button, to show where you are on the map. It is not saved, not sent anywhere, and never sold or shared. Your phone or browser will ask once more to confirm.";
+    const points = drive ? [
       "What it records: the route you take, where the drive started and ended, and the distance.",
-      "What it is for: the mileage log saved with that drive\u2019s expense, for your own records and taxes.",
-      "On the phone app it keeps recording while you use other apps during a drive, with a \u201cDrive in progress\u201d notification the whole time. It stops the moment you tap End drive or Pause.",
-      "You can pause a drive for breaks, and delete any drive afterwards."
+      "What it is for: the mileage log saved with that drive’s expense, for your own records and taxes.",
+      "On the phone app it keeps recording while you use other apps during a drive, with a “Drive in progress” notification the whole time. It stops the moment you tap End drive or Pause.",
+      "You can pause a drive for breaks, and delete any drive afterwards.",
+      "Your answer is remembered. You can change it any time in Settings."
+    ] : [
+      "What it is for: showing where you are next to your routes and places.",
+      "It is read once, when you tap the button. Nothing is tracked.",
+      "Your answer is remembered. You can change it any time in Settings."
     ];
     list.innerHTML = "";
     points.forEach((text) => { const item = document.createElement("li"); item.textContent = text; list.appendChild(item); });
@@ -10501,7 +10743,7 @@
     host.hidden = !drive || (!here && !(drive.route && drive.route.length));
     if (host.hidden) { if (host._map) host._map.state.placed = false; return; }
     const map = makeMap(host);
-    map.set({ route: drive.route, here, start: placeOf(drive.start), end: null });
+    map.set({ route: drive.route, here, start: placeOf(drive.start), end: null, live: true });
   }
 
   // Directions in Apple Maps, Google Maps, or Waze, from where you are to where you typed.
