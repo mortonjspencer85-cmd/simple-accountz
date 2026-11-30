@@ -8543,6 +8543,8 @@
       "totp-off": ["Turn off 2-step sign-in", "Enter your password and a code from your app.", "Turn off"],
       delete: ["Delete your account", "This removes your account and its cloud copy. It cannot be undone. Books on this device stay until you erase them.", "Delete account"]
     }[action];
+    // Deleting the account does not stop a plan bought through Stripe, so say so before it happens.
+    if (action === "delete" && plan.source === "stripe" && plan.tier !== "free") copy[1] += " Your paid plan is not cancelled by this. Cancel it first with \u201cManage or cancel your subscription\u201d on the Plan screen at simpleaccountz.com.";
     el("cf-title").textContent = copy[0];
     el("cf-sub").textContent = copy[1];
     el("cf-go").querySelector(".btn-label").textContent = copy[2];
@@ -8752,6 +8754,12 @@
     if (made.status === 401) { signedOutByServer(); renderAccount(); return; }
     if (made.status === 200 && made.body && made.body.configured === false) { el("acct-msg").textContent = "Identity checks are not switched on yet. Banking stays locked until they are."; return; }
     if (made.status === 200 && made.body && made.body.verified) { await refreshProfile(); renderAccount(); return; }
+    if (made.status === 200 && made.body && made.body.status === "review") {
+      await refreshProfile();
+      renderAccount();
+      el("acct-msg").textContent = "Thanks. A person at Simple Accountz will check your details by hand. Banking unlocks here as soon as you are approved.";
+      return;
+    }
     if (made.status !== 200 || !made.body || !made.body.url) { el("acct-msg").textContent = "Could not start the ID check just now. Try again in a minute."; return; }
     try { localStorage.setItem(ID_PENDING_KEY, "1"); } catch (error) {}
     const plugins = window.Capacitor && window.Capacitor.Plugins;
