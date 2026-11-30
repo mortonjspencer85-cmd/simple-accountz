@@ -4212,6 +4212,75 @@ function categoryOf(tx, kind) {
   return (kind === "personal" ? guessPersonalCategory(tx.name) : guessCategory(tx.name)) || "Other";
 }
 
+// ---- Photo quality ----
+// Looks at a small grey copy of a photo (one byte per pixel) and says what is wrong with it, so a
+// scan that cannot be read can say why instead of just failing: too dark, too bright, glare, or blurry.
+function photoQuality(gray, width, height) {
+  const n = width * height;
+  if (!gray || !n || gray.length < n) return { ok: false, tips: [], blur: 0, mean: 0, glare: 0 };
+  let sum = 0, bright = 0;
+  for (let i = 0; i < n; i++) { const v = gray[i]; sum += v; if (v > 245) bright += 1; }
+  const mean = sum / n;
+  // Sharpness: how much neighbouring pixels differ (a blurry photo has smooth, small differences).
+  let edge = 0, count = 0;
+  for (let y = 1; y < height - 1; y += 2) {
+    for (let x = 1; x < width - 1; x += 2) {
+      const i = y * width + x;
+      const lap = Math.abs(4 * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - width] - gray[i + width]);
+      edge += lap * lap; count += 1;
+    }
+  }
+  const blur = count ? Math.sqrt(edge / count) : 0;
+  const glare = bright / n;
+  const tips = [];
+  if (mean < 70) tips.push("too_dark");
+  else if (mean > 225 && glare > 0.5) tips.push("washed_out");
+  if (glare > 0.12 && glare <= 0.5) tips.push("glare");
+  if (blur < 9) tips.push("blurry");
+  return { ok: tips.length === 0, tips, blur: Math.round(blur * 10) / 10, mean: Math.round(mean), glare: Math.round(glare * 100) / 100 };
+}
+
+const SCAN_TIPS = {
+  too_dark: "It is too dark. Turn on the flash or move into the light.",
+  washed_out: "It is too bright. Move away from direct light.",
+  glare: "There is glare on the page. Tilt it slightly or move away from the light.",
+  blurry: "It looks blurry. Hold the phone steady and let it focus before the shot."
+};
+
+// The reason a photo was not read, in plain words, ready to show.
+function scanAdvice(quality) {
+  const tips = (quality && quality.tips) || [];
+  if (!tips.length) return "I could not read this photo clearly. Retake it closer and steady with the whole page in the box, or type the details in.";
+  return "I could not read this photo. " + tips.map((t) => SCAN_TIPS[t]).filter(Boolean).join(" ") + " Retake it, or type the details in.";
+}
+
+// ---- Search everything ----
+// One box over invoices, receipts, scans, clients, jobs, files, and trips. A word matches the
+// text; a number such as 1042 or 129.90 matches an invoice number or an amount.
+function searchBooks(query, data) {
+  const q = String(query || "").trim().toLowerCase();
+  const d = data || {};
+  if (q.length < 2) return [];
+  const amount = /^[$£€¥]?\s*[\d,]+(?:\.\d{1,2})?$/.test(q) ? parseMoneyToken(q) : null;
+  const hit = (...fields) => fields.some((f) => String(f == null ? "" : f).toLowerCase().indexOf(q) !== -1);
+  const money = (minor) => amount != null && Number.isSafeInteger(minor) && Math.abs(minor) === amount;
+  const out = [];
+  (d.docs || []).forEach((doc) => {
+    if (!doc) return;
+    const total = doc.totalMinor != null ? doc.totalMinor : doc.balanceMinor;
+    if (hit(doc.number, doc.name, doc.email, doc.subtitle) || money(total)) out.push({ kind: doc.scan ? "scan" : "invoice", id: doc.id, title: (doc.number ? doc.number + " \u00b7 " : "") + (doc.name || "Invoice"), amountMinor: total, currency: doc.currency, sub: doc.display || doc.stored || "" });
+  });
+  (d.transactions || []).forEach((t) => {
+    if (!t || t.kind !== "out") return;
+    if (hit(t.name, t.category) || money(t.amountMinor)) out.push({ kind: "receipt", id: t.id, title: t.name || "Expense", amountMinor: Math.abs(t.amountMinor), currency: t.currency, sub: (t.date || "") + (t.category ? " \u00b7 " + t.category : "") });
+  });
+  (d.clients || []).forEach((c) => { if (hit(c.name, c.email, c.phone)) out.push({ kind: "client", id: c.key || c.name, title: c.name, sub: c.email || c.phone || "Client" }); });
+  (d.jobs || []).forEach((j) => { if (hit(j.name, j.client)) out.push({ kind: "job", id: j.id, title: j.name, sub: j.client || "" }); });
+  (d.uploads || []).forEach((f) => { if (hit(f.name)) out.push({ kind: "file", id: f.id, title: f.name, sub: f.type }); });
+  (d.itinerary || []).forEach((t) => { if (hit(t.destination, t.confirmation, t.notes)) out.push({ kind: "trip", id: t.id, title: "Trip: " + t.destination, sub: t.startDate }); });
+  return out.slice(0, 60);
+}
+
 // ---- Industries ----
 // The same books fit any line of work; the industry only changes the words (job, matter, project),
 // the expense categories offered, the hints in the invoice editor, and whether a new line starts as
@@ -5165,7 +5234,7 @@ const SA = {
   mapLink,
   cleanTrip,
   cleanItineraryEntry, cleanItinerary, mergeItinerary, newItineraryEntry, upcomingItinerary, travelSearchLinks,
-  icsEscape, icsDate, icsFold, icsEvent, icsCalendar, calendarEntries, calendarFileLink, parseBookingText, CALENDAR_MAX, googleCalendarLink, outlookCalendarLink, gmailComposeLink, outlookComposeLink, INDUSTRIES, setIndustry, industryOf, businessCategoriesFor, taxRateFor, taxRegions, taxPercentText, taxMilli, cleanJob, cleanJobs, mergeJobs, newJob, openJobs, jobSummary, jobCostLines, quarterBounds, taxSetAside, taxDueEntries, reimbursementsOwed, SET_ASIDE_DEFAULT_BPS, TAX_RATES, US_STATE_RATES, CA_PROVINCE_RATES,
+  icsEscape, icsDate, icsFold, icsEvent, icsCalendar, calendarEntries, calendarFileLink, parseBookingText, CALENDAR_MAX, googleCalendarLink, outlookCalendarLink, gmailComposeLink, outlookComposeLink, photoQuality, scanAdvice, searchBooks, INDUSTRIES, setIndustry, industryOf, businessCategoriesFor, taxRateFor, taxRegions, taxPercentText, taxMilli, cleanJob, cleanJobs, mergeJobs, newJob, openJobs, jobSummary, jobCostLines, quarterBounds, taxSetAside, taxDueEntries, reimbursementsOwed, SET_ASIDE_DEFAULT_BPS, TAX_RATES, US_STATE_RATES, CA_PROVINCE_RATES,
   convexHull,
   minAreaRect,
   DEMO_AUTH_CODE,

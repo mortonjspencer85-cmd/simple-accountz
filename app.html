@@ -658,6 +658,24 @@
   @media (prefers-reduced-motion: reduce) { .btn-primary .spinner { animation-duration: 2s; } }
 
   /* ---- Camera ---- */
+  /* Touch feel: no 300ms tap delay, a pressed state, a clear keyboard focus ring, calmer motion on request. */
+  button, a, select, summary, [onclick] { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  button:active:not(:disabled), .choice:active, .doc:active, .card:active { transform: scale(.98); transition: transform .05s ease; }
+  :focus-visible { outline: 3px solid var(--spruce); outline-offset: 2px; }
+  input, select, textarea { font-size: 16px; }
+  @media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
+  .cam-modes { display: flex; gap: 6px; justify-content: center; margin-top: 6px; }
+  .cam-mode { border: 0; border-radius: 999px; padding: 7px 14px; background: rgba(0,0,0,.45); color: #fff; font: inherit; font-size: 13px; font-weight: 600; }
+  .cam-mode.on { background: var(--lime); color: var(--forest); }
+  .cam .shutter { box-shadow: 0 0 0 4px rgba(255,255,255,.35), 0 6px 24px rgba(0,0,0,.45); }
+  .cam-top { background: linear-gradient(rgba(0,0,0,.55), rgba(0,0,0,0)); }
+  .cam-bottom { background: linear-gradient(rgba(0,0,0,0), rgba(0,0,0,.6)); }
+  .undo-bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: 92px; z-index: 80; display: flex; align-items: center; gap: 14px; background: var(--forest); color: #fff; border-radius: 999px; padding: 10px 14px 10px 18px; box-shadow: 0 8px 28px rgba(0,0,0,.3); max-width: 92vw; }
+  .undo-bar[hidden] { display: none; }
+  .ask-mic { flex: none; width: 44px; height: 44px; border-radius: 999px; border: 1px solid rgba(127,127,127,.35); background: transparent; color: inherit; display: inline-grid; place-items: center; cursor: pointer; padding: 0; }
+  .ask-mic.on { background: var(--lime); color: var(--forest); border-color: transparent; animation: micpulse 1s ease-in-out infinite; }
+  @keyframes micpulse { 50% { transform: scale(1.08); } }
+  .undo-bar button { border: 0; background: var(--lime); color: var(--forest); font: inherit; font-weight: 700; border-radius: 999px; padding: 8px 14px; cursor: pointer; }
   .cam { position: absolute; inset: 0; z-index: 40; background: #000; display: none; overflow: hidden; }
   .cam.on { display: block; }
   .cam video { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .12s ease; }
@@ -1024,14 +1042,14 @@
 <div class="stage">
   <aside class="intro">
     <h1>Simple Accountz</h1>
-    <p>Clickable preview. Invoices, linked accounts, and an assistant that figures a late fee, repeats a month, splits a deposit, and writes the weekly note. Reports export a tax packet. Spencer’s console shows platform revenue. Add expense takes a picture of a receipt. Open a personal account or a business account. A business links business checking and business credit. Scan a paper invoice or upload a file. A lime flash marks the open. Nothing is sent until you confirm.</p>
+    <p>Clickable preview. Invoices, linked accounts, and an assistant that figures a late fee, repeats a month, splits a deposit, and writes the weekly note. Reports export a tax packet. Add expense takes a picture of a receipt. Open a personal account or a business account. A business links business checking and business credit. Scan a paper invoice or upload a file. A lime flash marks the open. Nothing is sent until you confirm.</p>
     <p class="path">Design preview with sample data. The live app is at simpleaccountz.com/app.</p>
     <div class="legend">
       <span class="swatch"><i style="background:#163300"></i>Forest Ink</span>
       <span class="swatch"><i style="background:#9fe870"></i>Lime Voltage</span>
       <span class="swatch"><i style="background:#e8ebe6"></i>Fog</span>
     </div>
-    <p class="note" style="margin-top:16px">Sample data. Field &amp; Co. is a normal business. Spencer’s console is the creator view. One lime button per screen.</p>
+    <p class="note" style="margin-top:16px">Sample data. Field &amp; Co. is a normal business. One lime button per screen.</p>
     <div class="mode" id="shells">
       <button class="pill small" data-shell="ios" onclick="setShell('ios')">iOS</button>
       <button class="pill-outline small" data-shell="android" onclick="setShell('android')">Android</button>
@@ -1045,7 +1063,7 @@
     </div>
     <div class="mode">
       <button class="pill small" id="mode-owner" onclick="setActor('owner')">Field &amp; Co.</button>
-      <button class="pill-outline small" id="mode-creator" onclick="setActor('creator')">Spencer, creator</button>
+      <button class="pill-outline small" id="mode-creator" onclick="setActor('creator')">Owner view</button>
       <button class="pill-outline small" id="mode-admin" onclick="setActor('admin')" hidden>Avery, admin</button>
     </div>
   </aside>
@@ -1063,6 +1081,7 @@
           <button class="cam-icon" id="cam-torch" onclick="toggleTorch()" aria-label="Flash" hidden><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></button>
         </div>
         <div class="cam-bottom">
+          <div class="cam-modes"><button class="cam-mode on" id="cam-mode-receipt" onclick="setCamMode('receipt')">Receipt</button><button class="cam-mode" id="cam-mode-invoice" onclick="setCamMode('invoice')">Invoice</button><button class="cam-mode" id="cam-mode-batch" onclick="toggleBatch()">Batch: off</button></div>
           <button class="cam-type" onclick="typeInstead()">Type it in instead</button>
           <div class="cam-zoom"><span id="cam-zoom-label">1.0x</span><input id="cam-zoom" type="range" min="1" max="6" step="0.1" value="1" aria-label="Zoom"></div>
           <div class="cam-row">
@@ -1094,6 +1113,8 @@
         <button class="go biz-only" data-go="reimburse" onclick="goFromDrawer('reimburse')">Paying people back</button>
         <button class="go" data-go="camera" onclick="goFromDrawer('camera')">Scan a receipt</button>
         <button class="go" data-go="files" onclick="goFromDrawer('files')">Saved files</button>
+        <button class="go" data-go="search" onclick="goFromDrawer('search')">Search everything</button>
+        <button class="go" data-go="drives-map" onclick="goFromDrawer('drives-map'); renderDrivesMap()">Map of drives</button>
         <div class="drawer-label">Books</div>
         <button class="go" data-go="reports" onclick="goFromDrawer('reports')">Reports and spreadsheets</button>
         <button class="go biz-only" data-go="taxes" onclick="goFromDrawer('taxes')">Tax packet</button>
@@ -1120,6 +1141,7 @@
         </ul>
         <div class="loc-actions"><button class="pill-outline small" onclick="answerLocation(false)">Not now</button><button class="pill small" id="loc-ask-yes" onclick="answerLocation(true)">Continue</button></div>
       </div>
+      <div class="undo-bar" id="undo-bar" hidden role="status"><span id="undo-text"></span><button id="undo-btn" type="button">Undo</button></div>
       <div class="run-bar" id="run-bar" hidden>
         <button class="run-chip" id="run-timer" onclick="openTimer()" hidden></button>
         <button class="run-chip" id="run-drive" onclick="beginMileage()" hidden></button>
@@ -1131,6 +1153,7 @@
           <button class="hdr-icon" onclick="openDrawer()" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
           <div class="word">Simple Accountz</div>
           <span>
+            <button class="pill-outline small" onclick="openSearch()" aria-label="Search">Search</button>
             <button class="pill-outline small live-only" id="bell" onclick="show('activity')" aria-label="Activity">Activity</button>
             <button class="pill-outline small" id="signal" onclick="toggleSignal()">Online</button>
             <button class="pill small biz-only" onclick="openSheet('new')">New</button>
@@ -1812,7 +1835,7 @@
         <button class="set-row" onclick="show('files')"><span class="name">Files</span><span class="sub">Scan an invoice or upload</span></button>
         <button class="preview-only set-row biz-only" onclick="show('business-profile')"><span class="name">Business profile</span><span class="sub">Field &amp; Co. · tax ID on file</span></button>
         <button class="set-row live-only" id="plan-row" onclick="show('paywall')"><span class="name">Your plan</span><span class="sub" id="plan-sub">Free</span></button>
-        <button class="preview-only set-row" id="platform-row" onclick="show('platform')" hidden><span class="name">Creator console</span><span class="sub" id="platform-sub">Spencer only</span></button>
+        <button class="preview-only set-row" id="platform-row" onclick="show('platform')" hidden><span class="name">Creator console</span><span class="sub" id="platform-sub">Owner only</span></button>
         <button class="set-row biz-only" onclick="show('industry')"><span class="name">Your line of work</span><span class="sub" id="industry-sub">Any business</span></button>
         <div class="field biz-only" id="set-region-field" hidden><label id="set-region-label">State</label><select id="set-region" onchange="setTaxRegion(this.value)"></select></div>
         <button class="set-row" onclick="show('region')"><span class="name">Country and currency</span><span class="sub" id="region-sub">United States · USD</span></button>
@@ -1863,6 +1886,7 @@
         <div class="section-label">Add-ons</div>
         <div id="addon-list"></div>
         <p class="note" id="pw-note"></p>
+        <p class="note" id="pw-manage" hidden><a id="pw-manage-link" target="_blank" rel="noopener">Manage or cancel your subscription</a></p>
         <div style="height:88px"></div>
         <div class="sticky">
           <div class="total"><small>Selected</small><span id="planlabel">Plus</span></div>
@@ -1893,7 +1917,7 @@
       <section class="screen no-tabs" id="mileage">
         <button class="back" onclick="show('money')">Back</button>
         <h2 class="title">Drives</h2>
-        <div class="card" id="drive-card"><h3 class="timer-clock" id="drive-distance">0.0 mi</h3><p id="drive-state">Tap Start when you set off. It tracks the route and distance by GPS while Simple Accountz is open on screen, and files the trip when you tap End.</p><div class="smap" id="drive-map" hidden></div></div>
+        <div class="card" id="drive-card"><h3 class="timer-clock" id="drive-distance">0.0 mi</h3><p id="drive-state">Tap Start when you set off. It tracks the route and distance by GPS, even while you use other apps on your phone, and files the trip when you tap End.</p><div class="smap" id="drive-map" hidden></div></div>
         <div class="field"><label for="drive-from">From (leave blank to use where you are)</label><input id="drive-from" maxlength="200" list="recent-places" placeholder="Starting address" autocomplete="off" oninput="driveAddressChanged()"></div>
         <div class="field"><label for="drive-dest">To (address or place)</label><input id="drive-dest" maxlength="200" list="recent-places" placeholder="1800 Market St, Philadelphia, PA" autocomplete="off" oninput="driveAddressChanged()"></div>
         <datalist id="recent-places"></datalist>
@@ -1916,6 +1940,7 @@
         <div class="field"><label>Date</label><input id="mile-date" type="date"></div>
         <p class="note" id="mile-math"></p>
         <div class="section-label">Recent drives</div>
+        <button class="pill-outline small" type="button" onclick="openDrivesMap()" style="margin:4px 0 10px">See every drive on a map</button>
         <div id="drive-list"></div>
         <div style="height:88px"></div>
         <div class="sticky">
@@ -2036,6 +2061,20 @@
           <button class="pill-outline" onclick="newCalendarEvent()">New event</button>
           <button class="pill" onclick="downloadCalendar()">Add all to calendar</button>
         </div>
+      </section>
+
+      <section class="screen no-tabs" id="drives-map">
+        <button class="back" onclick="show('mileage')">Back</button>
+        <div class="top"><h2 class="title">Map of drives</h2></div>
+        <p class="note" id="dmap-note"></p>
+        <div class="smap big" id="dmap"></div>
+      </section>
+
+      <section class="screen no-tabs" id="search">
+        <button class="back" onclick="show('home')">Back</button>
+        <div class="top"><h2 class="title">Search</h2></div>
+        <div class="field"><input id="search-box" type="search" placeholder="Client, invoice number, amount, receipt, file, job" oninput="renderSearch()" autocomplete="off" aria-label="Search everything"></div>
+        <div id="search-results"></div>
       </section>
 
       <section class="screen no-tabs" id="industry">
@@ -2165,7 +2204,7 @@
       <section class="screen no-tabs" id="people">
         <button class="back" onclick="show('platform')">Back</button>
         <h2 class="title">People</h2>
-        <p class="note">Only Spencer can make another account a platform admin. An admin cannot grant admin, and nobody can change Spencer.</p>
+        <p class="note">Only the owner can make another account a platform admin. An admin cannot grant admin, and nobody can change the owner.</p>
         <div id="people-list"></div>
         <div id="audit" class="audit" hidden></div>
       </section>
@@ -2335,7 +2374,8 @@
         <div id="ai-action"></div>
         <div class="section-label">Ask about your books</div>
         <form class="ask-box" onsubmit="event.preventDefault(); askBooks(document.getElementById('ask-input').value)">
-          <input id="ask-input" maxlength="200" placeholder="How is my business doing this month?" aria-label="Ask about your books">
+          <input id="ask-input" maxlength="200" placeholder="Type or tap the mic and speak" aria-label="Ask about your books">
+          <button type="button" class="ask-mic" id="ask-mic" onclick="speakToAssistant()" aria-label="Speak your question" title="Speak"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>
           <button class="pill small" type="submit">Ask</button>
         </form>
         <button class="suggest" onclick="askBooks('How is my business doing this month?')">How&rsquo;s business?</button>
@@ -2444,7 +2484,7 @@
     { id: "220", type: "receipt", name: "Oak Street HOA", number: "RCT-220", subtitle: "Deposit", stored: "paid", display: "Paid", chip: "paid", balanceMinor: 0, amountMinor: 40000, currency: "USD", closed: false, go: "paid" }
   ];
   let users = [
-    { id: "spencer", name: "Spencer", role: "creator" },
+    { id: "spencer", name: "Owner", role: "creator" },
     { id: "avery", name: "Avery Cole", role: "member" },
     { id: "jordan", name: "Jordan Hale", role: "member" }
   ];
@@ -2535,7 +2575,7 @@
   let audit = "";
   const actors = {
     owner: { id: "field-owner", name: "Field & Co.", role: "owner" },
-    creator: { id: "spencer", name: "Spencer", role: "creator" },
+    creator: { id: "spencer", name: "Owner", role: "creator" },
     admin: { id: "avery", name: "Avery Cole", role: "platform_admin" }
   };
   let statusFilter = "all";
@@ -3314,8 +3354,8 @@
     document.getElementById("plat-admins").textContent = String(users.filter(user => user.role === "creator" || user.role === "platform_admin").length);
     document.getElementById("platform-note").textContent = actor.role === "creator"
       ? "Creator view. You can see every business and grant admin."
-      : "Admin view. You can see every business. Only Spencer can grant admin.";
-    document.getElementById("platform-sub").textContent = actor.role === "creator" ? "Spencer · creator" : "Platform admin";
+      : "Admin view. You can see every business. Only the owner can grant admin.";
+    document.getElementById("platform-sub").textContent = actor.role === "creator" ? "Owner" : "Platform admin";
     const list = document.getElementById("plat-list");
     list.innerHTML = "";
     const monthRev = SA.platformRevenue(SA.SAMPLE_SUBSCRIPTIONS, "month", SA.LEDGER_TODAY);
@@ -3369,7 +3409,7 @@
   function grant(id) {
     const result = SA.grantPlatformAdmin(actor, users, id);
     if (!result.ok) {
-      audit = result.error === "creator_locked" ? "Spencer’s role cannot be changed." : "Only Spencer can grant admin.";
+      audit = result.error === "creator_locked" ? "The owner’s role cannot be changed." : "Only the owner can grant admin.";
     } else {
       users = result.users;
       audit = result.audit;
@@ -3965,8 +4005,69 @@
   // then, we say so plainly and note the interest, rather than pretend a purchase happened.
   async function buyPlan(tier, cadenceChoice) {
     if (typeof window.SA_PURCHASE === "function") { try { return await window.SA_PURCHASE(tier, cadenceChoice); } catch (error) { showPull("The purchase did not go through. You were not charged."); return; } }
-    if (LIVE && sync.signedIn) call("POST", "/api/plan/interest", { tier });
-    showPull("Paid plans open in the app stores soon. We noted that you want " + SA.PLAN_NAMES[tier] + (plan.trialAvailable ? ". Your free trial works right now." : "."));
+    // The phone apps do not sell plans: a plan bought on the website unlocks them too.
+    if (window.SA_NATIVE) { showPull("Plans are not sold in this app." + (plan.trialAvailable ? " Your free trial works right now." : "")); return; }
+    if (!LIVE) { showPull("This is the design preview. The live app opens a secure Stripe checkout."); return; }
+    if (!sync.signedIn || !sync.email) {
+      showPull("Create your free account first. Your plan stays with it on every device.");
+      show("account");
+      setAcctView("signup");
+      return;
+    }
+    showPull("Opening secure checkout\u2026");
+    try {
+      const res = await fetch(HELPERS_URL + "pay/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: sync.email, tier, cadence: cadenceChoice === "annual" ? "annual" : "monthly" }),
+        signal: AbortSignal.timeout(20000)
+      });
+      const got = await res.json().catch(() => null);
+      if (res.ok && got && /^https:\/\/checkout\.stripe\.com\//.test(String(got.url || ""))) { window.location.href = got.url; return; }
+      if (res.status === 503) {
+        call("POST", "/api/plan/interest", { tier });
+        showPull("Paid plans open soon. We noted that you want " + SA.PLAN_NAMES[tier] + (plan.trialAvailable ? ". Your free trial works right now." : "."));
+        return;
+      }
+    } catch (error) { /* shown below */ }
+    showPull("Checkout did not open, and you were not charged. Try again in a minute.");
+  }
+
+  // Back from Stripe: the plan arrives by Stripe's webhook within seconds, so check a few times.
+  function paidReturn() {
+    let answer = null;
+    try {
+      const here = new URL(window.location.href);
+      answer = here.searchParams.get("paid");
+      if (answer == null) return;
+      here.searchParams.delete("paid");
+      history.replaceState(null, "", here.pathname + here.search + here.hash);
+    } catch (error) { return; }
+    if (answer !== "1") { setTimeout(() => showPull("Checkout was cancelled. You were not charged."), 800); return; }
+    let tries = 0;
+    const check = async () => {
+      tries += 1;
+      if (LIVE && sync.signedIn) { await refreshProfile(); renderAll(); }
+      if (plan.tier && plan.tier !== "free") { showPull("Thank you. " + SA.PLAN_NAMES[plan.tier] + " is active on all your devices."); return; }
+      if (tries < 8) setTimeout(check, 3000);
+      else showPull("Payment received. Your plan unlocks within a minute.");
+    };
+    setTimeout(check, 1500);
+  }
+
+  // Where to manage or cancel: Stripe's own customer page, shown on the website only.
+  let payConfig = null;
+  function loadPayConfig() {
+    const place = () => {
+      const box = document.getElementById("pw-manage"), link = document.getElementById("pw-manage-link");
+      if (!box || !link) return;
+      const url = String((payConfig && payConfig.portal) || "");
+      box.hidden = window.SA_NATIVE || !/^https:\/\/billing\.stripe\.com\//.test(url);
+      if (!box.hidden) link.href = url;
+    };
+    if (payConfig || window.SA_NATIVE || !LIVE) { place(); return; }
+    payConfig = {};
+    fetch(HELPERS_URL + "pay/config", { signal: AbortSignal.timeout(8000) }).then((r) => r.json()).then((c) => { payConfig = c || {}; place(); }).catch(() => {});
   }
 
   function selectedPlan() {
@@ -3975,6 +4076,7 @@
   }
 
   function renderPaywall() {
+    loadPayConfig();
     const banner = document.getElementById("pw-trial");
     if (!banner) return;
     const tier = currentTier();
@@ -4077,6 +4179,47 @@
         host.appendChild(x);
       }
     });
+  }
+
+  // ---- Search everything ----
+  function openSearch() {
+    show("search");
+    const box = document.getElementById("search-box");
+    if (box) { box.value = ""; box.focus(); }
+    renderSearch();
+  }
+
+  function renderSearch() {
+    const host = document.getElementById("search-results");
+    const box = document.getElementById("search-box");
+    if (!host || !box) return;
+    host.innerHTML = "";
+    const found = SA.searchBooks(box.value, { docs, transactions, clients: SA.clientSummaries(docs, SA.LEDGER_TODAY), jobs: SA.cleanJobs(jobs), uploads, itinerary });
+    const say = (text) => { const p = document.createElement("p"); p.className = "note"; p.textContent = text; host.appendChild(p); };
+    if (box.value.trim().length < 2) { say("Type at least two letters or numbers."); return; }
+    if (!found.length) { say("Nothing matches \u201c" + box.value.trim() + "\u201d."); return; }
+    const names = { invoice: "Invoice", scan: "Scanned invoice", receipt: "Receipt", client: "Client", job: "Job", file: "File", trip: "Trip" };
+    found.forEach((r) => {
+      const row = document.createElement("button");
+      row.className = "doc";
+      row.type = "button";
+      row.innerHTML = '<span class="name"></span><span class="amt"></span><span class="sub"></span>';
+      row.querySelector(".name").textContent = r.title;
+      row.querySelector(".amt").textContent = r.amountMinor != null ? SA.formatMoney(r.amountMinor, r.currency) : "";
+      row.querySelector(".sub").textContent = names[r.kind] + (r.sub ? " \u00b7 " + r.sub : "");
+      row.onclick = () => openSearchResult(r);
+      host.appendChild(row);
+    });
+  }
+
+  function openSearchResult(r) {
+    if (r.kind === "invoice") openDoc(r.id);
+    else if (r.kind === "scan") { const d = docs.find((x) => x.id === r.id); if (d) { openSavedScan(d); show("invoice-review"); } }
+    else if (r.kind === "receipt") { const t = transactions.find((x) => x.id === r.id); if (t) { openSavedExpense(t); show("expense"); } }
+    else if (r.kind === "client") { openClient(r.id); }
+    else if (r.kind === "job") openJob(r.id);
+    else if (r.kind === "file") viewFile(r.id);
+    else if (r.kind === "trip") show("itinerary");
   }
 
   // ---- Drop-down boxes ----
@@ -5262,6 +5405,65 @@
     return { transactions, docs, today: SA.LEDGER_TODAY, currency: businessCurrency, bankItems: (bankState && bankState.items) || [], kind: accountKind, budget: budgetNow() };
   }
 
+  // ---- Talk to the assistant ----
+  // The phone apps use the phone's own speech recognizer (Android shows Google's listening box;
+  // iPhone listens until you pause). Browsers use theirs where they have one (Chrome, Edge, Safari).
+  // What is heard goes into the box and is asked, exactly as if it had been typed.
+  let listening = false;
+  function micOn(yes) { const mic = document.getElementById("ask-mic"); if (mic) mic.classList.toggle("on", !!yes); listening = !!yes; }
+  function heardQuestion(text) {
+    micOn(false);
+    const said = String(text || "").trim().slice(0, 200);
+    if (!said) { showPull("I did not catch that. Tap the mic and try again, or type it."); return; }
+    const box = document.getElementById("ask-input");
+    if (box) box.value = said;
+    askBooks(said);
+  }
+  async function speakToAssistant() {
+    if (listening) return;
+    const lang = navigator.language || "en-US";
+    const C = window.Capacitor;
+    const plug = window.SA_NATIVE && C && C.isPluginAvailable && C.isPluginAvailable("SpeechRecognition") && C.Plugins && C.Plugins.SpeechRecognition;
+    try {
+      if (plug) {
+        const can = await plug.available();
+        if (!can || !can.available) throw new Error("none");
+        const perm = await plug.requestPermissions();
+        if (perm && perm.speechRecognition && perm.speechRecognition !== "granted") { showPull("Allow the microphone for Simple Accountz in your phone settings to speak to the assistant."); return; }
+        micOn(true);
+        if (window.Capacitor.getPlatform && window.Capacitor.getPlatform() === "ios") {
+          // iPhone streams words as they come; a short pause ends the question.
+          let last = "", quiet = null;
+          const finish = async () => { clearTimeout(quiet); try { await plug.stop(); } catch (error) {} try { await plug.removeAllListeners(); } catch (error) {} heardQuestion(last); };
+          await plug.addListener("partialResults", (data) => { last = (data && data.matches && data.matches[0]) || last; clearTimeout(quiet); quiet = setTimeout(finish, 1600); });
+          quiet = setTimeout(finish, 8000);
+          await plug.start({ language: lang, maxResults: 1, partialResults: true, popup: false });
+          return;
+        }
+        const heard = await plug.start({ language: lang, maxResults: 1, partialResults: false, popup: true, prompt: "Ask about your books" });
+        heardQuestion(heard && heard.matches && heard.matches[0]);
+        return;
+      }
+      const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!Rec) throw new Error("none");
+      const rec = new Rec();
+      rec.lang = lang;
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      let said = "", denied = false;
+      rec.onresult = (event) => { said = event.results[0][0].transcript; };
+      rec.onerror = (event) => { if (event.error === "not-allowed" || event.error === "service-not-allowed") denied = true; };
+      rec.onend = () => { if (denied) { micOn(false); showPull("Allow the microphone for this site to speak to the assistant."); } else heardQuestion(said); };
+      micOn(true);
+      rec.start();
+    } catch (error) {
+      micOn(false);
+      const box = document.getElementById("ask-input");
+      if (box) box.focus();
+      showPull("Voice is not available here. Type your question instead.");
+    }
+  }
+
   function askBooks(question) {
     const q = String(question || "").trim();
     if (!q) return;
@@ -5612,8 +5814,28 @@
 
   function camEl(id) { return document.getElementById(id); }
 
+  let batchScan = false;
+  function setCamMode(mode) {
+    cam.mode = mode === "invoice" ? "invoice" : "receipt";
+    refreshCamModes();
+  }
+  function toggleBatch() {
+    batchScan = !batchScan;
+    refreshCamModes();
+    setCamHint(batchScan ? "Batch on: each receipt saves, then the camera opens again" : "Point at the page");
+  }
+  function refreshCamModes() {
+    const on = (id, yes) => { const n = document.getElementById(id); if (n) n.classList.toggle("on", !!yes); };
+    on("cam-mode-receipt", cam.mode !== "invoice");
+    on("cam-mode-invoice", cam.mode === "invoice");
+    on("cam-mode-batch", batchScan);
+    const b = document.getElementById("cam-mode-batch");
+    if (b) b.textContent = "Batch: " + (batchScan ? "on" : "off");
+  }
+
   function openCamera(mode) {
     cam.mode = mode;
+    refreshCamModes();
     cam.steady = 0;
     cam.misses = 0;
     cam.prev = null;
@@ -5987,6 +6209,7 @@
       return;
     }
     cam.shooting = true;
+    try { if (navigator.vibrate) navigator.vibrate(25); } catch (error) { /* some browsers refuse */ }
     const flash = camEl("cam");
     flash.classList.remove("snap");
     void flash.offsetWidth;
@@ -6220,8 +6443,25 @@
     return out;
   }
 
+  // A small grey copy of the photo, measured, so an unreadable scan can say why.
+  let lastPhotoAdvice = "";
+  function adviceFor(canvas) {
+    try {
+      const w = 240, h = Math.max(40, Math.round(240 * canvas.height / canvas.width));
+      const c = document.createElement("canvas");
+      c.width = w; c.height = h;
+      const ctx = c.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(canvas, 0, 0, w, h);
+      const d = ctx.getImageData(0, 0, w, h).data;
+      const gray = new Uint8Array(w * h);
+      for (let i = 0, j = 0; i < d.length; i += 4, j++) gray[j] = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+      return SA.scanAdvice(SA.photoQuality(gray, w, h));
+    } catch (error) { return SA.scanAdvice(null); }
+  }
+
   async function handleShot(dataUrl, canvas) {
     const mode = cam.mode;
+    lastPhotoAdvice = adviceFor(canvas);
     let scan = null;
     let failedRead = false;
     // Every photo is read, tapped or automatic. The switch only decides who presses the shutter.
@@ -6350,7 +6590,7 @@
       return;
     }
     if (!scan || !scan.fields) {
-      if (note) { note.textContent = "I could not read this photo clearly. Retake it closer and steady with the whole page in the box, or type the details in."; note.hidden = false; }
+      if (note) { note.textContent = (lastPhotoAdvice || SA.scanAdvice(null)); note.hidden = false; }
       return;
     }
     const filled = [];
@@ -6369,7 +6609,7 @@
     if (note) {
       note.textContent = filled.length
         ? "Filled in the " + listWords(filled) + " from the photo. Check it before saving."
-        : "I could not read this photo clearly. Retake it closer and steady with the whole page in the box, or type the details in.";
+        : (lastPhotoAdvice || SA.scanAdvice(null));
       note.hidden = false;
     }
   }
@@ -6382,7 +6622,7 @@
       return;
     }
     if (!scan || !scan.fields) {
-      if (note) { note.textContent = "I could not read this photo clearly. Retake it closer and steady with the whole page in the box, or type the details in."; note.hidden = false; }
+      if (note) { note.textContent = (lastPhotoAdvice || SA.scanAdvice(null)); note.hidden = false; }
       return;
     }
     const filled = [];
@@ -6394,7 +6634,7 @@
     if (note) {
       note.textContent = filled.length
         ? "Filled in the " + listWords(filled) + " from the photo. Check it before saving."
-        : "I could not read this photo clearly. Retake it closer and steady with the whole page in the box, or type the details in.";
+        : (lastPhotoAdvice || SA.scanAdvice(null));
       note.hidden = false;
     }
   }
@@ -6574,6 +6814,7 @@
     const file = event.target.files && event.target.files[0];
     event.target.value = "";
     if (!file) return;
+    lastPhotoAdvice = "";
     const typed = /^image\/(jpeg|jpg|png|webp)$/i.test(file.type);
     const named = /\.(jpe?g|png|webp)$/i.test(file.name || "");
     if (!typed && !named) {
@@ -6729,6 +6970,7 @@
     else if (result.reason === "currency_mismatch") showPull("This expense is not in " + businessCurrency + ", so it was not added.");
     else showPull("That expense is already in the books.");
     renderAll();
+    if (batchScan && !typed) { beginReceipt(); return; }
     show("money");
   }
 
@@ -6786,6 +7028,7 @@
     const file = event.target.files && event.target.files[0];
     event.target.value = "";
     if (!file) return;
+    lastPhotoAdvice = "";
     const typed = /^image\/(jpeg|jpg|png|webp)$/i.test(file.type);
     const named = /\.(jpe?g|png|webp)$/i.test(file.name || "");
     if (!typed && !named) {
@@ -7174,6 +7417,7 @@
     loadNotifySettings();
     const openDrive = readDrive();
     if (openDrive && !openDrive.paused) watchDrive();
+    paidReturn();
     renderRunning();
     setTimeout(maybeAskLocation, 2500);
     if (DEMO) {
@@ -8692,9 +8936,9 @@
     const d = item.details || {};
     line(d.street ? d.street + ", " + d.city + " " + d.state + " " + d.zip : "No address given yet");
     line(d.phone || "");
-    line(item.by === "owner" ? "ID decided by Spencer" : item.by === "admin" ? "ID decided by " + item.adminBy : item.by === "auto" ? "ID: automatic check" : "Has not started the ID check");
+    line(item.by === "owner" ? "ID decided by the owner" : item.by === "admin" ? "ID decided by " + item.adminBy : item.by === "auto" ? "ID: automatic check" : "Has not started the ID check");
     line(item.reason || "", "p-why");
-    if (item.suspended) line("Suspended by " + (item.suspendBy === "ai" ? "the AI" : item.suspendBy === "owner" ? "Spencer" : item.suspendWho || "an admin") + " · " + item.suspendReason, "p-bad");
+    if (item.suspended) line("Suspended by " + (item.suspendBy === "ai" ? "the AI" : item.suspendBy === "owner" ? "the owner" : item.suspendWho || "an admin") + " · " + item.suspendReason, "p-bad");
     if (mayAdmin("people")) {
       if (item.joined) line("Joined " + new Date(item.joined).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }) + " · last active " + agoText(item.last) + (item.push ? " · notifications on " + item.push : ""), "p-meta");
       if (item.share === false) line("Has turned off device and usage sharing.", "p-meta");
@@ -8703,7 +8947,7 @@
     }
     // Spencer may act on anyone but himself. An admin may not touch Spencer or another admin.
     const locked = item.role === "owner" || (item.role === "admin" && !isOwner());
-    if (locked) { line(item.role === "owner" ? "The owner's account cannot be changed." : "Only Spencer can change an admin.", "p-meta"); return box; }
+    if (locked) { line(item.role === "owner" ? "The owner's account cannot be changed." : "Only the owner can change an admin.", "p-meta"); return box; }
     const actions = document.createElement("div");
     actions.className = "quick-row";
     if (mayAdmin("identity")) {
@@ -8788,7 +9032,7 @@
   function renderTeam() {
     const host = el("ad-team");
     host.innerHTML = "";
-    if (!isOwner()) { host.appendChild(Object.assign(document.createElement("p"), { className: "note", textContent: "Only Spencer can see this." })); return; }
+    if (!isOwner()) { host.appendChild(Object.assign(document.createElement("p"), { className: "note", textContent: "Only the owner can see this." })); return; }
     const note = document.createElement("p");
     note.className = "note";
     note.textContent = "You always have every right. An admin has only what you tick here, and you can take any of it back at any time.";
@@ -8858,8 +9102,8 @@
     el("rv-msg").textContent = "Saving…";
     const done = await call("POST", path, body);
     const error = done.body && done.body.error;
-    if (done.status === 403 && error === "owner_decided") { el("rv-msg").textContent = "Spencer already decided this one. Only he can change it."; return; }
-    if (done.status === 403 && error === "not_allowed") { el("rv-msg").textContent = "Spencer has not given you that right."; return; }
+    if (done.status === 403 && error === "owner_decided") { el("rv-msg").textContent = "The owner already decided this one. Only the owner can change it."; return; }
+    if (done.status === 403 && error === "not_allowed") { el("rv-msg").textContent = "The owner has not given you that right."; return; }
     if (done.status === 403) { el("rv-msg").textContent = "You cannot change that account."; return; }
     if (done.status === 404) { el("rv-msg").textContent = "No account with that email."; return; }
     if (done.status === 400) { el("rv-msg").textContent = error === "not_an_admin" ? "That person is not an admin." : "Pick a reason first."; return; }
@@ -9162,18 +9406,41 @@
 
   // Any document can be deleted, not only a draft; one that has money against
   // it says so first, because deleting it changes what the books show as paid.
+  // ---- Undo ----
+  // A delete is remembered for a few seconds, so a slip of the finger is never a loss.
+  let undoTimer = null;
+  function undoSnapshot() {
+    return { docs, transactions, uploads, itinerary, jobs, deleted: Object.assign({}, deletedIds) };
+  }
+  function offerUndo(snap, message) {
+    const bar = document.getElementById("undo-bar");
+    if (!bar) return;
+    document.getElementById("undo-text").textContent = message;
+    bar.hidden = false;
+    bar.onclick = null;
+    document.getElementById("undo-btn").onclick = () => {
+      docs = snap.docs; transactions = snap.transactions; uploads = snap.uploads; itinerary = snap.itinerary; jobs = snap.jobs; deletedIds = snap.deleted;
+      bar.hidden = true;
+      renderAll();
+      showPull("Restored.");
+    };
+    if (undoTimer) clearTimeout(undoTimer);
+    undoTimer = setTimeout(() => { bar.hidden = true; undoTimer = null; }, 8000);
+  }
+
   function deleteDraftLive() {
     const doc = docs.find(item => item.id === viewingDocId);
     if (!doc) return;
     const paid = (doc.paidMinor || 0) > 0;
     const warn = paid ? " It has money recorded against it, so delete it only if it was a mistake." : "";
     if (!window.confirm("Delete " + (doc.number || doc.name || "this document") + "?" + warn + " This cannot be undone.")) return;
+    const undo = undoSnapshot();
     deletedIds = Object.assign({}, deletedIds, { [doc.id]: Date.now() });
     docs = docs.filter(item => item.id !== doc.id);
     viewingDocId = null;
     renderAll();
     show("documents");
-    showPull((doc.number || "The document") + " was deleted.");
+    offerUndo(undo, (doc.number || "The document") + " was deleted.");
   }
 
   function renderEmptyStates() {
@@ -9524,8 +9791,49 @@
   }
 
   // Drives use the page's own location watch everywhere, so it only runs while the app is on screen.
+  // On the phone apps the native tracker keeps counting while another app is open: Android shows a
+  // "Drive in progress" notification, iPhone its blue location bar. It starts only from Start drive
+  // and stops at End drive or Pause. In a web browser, the page's own GPS is used while it is open.
+  function nativeTracker() {
+    const plugins = window.SA_NATIVE && window.Capacitor && window.Capacitor.Plugins;
+    const ready = window.Capacitor && window.Capacitor.isPluginAvailable && window.Capacitor.isPluginAvailable("BackgroundGeolocation");
+    return ready && plugins && plugins.BackgroundGeolocation ? plugins.BackgroundGeolocation : null;
+  }
+
+  function drivePoint(lat, lon, accuracy, at) {
+    const drive = readDrive();
+    if (!drive) return;
+    writeDrive(SA.driveStep(drive, { lat, lon, accuracy, at: at || Date.now() }));
+    renderDrive();
+  }
+
   function watchDrive() {
-    if (driveWatch != null || !navigator.geolocation) return;
+    const tracker = nativeTracker();
+    if (driveWatch != null) return;
+    if (tracker) {
+      const ticket = {};
+      driveWatch = ticket;
+      tracker.addWatcher({
+        backgroundTitle: "Drive in progress",
+        backgroundMessage: "Simple Accountz is counting the miles. Tap End drive in the app when you arrive.",
+        requestPermissions: true,
+        stale: false,
+        distanceFilter: 10
+      }, (loc, error) => {
+        if (error) {
+          setDriveState(error.code === "NOT_AUTHORIZED"
+            ? "Location is off for Simple Accountz. Allow location in your settings to track drives."
+            : "Waiting for a GPS signal\u2026");
+          return;
+        }
+        if (loc) drivePoint(loc.latitude, loc.longitude, loc.accuracy, loc.time);
+      }).then((id) => {
+        if (driveWatch === ticket) driveWatch = { id };
+        else tracker.removeWatcher({ id }).catch(() => {});
+      }).catch(() => { if (driveWatch === ticket) driveWatch = null; setDriveState("Could not start tracking. Try Start drive again."); });
+      return;
+    }
+    if (!navigator.geolocation) return;
     driveWatch = navigator.geolocation.watchPosition((pos) => {
       const drive = readDrive();
       if (!drive) return;
@@ -9540,7 +9848,10 @@
   }
 
   function stopWatch() {
-    if (driveWatch != null && navigator.geolocation) navigator.geolocation.clearWatch(driveWatch);
+    const tracker = nativeTracker();
+    if (tracker && driveWatch && typeof driveWatch === "object") {
+      if (driveWatch.id != null) tracker.removeWatcher({ id: driveWatch.id }).catch(() => {});
+    } else if (driveWatch != null && navigator.geolocation) navigator.geolocation.clearWatch(driveWatch);
     driveWatch = null;
     releaseScreen();
   }
@@ -9558,7 +9869,7 @@
     }
     const clock = (at) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     if (drive && drive.paused) setDriveState("Paused at " + clock(drive.pausedAt || Date.now()) + ". Miles and route are not tracked until you resume.");
-    else if (drive) setDriveState("Tracking since " + clock(drive.startedAt) + (drive.start ? " from " + SA.placeText(drive.start) : "") + ". Keep Simple Accountz open on screen while you drive. It does not track in the background.");
+    else if (drive) setDriveState("Tracking since " + clock(drive.startedAt) + (drive.start ? " from " + SA.placeText(drive.start) : "") + (nativeTracker() ? ". It keeps counting while you use other apps." : ". Keep this page open on screen while you drive."));
     renderDriveMap(drive);
     document.querySelectorAll("#nav-apps .nav-sub").forEach((node) => { node.textContent = drive ? "Directions" : "Start and go"; });
     renderPlaces();
@@ -9580,7 +9891,7 @@
     }));
     watchDrive();
     renderDrive();
-    showPull("Drive started. Keep Simple Accountz open on screen while you drive.");
+    showPull(nativeTracker() ? "Drive started. Switch to any app; the miles keep counting until you tap End drive." : "Drive started. Keep this page open on screen while you drive.");
   }
 
   function quickDrive() {
@@ -9839,7 +10150,7 @@
     host.innerHTML = '<div class="tiles"></div><svg></svg><div class="ctl"><button type="button" aria-label="Zoom in">+</button><button type="button" aria-label="Zoom out">−</button><button type="button" aria-label="Show my route"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button></div><div class="credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div>';
     const tiles = host.querySelector(".tiles");
     const svg = host.querySelector("svg");
-    const st = { zoom: 15, cx: 0, cy: 0, route: [], here: null, start: null, end: null, follow: true, imgs: {} };
+    const st = { zoom: 15, cx: 0, cy: 0, route: [], here: null, start: null, end: null, pins: [], onPin: null, follow: true, imgs: {} };
     const size = () => ({ w: host.clientWidth || 320, h: host.clientHeight || 240 });
     function setCenter(lat, lon) { const w = SA.mapWorld(lat, lon, st.zoom); st.cx = w.x; st.cy = w.y; }
     function centerLatLon() { return SA.mapLatLon(st.cx, st.cy, st.zoom); }
@@ -9879,6 +10190,7 @@
         add("path", { d, class: "route-under" });
         add("path", { d, class: "route" });
       });
+      st.pins.forEach((pin) => { const q = toScreen(pin.lat, pin.lon); add("circle", { cx: q.x, cy: q.y, r: 7, class: pin.cls === "pin-end" ? "pin-end" : "pin-start" }); });
       if (st.start) { const q = toScreen(st.start.lat, st.start.lon); add("circle", { cx: q.x, cy: q.y, r: 8, class: "pin-start" }); }
       if (st.end) { const q = toScreen(st.end.lat, st.end.lon); add("circle", { cx: q.x, cy: q.y, r: 8, class: "pin-end" }); }
       if (st.here) {
@@ -9901,7 +10213,7 @@
       draw();
     }
     function fit() {
-      const points = [].concat.apply([], st.route).concat([st.here, st.start, st.end].filter(Boolean).map((p) => [p.lat, p.lon]));
+      const points = [].concat.apply([], st.route).concat([st.here, st.start, st.end].filter(Boolean).concat(st.pins).map((p) => [p.lat, p.lon]));
       const box = size();
       const view = SA.fitMap(points, box.w, box.h, 40, 17);
       if (!view) return false;
@@ -9913,11 +10225,12 @@
     }
     // Drag with one finger or the mouse; pinch with two.
     const pointers = new Map();
-    let pinch = null, lastTap = 0;
+    let pinch = null, lastTap = 0, downAt = null;
     host.addEventListener("pointerdown", (event) => {
       if (event.target.closest(".ctl, .credit")) return;
-      host.setPointerCapture(event.pointerId);
+      try { host.setPointerCapture(event.pointerId); } catch (error) { /* the pointer is already gone */ }
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      downAt = pointers.size === 1 ? { x: event.clientX, y: event.clientY } : null;
       if (pointers.size === 2) {
         const [a, b] = Array.from(pointers.values());
         pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), zoom: st.zoom };
@@ -9942,7 +10255,17 @@
         if (pinch.zoom + step !== st.zoom) { st.follow = false; zoomTo(pinch.zoom + step, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top); }
       }
     });
-    const lift = (event) => { pointers.delete(event.pointerId); if (pointers.size < 2) pinch = null; };
+    // A tap that did not drag lands on the nearest pin, if one is close enough.
+    const lift = (event) => {
+      const single = pointers.size === 1 && downAt;
+      pointers.delete(event.pointerId);
+      if (pointers.size < 2) pinch = null;
+      if (event.type !== "pointerup" || !single || !st.onPin || Math.hypot(event.clientX - downAt.x, event.clientY - downAt.y) > 8) return;
+      const r = host.getBoundingClientRect();
+      let best = null, bestGap = 26;
+      st.pins.forEach((pin) => { const q = toScreen(pin.lat, pin.lon); const gap = Math.hypot(q.x - (event.clientX - r.left), q.y - (event.clientY - r.top)); if (gap < bestGap) { bestGap = gap; best = pin; } });
+      if (best) st.onPin(best);
+    };
     host.addEventListener("pointerup", lift);
     host.addEventListener("pointercancel", lift);
     host.addEventListener("wheel", (event) => {
@@ -9963,6 +10286,8 @@
         st.here = data.here || null;
         st.start = data.start || null;
         st.end = data.end || null;
+        st.pins = (Array.isArray(data.pins) ? data.pins : []).filter((pin) => pin && Number.isFinite(pin.lat) && Number.isFinite(pin.lon));
+        st.onPin = typeof data.onPin === "function" ? data.onPin : null;
         if (!st.placed) { st.placed = fit(); return; }
         if (st.follow && st.here) setCenter(st.here.lat, st.here.lon);
         draw();
@@ -9976,6 +10301,34 @@
     return api;
   }
 
+  // ---- Map of every drive ----
+  // Every tracked route, with a green pin where each drive started and a red one where it ended.
+  // Drag, pinch, or double-tap to look around; tap a pin to open that drive.
+  function openDrivesMap() { show("drives-map"); renderDrivesMap(); }
+  function renderDrivesMap() {
+    const host = document.getElementById("dmap");
+    const note = document.getElementById("dmap-note");
+    if (!host || !note) return;
+    const drives = transactions.filter((tx) => tx.kind === "out" && tx.mileage)
+      .sort((a, b) => (a.date === b.date ? 0 : (a.date < b.date ? 1 : -1))).slice(0, 150);
+    const route = [], pins = [], mapped = new Set();
+    drives.forEach((tx) => {
+      const m = tx.mileage || {};
+      (Array.isArray(m.route) ? m.route : []).forEach((seg) => { if (Array.isArray(seg) && seg.length) { route.push(seg); mapped.add(tx.id); } });
+      const a = placeOf(m.start), b = placeOf(m.end);
+      if (a) { pins.push(Object.assign({ cls: "pin-start", tx }, a)); mapped.add(tx.id); }
+      if (b) { pins.push(Object.assign({ cls: "pin-end", tx }, b)); mapped.add(tx.id); }
+    });
+    host.hidden = !route.length && !pins.length;
+    note.textContent = !drives.length ? "Drives you track show up here with their routes."
+      : !mapped.size ? "Your drives were typed in, so there is no route to show. Track a drive with Start and it appears here."
+      : mapped.size + " of " + drives.length + " drive" + (drives.length === 1 ? "" : "s") + " on the map. Drag, pinch, or double-tap to zoom. Tap a pin to open that drive.";
+    if (host.hidden) return;
+    const map = makeMap(host);
+    map.state.placed = false;
+    requestAnimationFrame(() => map.set({ route, here: null, start: null, end: null, pins, onPin: (pin) => openDriveView(pin.tx) }));
+  }
+
   const placeOf = (point) => (point && Number.isFinite(point.lat) && Number.isFinite(point.lon) ? { lat: point.lat, lon: point.lon } : null);
 
   // Google Play asks for this in the app, in plain words, before the system prompt appears.
@@ -9987,7 +10340,7 @@
     const points = [
       "What it records: the route you take, where the drive started and ended, and the distance.",
       "What it is for: the mileage log saved with that drive\u2019s expense, for your own records and taxes.",
-      "It only records while Simple Accountz is open on screen, never in the background.",
+      "On the phone app it keeps recording while you use other apps during a drive, with a \u201cDrive in progress\u201d notification the whole time. It stops the moment you tap End drive or Pause.",
       "You can pause a drive for breaks, and delete any drive afterwards."
     ];
     list.innerHTML = "";
@@ -10230,13 +10583,14 @@
     const tx = transactions.find((row) => row.id === id);
     if (!tx) return;
     if (!window.confirm("Delete " + (tx.name || "this expense") + " and its photo? This cannot be undone.")) return;
+    const undo = undoSnapshot();
     transactions = transactions.filter((row) => row.id !== id);
     tombstone(id);
     editingExpenseId = null;
     receiptPhoto = null;
     renderAll();
     show("money");
-    showPull("Expense deleted.");
+    offerUndo(undo, "Expense deleted.");
   }
 
   function deleteScan() {
@@ -10244,23 +10598,25 @@
     const doc = docs.find((row) => row.id === id);
     if (!doc) return;
     if (!window.confirm("Delete this scan of " + (doc.name || "the invoice") + "? This cannot be undone.")) return;
+    const undo = undoSnapshot();
     docs = docs.filter((row) => row.id !== id);
     tombstone(id);
     editingScanId = null;
     invoiceScan = null;
     renderAll();
     show("files");
-    showPull("Scan deleted.");
+    offerUndo(undo, "Scan deleted.");
   }
 
   function deleteUpload(id) {
     const file = uploads.find((row) => row.id === id);
     if (!file) return;
     if (!window.confirm("Delete " + file.name + "? This cannot be undone.")) return;
+    const undo = undoSnapshot();
     uploads = uploads.filter((row) => row.id !== id);
     tombstone(id);
     renderAll();
-    showPull(file.name + " was deleted.");
+    offerUndo(undo, file.name + " was deleted.");
   }
 
   function renderCategoryChoices() {
