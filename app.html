@@ -764,6 +764,18 @@
   .smap .ctl button svg { width: 20px; height: 20px; stroke: #4285f4; fill: none; stroke-width: 2.2; position: static; }
   .smap .credit { position: absolute; right: 0; bottom: 0; font: 10px/1.4 sans-serif; padding: 1px 6px; background: rgba(255,255,255,.8); color: #333; }
   .smap .credit a { color: inherit; }
+  .smap .route-dim { fill: none; stroke: #4285f4; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; opacity: .35; }
+  .smap .sel { stroke-width: 4; }
+  .smap .dim { opacity: .45; }
+  .smap .scale { position: absolute; left: 8px; bottom: 6px; min-width: 24px; height: 15px; box-sizing: border-box; border: 2px solid rgba(0,0,0,.75); border-top: 0; background: rgba(255,255,255,.75); color: #202124; font: 600 10px/13px system-ui, sans-serif; text-align: center; white-space: nowrap; pointer-events: none; }
+  .smap:focus-visible { outline: 3px solid var(--spruce); outline-offset: 2px; }
+  #dmap-period { margin: 10px 0 4px; }
+  .dmap-card { display: grid; gap: 4px; margin-top: 10px; }
+  .dmap-card[hidden] { display: none; }
+  .dmap-card .sub { font-size: 13px; opacity: .8; }
+  .dmap-card .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+  #dmap-list { margin-top: 10px; }
+  .doc.on { box-shadow: inset 0 0 0 2px var(--spruce); }
   .wx-strip { display: flex; gap: 6px; overflow-x: auto; margin-top: 10px; padding-bottom: 2px; -webkit-overflow-scrolling: touch; }
   .wx-strip[hidden] { display: none; }
   .wx-day { flex: 0 0 auto; min-width: 64px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 6px; border: 1px solid rgba(22,51,0,.15); border-radius: 14px; background: transparent; font: inherit; color: inherit; cursor: pointer; }
@@ -1934,7 +1946,7 @@
         <p class="note">Business driving is a tax deduction. Each tracked drive saves its route, start, and end with the expense as your mileage log. Pause for lunch or anything personal and those miles are left out. Use the rate your tax office sets; it is remembered on this device.</p>
         <div class="section-label">Or type a trip</div>
         <div class="field"><label id="mile-label">Miles</label><input id="mile-miles" inputmode="decimal" placeholder="12.5" oninput="mileMath()"></div>
-        <div class="field"><label id="mile-rate-label">Rate per mile</label><input id="mile-rate" inputmode="decimal" placeholder="0.70" oninput="mileMath()"></div>
+        <div class="field"><label id="mile-rate-label">Rate per mile</label><input id="mile-rate" inputmode="decimal" placeholder="0.00" oninput="mileMath()"></div>
         <div class="field"><label>What for</label><input id="mile-purpose" placeholder="Site visit, supply run" maxlength="80"></div>
         <div class="field"><label>Job (optional)</label><select id="mile-job"></select></div>
         <div class="field"><label>Date</label><input id="mile-date" type="date"></div>
@@ -2066,8 +2078,11 @@
       <section class="screen no-tabs" id="drives-map">
         <button class="back" onclick="show('mileage')">Back</button>
         <div class="top"><h2 class="title">Map of drives</h2></div>
+        <div class="seg" id="dmap-period" aria-label="Which drives to show"><button type="button" data-period="30d" onclick="setDrivesPeriod('30d')">30 days</button><button type="button" data-period="year" onclick="setDrivesPeriod('year')">This year</button><button type="button" data-period="all" class="on" onclick="setDrivesPeriod('all')">All</button></div>
         <p class="note" id="dmap-note"></p>
         <div class="smap big" id="dmap"></div>
+        <div class="card dmap-card" id="dmap-card" hidden><b id="dmap-card-title"></b><span class="sub" id="dmap-card-sub"></span><div class="row"><button class="pill small" id="dmap-open" type="button">Open drive</button><button class="pill-outline small" type="button" onclick="selectMapDrive(null)">Show all drives</button></div></div>
+        <div id="dmap-list"></div>
       </section>
 
       <section class="screen no-tabs" id="search">
@@ -5433,11 +5448,12 @@
         micOn(true);
         if (window.Capacitor.getPlatform && window.Capacitor.getPlatform() === "ios") {
           // iPhone streams words as they come; a short pause ends the question.
-          let last = "", quiet = null;
-          const finish = async () => { clearTimeout(quiet); try { await plug.stop(); } catch (error) {} try { await plug.removeAllListeners(); } catch (error) {} heardQuestion(last); };
+          let last = "", quiet = null, ended = false;
+          const finish = async () => { if (ended) return; ended = true; clearTimeout(quiet); try { await plug.stop(); } catch (error) {} try { await plug.removeAllListeners(); } catch (error) {} heardQuestion(last); };
           await plug.addListener("partialResults", (data) => { last = (data && data.matches && data.matches[0]) || last; clearTimeout(quiet); quiet = setTimeout(finish, 1600); });
           quiet = setTimeout(finish, 8000);
-          await plug.start({ language: lang, maxResults: 1, partialResults: true, popup: false });
+          try { await plug.start({ language: lang, maxResults: 1, partialResults: true, popup: false }); }
+          catch (error) { ended = true; clearTimeout(quiet); try { await plug.removeAllListeners(); } catch (gone) { /* nothing to remove */ } throw error; }
           return;
         }
         const heard = await plug.start({ language: lang, maxResults: 1, partialResults: false, popup: true, prompt: "Ask about your books" });
@@ -9564,11 +9580,13 @@
     try { rate = localStorage.getItem(MILE_RATE_KEY) || ""; } catch (error) {}
     setField("mile-miles", "");
     setField("mile-purpose", "");
-    setField("mile-rate", rate || "0.70");
+    setField("mile-rate", rate || SA.mileRateFor(countryCode));
     setField("mile-date", SA.LEDGER_TODAY);
     const unit = SA.distanceUnit(countryCode);
     document.getElementById("mile-label").textContent = unit === "km" ? "Kilometres" : "Miles";
     document.getElementById("mile-rate-label").textContent = unit === "km" ? "Rate per km" : "Rate per mile";
+    const rateBox = document.getElementById("mile-rate");
+    if (rateBox) rateBox.placeholder = SA.mileRateFor(countryCode) || "Your tax office's rate";
     mileMath();
     renderDrive();
     renderDriveList();
@@ -9598,12 +9616,12 @@
   function mileMath() {
     const made = mileFields();
     document.getElementById("mile-total").textContent = made.ok ? SA.formatMoney(made.expense.amountMinor, businessCurrency) : "";
-    document.getElementById("mile-math").textContent = made.ok ? "Files as a Car and travel expense." : "Enter the miles and the rate.";
+    document.getElementById("mile-math").textContent = made.ok ? "Files as a Car and travel expense." : "Enter the distance and the rate.";
   }
 
   function saveMileage() {
     const made = mileFields();
-    if (!made.ok) { document.getElementById("mile-math").textContent = "Enter the miles and the rate, using numbers only."; return; }
+    if (!made.ok) { document.getElementById("mile-math").textContent = "Enter the distance and the rate, using numbers only."; return; }
     try { localStorage.setItem(MILE_RATE_KEY, document.getElementById("mile-rate").value.trim()); } catch (error) {}
     const result = SA.addExpense(transactions, Object.assign({ accountId: SA.expenseAccountId(links, accountKind) }, made.expense, { jobId: (document.getElementById("mile-job") || {}).value || undefined }), businessCurrency);
     pendingTrip = null;
@@ -9916,7 +9934,7 @@
     if (!document.getElementById("mile-rate").value.trim()) {
       let rate = "";
       try { rate = localStorage.getItem(MILE_RATE_KEY) || ""; } catch (error) {}
-      setField("mile-rate", rate || "0.70");
+      setField("mile-rate", rate || SA.mileRateFor(countryCode));
     }
     mileMath();
     saveMileage();
@@ -10147,10 +10165,13 @@
     if (!host) return null;
     if (host._map) return host._map;
     const ns = "http://www.w3.org/2000/svg";
-    host.innerHTML = '<div class="tiles"></div><svg></svg><div class="ctl"><button type="button" aria-label="Zoom in">+</button><button type="button" aria-label="Zoom out">−</button><button type="button" aria-label="Show my route"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button></div><div class="credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div>';
+    host.innerHTML = '<div class="tiles"></div><svg></svg><div class="ctl"><button type="button" aria-label="Zoom in">+</button><button type="button" aria-label="Zoom out">−</button><button type="button" aria-label="Show my route"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button></div><div class="scale" aria-hidden="true"></div><div class="credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div>';
+    host.tabIndex = 0;
+    host.setAttribute("role", "application");
+    host.setAttribute("aria-label", "Map. Drag or use the arrow keys to move, plus and minus to zoom.");
     const tiles = host.querySelector(".tiles");
     const svg = host.querySelector("svg");
-    const st = { zoom: 15, cx: 0, cy: 0, route: [], here: null, start: null, end: null, pins: [], onPin: null, follow: true, imgs: {} };
+    const st = { zoom: 15, cx: 0, cy: 0, route: [], hi: [], here: null, start: null, end: null, pins: [], onPin: null, follow: true, imgs: {} };
     const size = () => ({ w: host.clientWidth || 320, h: host.clientHeight || 240 });
     function setCenter(lat, lon) { const w = SA.mapWorld(lat, lon, st.zoom); st.cx = w.x; st.cy = w.y; }
     function centerLatLon() { return SA.mapLatLon(st.cx, st.cy, st.zoom); }
@@ -10184,13 +10205,23 @@
       Object.keys(st.imgs).forEach((key) => { if (!want[key]) { st.imgs[key].remove(); delete st.imgs[key]; } });
       while (svg.firstChild) svg.removeChild(svg.firstChild);
       const add = (tag, attrs) => { const node = document.createElementNS(ns, tag); Object.keys(attrs).forEach((k) => node.setAttribute(k, attrs[k])); svg.appendChild(node); return node; };
+      // With one drive picked out, the others fade and its route is drawn on top.
+      const pathOf = (segment) => segment.map((pt, i) => { const q = toScreen(pt[0], pt[1]); return (i ? "L" : "M") + q.x.toFixed(1) + " " + q.y.toFixed(1); }).join(" ");
+      const dim = st.hi.length > 0;
       st.route.forEach((segment) => {
         if (!segment.length) return;
-        const d = segment.map((pt, i) => { const q = toScreen(pt[0], pt[1]); return (i ? "L" : "M") + q.x.toFixed(1) + " " + q.y.toFixed(1); }).join(" ");
+        const d = pathOf(segment);
+        if (dim) { add("path", { d, class: "route-dim" }); return; }
         add("path", { d, class: "route-under" });
         add("path", { d, class: "route" });
       });
-      st.pins.forEach((pin) => { const q = toScreen(pin.lat, pin.lon); add("circle", { cx: q.x, cy: q.y, r: 7, class: pin.cls === "pin-end" ? "pin-end" : "pin-start" }); });
+      st.hi.forEach((segment) => {
+        if (!segment.length) return;
+        const d = pathOf(segment);
+        add("path", { d, class: "route-under" });
+        add("path", { d, class: "route" });
+      });
+      st.pins.forEach((pin) => { const q = toScreen(pin.lat, pin.lon); add("circle", { cx: q.x, cy: q.y, r: pin.sel ? 10 : 7, class: (pin.cls === "pin-end" ? "pin-end" : "pin-start") + (pin.sel ? " sel" : "") + (dim && !pin.sel ? " dim" : "") }); });
       if (st.start) { const q = toScreen(st.start.lat, st.start.lon); add("circle", { cx: q.x, cy: q.y, r: 8, class: "pin-start" }); }
       if (st.end) { const q = toScreen(st.end.lat, st.end.lon); add("circle", { cx: q.x, cy: q.y, r: 8, class: "pin-end" }); }
       if (st.here) {
@@ -10198,10 +10229,20 @@
         add("circle", { cx: q.x, cy: q.y, r: 22, class: "here-halo" });
         add("circle", { cx: q.x, cy: q.y, r: 8, class: "here" });
       }
+      drawScale();
+    }
+    // A scale bar in the country's own unit, true for the latitude in the middle of the map.
+    function drawScale() {
+      const bar = host.querySelector(".scale");
+      if (!bar) return;
+      const c = centerLatLon();
+      const s = SA.mapScale(c.lat, st.zoom, SA.distanceUnit(countryCode), 96);
+      bar.style.width = s.px + "px";
+      bar.textContent = s.label;
     }
     function zoomTo(z, px, py) {
       const box = size();
-      const next = Math.max(3, Math.min(19, z));
+      const next = Math.max(2, Math.min(19, z));
       if (next === st.zoom) return;
       const ax = px == null ? box.w / 2 : px, ay = py == null ? box.h / 2 : py;
       const k = Math.pow(2, next - st.zoom);
@@ -10212,8 +10253,8 @@
       Object.keys(st.imgs).forEach((key) => { st.imgs[key].remove(); delete st.imgs[key]; });
       draw();
     }
-    function fit() {
-      const points = [].concat.apply([], st.route).concat([st.here, st.start, st.end].filter(Boolean).concat(st.pins).map((p) => [p.lat, p.lon]));
+    function fit(only) {
+      const points = only || [].concat.apply([], st.route).concat([st.here, st.start, st.end].filter(Boolean).concat(st.pins).map((p) => [p.lat, p.lon]));
       const box = size();
       const view = SA.fitMap(points, box.w, box.h, 40, 17);
       if (!view) return false;
@@ -10264,7 +10305,7 @@
       const r = host.getBoundingClientRect();
       let best = null, bestGap = 26;
       st.pins.forEach((pin) => { const q = toScreen(pin.lat, pin.lon); const gap = Math.hypot(q.x - (event.clientX - r.left), q.y - (event.clientY - r.top)); if (gap < bestGap) { bestGap = gap; best = pin; } });
-      if (best) st.onPin(best);
+      st.onPin(best);
     };
     host.addEventListener("pointerup", lift);
     host.addEventListener("pointercancel", lift);
@@ -10274,6 +10315,14 @@
       st.follow = false;
       zoomTo(st.zoom + (event.deltaY < 0 ? 1 : -1), event.clientX - r.left, event.clientY - r.top);
     }, { passive: false });
+    // Arrow keys move the map; plus and minus zoom, for people who use a keyboard.
+    host.addEventListener("keydown", (event) => {
+      const step = 80;
+      const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+      if (moves[event.key]) { st.cx += moves[event.key][0]; st.cy += moves[event.key][1]; st.follow = false; draw(); event.preventDefault(); }
+      else if (event.key === "+" || event.key === "=") { st.follow = false; zoomTo(st.zoom + 1); event.preventDefault(); }
+      else if (event.key === "-" || event.key === "_") { st.follow = false; zoomTo(st.zoom - 1); event.preventDefault(); }
+    });
     const buttons = host.querySelectorAll(".ctl button");
     buttons[0].onclick = () => zoomTo(st.zoom + 1);
     buttons[1].onclick = () => zoomTo(st.zoom - 1);
@@ -10288,11 +10337,26 @@
         st.end = data.end || null;
         st.pins = (Array.isArray(data.pins) ? data.pins : []).filter((pin) => pin && Number.isFinite(pin.lat) && Number.isFinite(pin.lon));
         st.onPin = typeof data.onPin === "function" ? data.onPin : null;
+        st.hi = (Array.isArray(data.hi) ? data.hi : []).filter((seg) => Array.isArray(seg) && seg.length)
+          .map((seg) => seg.filter((pt) => Array.isArray(pt) && Number.isFinite(pt[0]) && Number.isFinite(pt[1])));
         if (!st.placed) { st.placed = fit(); return; }
         if (st.follow && st.here) setCenter(st.here.lat, st.here.lon);
         draw();
       },
       refit() { st.placed = fit(); },
+      // Zoom to just these route segments and pins, with everything else still drawn.
+      fitTo(segs, extra) {
+        const pts = [].concat.apply([], (segs || []).filter(Array.isArray)).concat((extra || []).map((p) => [p.lat, p.lon]));
+        if (fit(pts)) st.placed = true;
+      },
+      // The whole world, for a map with nothing on it yet.
+      world() {
+        st.zoom = 2;
+        Object.keys(st.imgs).forEach((key) => { st.imgs[key].remove(); delete st.imgs[key]; });
+        setCenter(25, 0);
+        st.placed = true;
+        draw();
+      },
       state: st,
       center: centerLatLon
     };
@@ -10302,31 +10366,114 @@
   }
 
   // ---- Map of every drive ----
-  // Every tracked route, with a green pin where each drive started and a red one where it ended.
-  // Drag, pinch, or double-tap to look around; tap a pin to open that drive.
-  function openDrivesMap() { show("drives-map"); renderDrivesMap(); }
+  // Every tracked route on one map, for the last 30 days, this year, or all time. Tap a pin or a
+  // drive in the list to pick it out: its route lights up, the map zooms to it, and a card says
+  // when, how far, and how much; tap it again to open it. Tap the map or Show all drives to see
+  // every drive again. With nothing tracked yet, it shows the whole world, never a patch of ocean.
+  let drivesPeriod = "all";
+  let mapDriveId = null;
+  const driveOnMap = (tx) => {
+    const m = (tx && tx.mileage) || {};
+    return (Array.isArray(m.route) && m.route.some((seg) => Array.isArray(seg) && seg.length)) || !!placeOf(m.start) || !!placeOf(m.end);
+  };
+  const driveLength = (m) => (m && m.milesHundredths ? (m.milesHundredths / 100) + " " + (m.unit === "km" ? "km" : "mi") : "");
+
+  function openDrivesMap() { mapDriveId = null; show("drives-map"); renderDrivesMap(); }
+
+  function setDrivesPeriod(period) {
+    drivesPeriod = ["30d", "year", "all"].indexOf(period) !== -1 ? period : "all";
+    mapDriveId = null;
+    renderDrivesMap();
+  }
+
+  function selectMapDrive(id) {
+    if (id === mapDriveId) {
+      // A second tap on the drive already picked out opens it.
+      const tx = id ? transactions.find((row) => row.id === id) : null;
+      if (tx) openDriveView(tx);
+      return;
+    }
+    mapDriveId = id;
+    renderDrivesMap();
+  }
+
   function renderDrivesMap() {
     const host = document.getElementById("dmap");
     const note = document.getElementById("dmap-note");
     if (!host || !note) return;
-    const drives = transactions.filter((tx) => tx.kind === "out" && tx.mileage)
-      .sort((a, b) => (a.date === b.date ? 0 : (a.date < b.date ? 1 : -1))).slice(0, 150);
-    const route = [], pins = [], mapped = new Set();
+    document.querySelectorAll("#dmap-period button").forEach((b) => b.classList.toggle("on", b.dataset.period === drivesPeriod));
+    const drives = SA.drivesInPeriod(transactions, drivesPeriod, SA.todayIso(new Date())).slice(0, 150);
+    const chosen = drives.find((tx) => tx.id === mapDriveId && driveOnMap(tx)) || null;
+    if (!chosen) mapDriveId = null;
+    const route = [], pins = [];
     drives.forEach((tx) => {
       const m = tx.mileage || {};
-      (Array.isArray(m.route) ? m.route : []).forEach((seg) => { if (Array.isArray(seg) && seg.length) { route.push(seg); mapped.add(tx.id); } });
+      (Array.isArray(m.route) ? m.route : []).forEach((seg) => { if (Array.isArray(seg) && seg.length) route.push(seg); });
+      const sel = !!chosen && tx.id === chosen.id;
       const a = placeOf(m.start), b = placeOf(m.end);
-      if (a) { pins.push(Object.assign({ cls: "pin-start", tx }, a)); mapped.add(tx.id); }
-      if (b) { pins.push(Object.assign({ cls: "pin-end", tx }, b)); mapped.add(tx.id); }
+      if (a) pins.push(Object.assign({ cls: "pin-start", tx, sel }, a));
+      if (b) pins.push(Object.assign({ cls: "pin-end", tx, sel }, b));
     });
-    host.hidden = !route.length && !pins.length;
-    note.textContent = !drives.length ? "Drives you track show up here with their routes."
-      : !mapped.size ? "Your drives were typed in, so there is no route to show. Track a drive with Start and it appears here."
-      : mapped.size + " of " + drives.length + " drive" + (drives.length === 1 ? "" : "s") + " on the map. Drag, pinch, or double-tap to zoom. Tap a pin to open that drive.";
-    if (host.hidden) return;
+    const hi = chosen ? (chosen.mileage.route || []).filter((seg) => Array.isArray(seg) && seg.length) : [];
+    const sum = SA.drivesSummary(drives);
+    const mapped = drives.filter(driveOnMap).length;
+    const span = drivesPeriod === "30d" ? " in the last 30 days" : drivesPeriod === "year" ? " this year" : "";
+    note.textContent = !drives.length
+      ? (drivesPeriod === "all" ? "Drives you track with Start drive show up here with their routes." : "No drives" + span + ".")
+      : [sum.count + " drive" + (sum.count === 1 ? "" : "s") + span, sum.distance, sum.minor ? SA.formatMoney(sum.minor, sum.currency) : ""].filter(Boolean).join(" · ")
+        + (mapped < drives.length ? ". " + (drives.length - mapped) + " typed in by hand, so not on the map." : ". Tap a pin or a drive to pick it out.");
     const map = makeMap(host);
     map.state.placed = false;
-    requestAnimationFrame(() => map.set({ route, here: null, start: null, end: null, pins, onPin: (pin) => openDriveView(pin.tx) }));
+    requestAnimationFrame(() => {
+      map.set({ route, here: null, start: null, end: null, pins, hi, onPin: (pin) => selectMapDrive(pin ? pin.tx.id : null) });
+      if (chosen) map.fitTo(hi, pins.filter((pin) => pin.sel));
+      else if (!route.length && !pins.length) map.world();
+    });
+    renderDrivesMapCard(chosen);
+    renderDrivesMapList(drives);
+  }
+
+  function renderDrivesMapCard(tx) {
+    const card = document.getElementById("dmap-card");
+    if (!card) return;
+    card.hidden = !tx;
+    if (!tx) return;
+    const m = tx.mileage || {};
+    const from = m.from || "", to = m.to || "";
+    document.getElementById("dmap-card-title").textContent = tx.name || "Drive";
+    document.getElementById("dmap-card-sub").textContent = [shortDate(tx.date), driveLength(m), SA.formatMoney(Math.abs(tx.amountMinor), tx.currency)].filter(Boolean).join(" · ")
+      + (from ? " · from " + from : "") + (to ? " to " + to : "");
+    document.getElementById("dmap-open").onclick = () => openDriveView(tx);
+  }
+
+  function renderDrivesMapList(drives) {
+    const list = document.getElementById("dmap-list");
+    if (!list) return;
+    list.innerHTML = "";
+    drives.slice(0, 60).forEach((tx) => {
+      const m = tx.mileage || {};
+      const onMap = driveOnMap(tx);
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "doc" + (tx.id === mapDriveId ? " on" : "");
+      row.innerHTML = '<span class="name"></span><span class="amt"></span><span class="sub"></span>';
+      row.querySelector(".name").textContent = tx.name || "Drive";
+      row.querySelector(".amt").textContent = SA.formatMoney(Math.abs(tx.amountMinor), tx.currency);
+      row.querySelector(".sub").textContent = [shortDate(tx.date), driveLength(m), onMap ? "" : "typed in, no route"].filter(Boolean).join(" · ");
+      row.onclick = () => {
+        if (!onMap) { openDriveView(tx); return; }
+        selectMapDrive(tx.id);
+        const host = document.getElementById("dmap");
+        if (host && host.scrollIntoView) host.scrollIntoView({ behavior: "smooth", block: "center" });
+      };
+      list.appendChild(row);
+    });
+    if (drives.length > 60) {
+      const more = document.createElement("p");
+      more.className = "note";
+      more.textContent = "Showing the latest 60. Pick a shorter period to narrow it down.";
+      list.appendChild(more);
+    }
   }
 
   const placeOf = (point) => (point && Number.isFinite(point.lat) && Number.isFinite(point.lon) ? { lat: point.lat, lon: point.lon } : null);

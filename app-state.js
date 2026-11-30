@@ -1106,7 +1106,17 @@ function buildWorkbook(sheets) {
 // points along the way, in segments split by breaks), so it doubles as a
 // mileage log. Fixes that are blurry, jitter in place, or jump faster than a
 // car can go are ignored, so a parked phone does not rack up miles.
-const MILE_COUNTRIES = ["US", "GB", "LR", "MM"];
+// Where roads, odometers, and the tax office count in miles: the US and its territories, the UK,
+// Liberia, Myanmar, and the Caribbean and Pacific countries and territories that kept miles.
+const MILE_COUNTRIES = ["US", "PR", "GU", "VI", "AS", "MP", "UM", "GB", "LR", "MM", "AG", "BS", "BZ", "DM", "GD", "KN", "LC", "VC", "WS", "VG", "KY", "TC"];
+
+// Official rates per mile or km where one fixed rate is set by the tax office and well known, as a
+// starting value the person can change: the IRS rate in the US and its territories, HMRC's 45p a
+// mile in the UK, and 0.30 euro a km in Germany. Elsewhere it is left for the person's own rate.
+const MILE_RATES = { US: "0.70", PR: "0.70", GU: "0.70", VI: "0.70", AS: "0.70", MP: "0.70", UM: "0.70", GB: "0.45", DE: "0.30" };
+function mileRateFor(country) {
+  return MILE_RATES[country] || "";
+}
 
 function distanceUnit(country) {
   return MILE_COUNTRIES.indexOf(country) !== -1 ? "mi" : "km";
@@ -3493,7 +3503,9 @@ const COUNTRY_CURRENCY = ("AD:EUR AE:AED AF:AFN AG:XCD AL:ALL AM:AMD AO:AOA AR:A
   + "KE:KES KG:KGS KH:KHR KI:AUD KM:KMF KN:XCD KR:KRW KW:KWD KZ:KZT LA:LAK LB:LBP LC:XCD LI:CHF LK:LKR LR:LRD LS:LSL LT:EUR LU:EUR LV:EUR LY:LYD MA:MAD MC:EUR MD:MDL ME:EUR MG:MGA MH:USD MK:MKD ML:XOF MM:MMK MN:MNT MO:MOP MR:MRU MT:EUR MU:MUR MV:MVR MW:MWK MX:MXN MY:MYR MZ:MZN "
   + "NA:NAD NE:XOF NG:NGN NI:NIO NL:EUR NO:NOK NP:NPR NR:AUD NZ:NZD OM:OMR PA:PAB PE:PEN PG:PGK PH:PHP PK:PKR PL:PLN PR:USD PS:ILS PT:EUR PW:USD PY:PYG QA:QAR RO:RON RS:RSD RU:RUB RW:RWF "
   + "SA:SAR SB:SBD SC:SCR SD:SDG SE:SEK SG:SGD SI:EUR SK:EUR SL:SLE SM:EUR SN:XOF SO:SOS SR:SRD SS:SSP ST:STN SV:USD SY:SYP SZ:SZL TD:XAF TG:XOF TH:THB TJ:TJS TL:USD TM:TMT TN:TND TO:TOP TR:TRY TT:TTD TV:AUD TW:TWD TZ:TZS "
-  + "UA:UAH UG:UGX US:USD UY:UYU UZ:UZS VA:EUR VC:XCD VE:VES VN:VND VU:VUV WS:WST XK:EUR YE:YER ZA:ZAR ZM:ZMW ZW:USD").split(" ").reduce((map, pair) => {
+  + "UA:UAH UG:UGX US:USD UY:UYU UZ:UZS VA:EUR VC:XCD VE:VES VN:VND VU:VUV WS:WST XK:EUR YE:YER ZA:ZAR ZM:ZMW ZW:USD"
+  // Territories Google Play lists on their own, or groups under Denmark, Finland, France, Norway, and the US.
+  + " AW:AWG BM:BMD VG:USD KY:KYD GI:GIP TC:USD FO:DKK GL:DKK AX:EUR GF:EUR GP:EUR MQ:EUR YT:EUR RE:EUR BL:EUR MF:EUR PM:EUR PF:XPF NC:XPF WF:XPF SJ:NOK AS:USD GU:USD MP:USD VI:USD UM:USD").split(" ").reduce((map, pair) => {
   const parts = pair.split(":");
   map[parts[0]] = parts[1];
   return map;
@@ -3501,7 +3513,8 @@ const COUNTRY_CURRENCY = ("AD:EUR AE:AED AF:AFN AG:XCD AL:ALL AM:AMD AO:AOA AR:A
 
 const GST_COUNTRIES = ["AU", "NZ", "SG", "IN", "MY", "PG", "BT"];
 const IVA_COUNTRIES = ["ES", "MX", "BR", "AR", "CL", "CO", "PE", "UY", "PY", "BO", "EC", "VE", "CR", "GT", "HN", "NI", "PA", "SV", "DO", "IT", "PT"];
-const NO_VAT_COUNTRIES = ["HK", "KW", "QA", "BN", "MO", "LY", "SO", "KI", "TV", "NR", "MH", "FM", "PW", "TL", "IQ", "SY", "AF", "KP"];
+const NO_VAT_COUNTRIES = ["HK", "KW", "QA", "BN", "MO", "LY", "SO", "KI", "TV", "NR", "MH", "FM", "PW", "TL", "IQ", "SY", "AF", "KP",
+  "BM", "KY", "VG", "TC", "GI", "AW", "AS", "GU", "MP", "VI", "UM", "BL", "MF", "PM", "WF", "GL", "SJ", "GF", "YT"];
 
 function currencyDigits(code) {
   try {
@@ -3536,6 +3549,8 @@ const TAX_RATES = {
   AE: 500, SA: 1500, BH: 1000, OM: 500, IL: 1800, JO: 1600, EG: 1400, MA: 2000, TN: 1900, DZ: 1900,
   ZA: 1500, NG: 750, KE: 1600, TZ: 1800, UG: 1800, RW: 1800, ET: 1500, ZM: 1600, BW: 1400, NA: 1500, MU: 1500,
   SN: 1800, CI: 1800, CM: 1925, MZ: 1600, AO: 1400,
+  FO: 2500, AX: 2550, GP: 850, MQ: 850, RE: 850, PF: 1600, NC: 1100,
+  BM: 0, KY: 0, VG: 0, TC: 0, GI: 0, AS: 0, MP: 0, UM: 0, BL: 0, PM: 0, WF: 0, GL: 0, SJ: 0, GF: 0, YT: 0,
   HK: 0, MO: 0, QA: 0, KW: 0
 };
 
@@ -3833,6 +3848,57 @@ function mapLinks(start, end, destination, origin) {
       : "https://www.google.com/maps/search/?api=1&query=" + a,
     waze: dest ? "https://waze.com/ul?q=" + to + "&navigate=yes" : "https://waze.com/ul?ll=" + (b || a) + "&navigate=yes"
   };
+}
+
+// ---- Map scale and drives on the map ----
+// A scale bar for a street map: the longest round distance (1, 2, or 5 times a power of ten) that
+// fits in maxPx, in feet and miles where roads are measured in miles, metres and kilometres
+// elsewhere. Web Mercator stretches toward the poles, so the distance per pixel is worked out at
+// the latitude in the middle of the map, which keeps the bar true in every country.
+function mapScale(lat, zoom, unit, maxPx) {
+  const la = Math.max(-85, Math.min(85, Number(lat) || 0));
+  const metersPerPixel = 156543.03392 * Math.cos(la * Math.PI / 180) / Math.pow(2, Number(zoom) || 0);
+  const limit = (Number(maxPx) > 0 ? Number(maxPx) : 100) * metersPerPixel;
+  const steps = unit === "mi"
+    ? [[0.3048, "ft", [10, 20, 50, 100, 200, 500, 1000, 2000]], [1609.344, "mi", [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000]]]
+    : [[1, "m", [5, 10, 20, 50, 100, 200, 500]], [1000, "km", [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000]]];
+  let best = null;
+  steps.forEach((step) => step[2].forEach((n) => {
+    const meters = n * step[0];
+    if (meters <= limit && (!best || meters > best.meters)) best = { meters, label: n + " " + step[1] };
+  }));
+  if (!best) best = { meters: steps[0][2][0] * steps[0][0], label: steps[0][2][0] + " " + steps[0][1] };
+  return { px: Math.max(1, Math.round(best.meters / metersPerPixel)), label: best.label, metersPerPixel };
+}
+
+// Mileage expenses for the last 30 days ("30d"), this calendar year ("year"), or everything
+// ("all"), newest first.
+function drivesInPeriod(transactions, period, today) {
+  const t = /^\d{4}-\d{2}-\d{2}$/.test(String(today || "")) ? String(today) : "";
+  let since = "";
+  if (t && period === "year") since = t.slice(0, 4) + "-01-01";
+  if (t && period === "30d") {
+    const p = t.split("-").map(Number);
+    since = new Date(Date.UTC(p[0], p[1] - 1, p[2] - 29)).toISOString().slice(0, 10);
+  }
+  return (transactions || []).filter((tx) => tx && tx.kind === "out" && tx.mileage && (!since || String(tx.date || "") >= since))
+    .sort((a, b) => (a.date === b.date ? 0 : (a.date < b.date ? 1 : -1)));
+}
+
+// How many drives, how far (miles and kilometres kept apart), and how much they come to. Money in
+// another currency than the first drive's is left out rather than added up wrongly.
+function drivesSummary(drives) {
+  const out = { count: 0, minor: 0, currency: "", mi: 0, km: 0, distance: "" };
+  (drives || []).forEach((tx) => {
+    if (!tx || !tx.mileage) return;
+    const m = tx.mileage;
+    out.count += 1;
+    if (!out.currency) out.currency = tx.currency || "";
+    if ((tx.currency || "") === out.currency) out.minor += Math.abs(Number(tx.amountMinor) || 0);
+    if (Number.isSafeInteger(m.milesHundredths) && m.milesHundredths > 0) out[m.unit === "km" ? "km" : "mi"] += m.milesHundredths;
+  });
+  out.distance = [out.mi ? (out.mi / 100).toFixed(1) + " mi" : "", out.km ? (out.km / 100).toFixed(1) + " km" : ""].filter(Boolean).join(" + ");
+  return out;
 }
 
 // ---- Card details: everything behind a number on Money, Home, and Reports ----
@@ -5234,7 +5300,7 @@ const SA = {
   mapLink,
   cleanTrip,
   cleanItineraryEntry, cleanItinerary, mergeItinerary, newItineraryEntry, upcomingItinerary, travelSearchLinks,
-  icsEscape, icsDate, icsFold, icsEvent, icsCalendar, calendarEntries, calendarFileLink, parseBookingText, CALENDAR_MAX, googleCalendarLink, outlookCalendarLink, gmailComposeLink, outlookComposeLink, photoQuality, scanAdvice, searchBooks, INDUSTRIES, setIndustry, industryOf, businessCategoriesFor, taxRateFor, taxRegions, taxPercentText, taxMilli, cleanJob, cleanJobs, mergeJobs, newJob, openJobs, jobSummary, jobCostLines, quarterBounds, taxSetAside, taxDueEntries, reimbursementsOwed, SET_ASIDE_DEFAULT_BPS, TAX_RATES, US_STATE_RATES, CA_PROVINCE_RATES,
+  icsEscape, icsDate, icsFold, icsEvent, icsCalendar, calendarEntries, calendarFileLink, parseBookingText, CALENDAR_MAX, googleCalendarLink, outlookCalendarLink, gmailComposeLink, outlookComposeLink, mapScale, drivesInPeriod, drivesSummary, mileRateFor, photoQuality, scanAdvice, searchBooks, INDUSTRIES, setIndustry, industryOf, businessCategoriesFor, taxRateFor, taxRegions, taxPercentText, taxMilli, cleanJob, cleanJobs, mergeJobs, newJob, openJobs, jobSummary, jobCostLines, quarterBounds, taxSetAside, taxDueEntries, reimbursementsOwed, SET_ASIDE_DEFAULT_BPS, TAX_RATES, US_STATE_RATES, CA_PROVINCE_RATES,
   convexHull,
   minAreaRect,
   DEMO_AUTH_CODE,
