@@ -1743,7 +1743,8 @@ function createInvoice(docs, fields, today) {
   const lineTaxes = Array.isArray(f.taxes) && f.taxes.length <= 2 && f.taxes.every(taxRateValid)
     ? f.taxes.filter((t) => taxMilli(t) > 0).map((t) => Object.assign({ name: t.name || f.taxName || "Tax" }, t.milli != null ? { milli: t.milli } : { bps: t.bps }))
     : (taxBps ? [{ name: f.taxName || "Tax", bps: taxBps }] : []);
-  const given = Array.isArray(f.lines) && f.lines.length ? f.lines : [{ name: f.description, qtyBps, rateMinor }];
+  // Up to 60 line items; the single-line form still works the same as before.
+  const given = Array.isArray(f.lines) && f.lines.length ? f.lines.slice(0, 60) : [{ name: f.description, qtyBps, rateMinor }];
   const lines = given.slice(0, 200).map((l) => ({
     name: String((l && l.name) || f.description || "").trim().slice(0, 200) || "Services",
     qtyBps: l && l.qtyBps,
@@ -1761,6 +1762,9 @@ function createInvoice(docs, fields, today) {
     name,
     email: String(f.email || "").trim(),
     phone: cleanPhone(f.phone),
+    address: cleanAddress(f.address).slice(0, 200),
+    poNumber: String(f.poNumber || "").trim().slice(0, 40),
+    notes: String(f.notes || "").trim().slice(0, 500),
     number,
     subtitle: String(f.description || "").trim() || "Services",
     stored: "draft",
@@ -1882,6 +1886,9 @@ function invoiceView(doc, businessName, taxLabel) {
     client: doc.name || "",
     email: doc.email || "",
     phone: formatPhone(doc.phone),
+    address: doc.address || "",
+    poNumber: doc.poNumber || "",
+    notes: doc.notes || "",
     issued: doc.sentOn || doc.created || "",
     due: doc.due || "",
     lines,
@@ -1958,7 +1965,7 @@ function invoicePdf(view) {
   // Header band
   rect(0, H - 120, W, 120, forest);
   text(M, H - 62, pdfClip(view.business, 22, true, 330), 22, true, [255, 255, 255]);
-  text(M, H - 86, "INVOICE " + view.number, 11, true, lime);
+  text(M, H - 86, "INVOICE " + view.number + (view.poNumber ? "  \u00b7  PO " + view.poNumber : ""), 11, true, lime);
   text(W - M, H - 62, view.balance, 22, true, [255, 255, 255], "right");
   text(W - M, H - 86, "Balance due", 11, false, lime, "right");
 
@@ -1970,7 +1977,7 @@ function invoicePdf(view) {
   text(M, y, pdfClip(view.client, 13, true, 270), 13, true);
   text(340, y, prettyDate(view.issued) || "—", 12, false);
   text(460, y, prettyDate(view.due) || "—", 12, false);
-  [view.email, view.phone].filter(Boolean).forEach((extra) => { y -= 16; text(M, y, pdfClip(extra, 11, false, 270), 11, false, slate); });
+  [view.address, view.email, view.phone].filter(Boolean).forEach((extra) => { y -= 16; text(M, y, pdfClip(extra, 11, false, 270), 11, false, slate); });
 
   const tableHead = (top) => {
     rect(M, top - 6, W - M * 2, 24, [238, 241, 236]);
@@ -2011,6 +2018,18 @@ function invoicePdf(view) {
   text(316, y, "Balance due", 12, true, lime);
   text(W - M - 10, y, view.balance, 13, true, [255, 255, 255], "right");
 
+  if (view.notes) {
+    const words = String(view.notes).split(/\s+/);
+    const noteLines = [];
+    let current = "";
+    words.forEach((word) => {
+      const tried = current ? current + " " + word : word;
+      if (pdfTextWidth(tried, 10, false) > W - M * 2 && current) { noteLines.push(current); current = word; }
+      else current = tried;
+    });
+    if (current) noteLines.push(current);
+    noteLines.slice(0, 4).forEach((lineText, i) => text(M, 86 - i * 13, lineText, 10, false, slate));
+  }
   text(M, 56, "Thank you for your business.", 11, false, slate);
   text(W - M, 56, "Made with Simple Accountz", 9, false, slate, "right");
   pages.push(ops);
@@ -3437,11 +3456,12 @@ function clientSummaries(docs, today) {
     const key = clientKey(doc.name);
     if (!key) return;
     const row = map[key] || (map[key] = {
-      key, name: String(doc.name).trim(), email: "", phone: "",
+      key, name: String(doc.name).trim(), email: "", phone: "", address: "",
       owed: {}, openCount: 0, overdueCount: 0, invoiceCount: 0, last: ""
     });
     if (doc.email && !row.email) row.email = doc.email;
     if (doc.phone && !row.phone) row.phone = doc.phone;
+    if (doc.address && !row.address) row.address = doc.address;
     const date = doc.created || "";
     if (date > row.last) row.last = date;
     if (doc.type !== "invoice") return;

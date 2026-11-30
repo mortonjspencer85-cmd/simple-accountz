@@ -47,7 +47,7 @@
   const header = el("header");
   const left = el("div");
   left.appendChild(el("h1", null, view.business));
-  left.appendChild(el("div", "sub", "INVOICE " + (view.number || "")));
+  left.appendChild(el("div", "sub", "INVOICE " + (view.number || "") + (view.poNumber ? "  ·  PO " + view.poNumber : "")));
   const right = el("div", "due");
   right.appendChild(el("b", null, view.balance));
   right.appendChild(el("div", "sub", "Balance due"));
@@ -59,6 +59,7 @@
   const who = el("div");
   who.appendChild(el("small", null, "BILL TO"));
   who.appendChild(el("b", null, view.client));
+  if (view.address) who.appendChild(el("span", null, view.address));
   if (view.email) who.appendChild(el("span", null, view.email));
   if (view.phone) who.appendChild(el("span", null, view.phone));
   meta.appendChild(who);
@@ -97,6 +98,8 @@
   if (view.paid) add("Paid", view.paid);
   add("Balance due", view.balance, "balance");
   sheet.appendChild(totals);
+
+  if (view.notes) sheet.appendChild(el("p", "notes", view.notes));
 
   const foot = el("footer");
   foot.appendChild(el("span", null, "Thank you for your business."));

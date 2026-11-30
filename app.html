@@ -784,11 +784,27 @@
   .dmap-card .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
   #dmap-list { margin-top: 10px; }
   .doc.on { box-shadow: inset 0 0 0 2px var(--spruce); }
+  .wx-home { padding: 14px 16px; border-radius: 22px; background: var(--fog); transition: background .5s ease; position: relative; overflow: hidden; }
+  .wx-home::before { content: ""; position: absolute; inset: 0; background: radial-gradient(120% 140% at 10% -10%, rgba(255,255,255,.35), transparent 55%); pointer-events: none; opacity: 0; transition: opacity .5s ease; }
+  .wx-home.wx-live::before { opacity: 1; }
+  .weather-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; position: relative; z-index: 1; }
+  .wx-now { display: flex; align-items: center; gap: 10px; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; color: inherit; font: inherit; }
+  .wx-icon { font-size: 32px; line-height: 1; filter: drop-shadow(0 2px 5px rgba(0,0,0,.2)); }
+  .wx-now-text { display: flex; flex-direction: column; gap: 1px; }
+  .wx-now-text b { font-size: 21px; font-weight: 800; letter-spacing: -0.02em; color: var(--obsidian); }
+  .wx-home.wx-live .wx-now-text b, .wx-home.wx-live .wx-now-text small { color: #fff; }
+  .wx-now-text small { font-size: 12px; color: var(--slate); }
+  .wx-home.wx-live .wx-refresh { background: rgba(255,255,255,.22); border-color: transparent; color: #fff; backdrop-filter: blur(6px); }
+  .wx-hero { display: flex; flex-direction: column; }
+  .wx-hero-icon { font-size: 40px; line-height: 1; margin-bottom: 4px; filter: drop-shadow(0 3px 8px rgba(0,0,0,.25)); }
   .wx-strip { display: flex; gap: 6px; overflow-x: auto; margin-top: 10px; padding-bottom: 2px; -webkit-overflow-scrolling: touch; }
   .wx-strip[hidden] { display: none; }
   .wx-day { flex: 0 0 auto; min-width: 64px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 6px; border: 1px solid rgba(22,51,0,.15); border-radius: 14px; background: transparent; font: inherit; color: inherit; cursor: pointer; }
   .wx-day b { font-size: 13px; } .wx-day span { font-size: 13px; } .wx-day small { font-size: 11px; opacity: .7; text-align: center; }
   .wx-day.on { background: var(--lime, #9fe870); border-color: transparent; }
+  .wx-home.wx-live .wx-day { background: rgba(255,255,255,.18); border-color: transparent; color: #fff; }
+  .wx-home.wx-live .wx-day small { opacity: .85; }
+  .wx-home.wx-live .wx-day.on { background: #fff; color: var(--obsidian); }
   .cal-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 20px; }
   .cal-links a, #cal-all-link { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
   .check-row { display: flex; align-items: center; gap: 8px; margin: 6px 0 12px; font-size: 14px; }
@@ -1185,7 +1201,7 @@
           <button class="pill-outline small" id="home-timer" onclick="quickTimer()">Start job timer</button>
           <button class="pill-outline small" id="home-drive" onclick="quickDrive()">Start drive</button>
         </div>
-        <div class="card" style="margin:0 0 10px" id="weather-card"><div class="weather-row" id="weather-row" style="display:flex;align-items:center;justify-content:space-between;gap:8px"></div><div class="wx-strip" id="weather-days" hidden></div></div>
+        <div class="card wx-home" id="weather-card"><div class="weather-row" id="weather-row"></div><div class="wx-strip" id="weather-days" hidden></div></div>
         <button class="biz" onclick="show('account-setup')"><span class="dot"></span> <span id="biz-label">Field &amp; Co. · United States</span></button>
         <button class="sync-chip live-only" id="sync-status" onclick="show('account')"><span class="dot"></span><span id="sync-status-text">Sign up free to back up and sync</span></button>
         <div class="auto-panel" id="auto-panel" hidden></div>
@@ -1516,6 +1532,7 @@
           <div class="body">
             <p id="dv-to"></p>
             <div id="dv-lines"></div>
+            <p class="note" id="dv-notes" hidden></p>
           </div>
         </article>
         <div class="dv-actions">
@@ -1539,11 +1556,15 @@
         <div class="field"><label>Client name</label><input id="draft-client" placeholder="Add a client"></div>
         <div class="field live-only"><label>Client email (optional)</label><input id="draft-email" type="email" autocomplete="email" placeholder="name@example.com"></div>
         <div class="field live-only"><label>Client mobile for texts (optional)</label><input id="draft-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(555) 010-2299"></div>
+        <div class="field live-only"><label>Billing address (optional)</label><input id="draft-address" placeholder="123 Main St, City, State"></div>
         <div class="field live-only"><label>Payment terms</label><select id="draft-terms" onchange="pickTerms(this.value)"><option value="0">Due on receipt</option><option value="7">Net 7 (a week)</option><option value="14" selected>Net 14 (two weeks)</option><option value="30">Net 30</option><option value="45">Net 45</option><option value="60">Net 60</option><option value="90">Net 90</option><option value="">Pick a date</option></select></div>
         <div class="field live-only"><label>Due date</label><input id="draft-due" type="date" onchange="document.getElementById('draft-terms').value = ''"></div>
+        <div class="field"><label>PO / reference number (optional)</label><input id="draft-po" placeholder="PO-1024"></div>
+        <div id="draft-lines-list"></div>
         <div class="field"><label>Description</label><input id="draft-desc" value="Description"></div>
         <div class="field"><label id="draft-qty-label">Quantity</label><input id="draft-qty" value="1" inputmode="decimal"></div>
         <div class="field"><label>Rate</label><input id="draft-rate" value="0" inputmode="decimal"></div>
+        <button type="button" class="pill-outline small" id="draft-add-line" onclick="addDraftLine()">+ Add another line</button>
         <div class="field"><label>What you are billing for</label><div class="seg lime" id="draft-kind"><button type="button" data-kind="service" class="on" onclick="setDraftKind('service')">Service or labor</button><button type="button" data-kind="goods" onclick="setDraftKind('goods')">Goods or materials</button></div></div>
         <div class="field" id="draft-region-field" hidden><label id="draft-region-label">State</label><select id="draft-region" onchange="setTaxRegion(this.value)"></select></div>
         <label class="check-row"><input type="checkbox" id="draft-registered" checked onchange="setTaxRegistered(this.checked)"> <span id="draft-registered-label">I charge sales tax</span></label>
@@ -1551,6 +1572,7 @@
         <p class="note" id="draft-tax-note"></p>
         <button type="button" class="textlink" id="draft-tax-auto" onclick="useAutomaticTax()" hidden>Use the automatic rate again</button>
         <div class="field"><label>Job (optional)</label><select id="draft-job"></select></div>
+        <div class="field"><label>Notes (optional, printed on the invoice)</label><textarea id="draft-notes" rows="2" placeholder="Thank you for your business."></textarea></div>
         <p class="note" id="draft-math">The total updates as you type.</p>
         <p class="note">Tap Save draft to keep it. Send stays off until a client and a line are filled in.</p>
         <div style="height:88px"></div>
@@ -2065,7 +2087,8 @@
       <section class="screen no-tabs" id="weather">
         <button class="back" onclick="show('home')">Back</button>
         <div class="top"><h2 class="title" id="wx-place">Weather</h2></div>
-        <div class="hero">
+        <div class="hero wx-hero" id="wx-hero">
+          <span class="wx-hero-icon" id="wx-icon"></span>
           <div class="kicker" id="wx-desc"></div>
           <p class="amount" id="wx-temp"></p>
           <p style="margin:0;color:var(--linen)" id="wx-now"></p>
@@ -2074,7 +2097,7 @@
         <div class="wx-strip" id="wx-days"></div>
         <div class="section-label" id="wx-day-title"></div>
         <div class="card" id="wx-day-facts"></div>
-        <p class="note">Forecast from Open-Meteo; place name from OpenWeather. Your location is read only when you tap, and is not kept.</p>
+        <p class="note">Forecast from Open-Meteo; place name from OpenWeather. Loads using the location choice you made; change that any time in Settings.</p>
         <button class="pill-outline" onclick="askWeather()" style="margin:6px 0 24px">Refresh</button>
       </section>
 
@@ -2683,6 +2706,7 @@
     });
     closeSheet();
     if (id !== "receipt-scan" && id !== "invoice-scan") closeReceiptCamera();
+    if (was && was.id === "drives-map" && id !== "drives-map") stopMapFollow();
     next.scrollTop = 0;
     const scroller = next.querySelector(".scroller");
     if (scroller) scroller.scrollTop = 0;
@@ -2693,6 +2717,14 @@
   }
 
   function openSheet(name) {
+    if (name === "new") {
+      resetDraftLines();
+      setField("draft-address", "");
+      setField("draft-po", "");
+      setField("draft-notes", "");
+      setField("draft-terms", rememberedTerms());
+      pickTerms(rememberedTerms());
+    }
     document.getElementById("overlay").classList.add("on");
     document.getElementById("sheet-new").style.display = name === "new" ? "block" : "none";
     document.getElementById("sheet-send").style.display = name === "send" ? "block" : "none";
@@ -4388,12 +4420,17 @@
     if (!name) return;
     const row = SA.clientSummaries(docs, SA.LEDGER_TODAY).find((c) => c.name === name);
     setField("draft-client", name);
-    if (row) { setField("draft-email", row.email); setField("draft-phone", row.phone); }
+    if (row) { setField("draft-email", row.email); setField("draft-phone", row.phone); setField("draft-address", row.address); }
   }
 
+  const TERMS_KEY = "simpleaccountz.terms.v1";
   function pickTerms(days) {
     if (days === "") return;
+    try { localStorage.setItem(TERMS_KEY, days); } catch (error) { /* a private window remembers nothing, and that is fine */ }
     setField("draft-due", SA.shiftDate(SA.LEDGER_TODAY, Number(days) || 0));
+  }
+  function rememberedTerms() {
+    try { return localStorage.getItem(TERMS_KEY) || "14"; } catch (error) { return "14"; }
   }
 
   function pickCategory(name) {
@@ -4935,6 +4972,34 @@
   const WEATHER_URL = HELPERS_URL;
   let weatherData = null;
   let weatherDay = 0;
+  const WEATHER_CACHE_KEY = "simpleaccountz.weathercache.v1";
+  function loadWeatherCache() {
+    try { const v = JSON.parse(localStorage.getItem(WEATHER_CACHE_KEY) || "null"); return v && v.data ? v : null; } catch (error) { return null; }
+  }
+  function saveWeatherCache(data) {
+    try { localStorage.setItem(WEATHER_CACHE_KEY, JSON.stringify({ data, at: Date.now() })); } catch (error) { /* a private window remembers nothing */ }
+  }
+  // A small emoji picture for the condition, so the card and the forecast screen read at a glance.
+  function wxIcon(text) {
+    const t = String(text || "").toLowerCase();
+    if (/thunder|storm/.test(t)) return "\u26c8\ufe0f";
+    if (/snow|sleet|flurr/.test(t)) return "\u2744\ufe0f";
+    if (/drizzle|shower|rain/.test(t)) return "\ud83c\udf27\ufe0f";
+    if (/fog|haze|mist/.test(t)) return "\ud83c\udf2b\ufe0f";
+    if (/overcast/.test(t)) return "\u2601\ufe0f";
+    if (/cloud|partly/.test(t)) return "\u26c5";
+    return "\u2600\ufe0f";
+  }
+  // A gradient keyed to the condition, used behind the forecast's hero card.
+  function wxGradient(text) {
+    const t = String(text || "").toLowerCase();
+    if (/thunder|storm/.test(t)) return "linear-gradient(160deg, #2b2d42, #6b5b95)";
+    if (/snow|sleet|flurr/.test(t)) return "linear-gradient(160deg, #6a93b0, #dbe9f4)";
+    if (/rain|drizzle|shower/.test(t)) return "linear-gradient(160deg, #335c81, #6a93b0)";
+    if (/fog|haze|mist|overcast/.test(t)) return "linear-gradient(160deg, #596673, #9aa5ad)";
+    if (/cloud|partly/.test(t)) return "linear-gradient(160deg, #3f7cac, #86bbd8)";
+    return "linear-gradient(160deg, #0057ff, #2ee6a6)";
+  }
   const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const deg = (v) => (Number.isFinite(v) ? Math.round(v) + "°" : "–");
   function dayName(iso, i) {
@@ -4951,17 +5016,22 @@
     if (strip) { strip.innerHTML = ""; strip.hidden = true; }
     const span = document.createElement("span");
     span.className = "note";
+    const card = document.getElementById("weather-card");
     if (state && state.data) {
       const data = state.data;
+      if (card) { card.classList.add("wx-live"); card.style.background = wxGradient(data.description); }
       const now = document.createElement("button");
-      now.className = "textlink";
-      now.textContent = Math.round(data.tempF) + "°F, " + data.description + (data.city ? " in " + data.city : "");
+      now.className = "wx-now";
+      now.innerHTML = '<span class="wx-icon"></span><span class="wx-now-text"><b></b><small></small></span>';
+      now.querySelector(".wx-icon").textContent = wxIcon(data.description);
+      now.querySelector("b").textContent = Math.round(data.tempF) + "°F";
+      now.querySelector("small").textContent = data.description + (data.city ? " in " + data.city : "");
       now.onclick = () => openWeather(0);
       row.appendChild(now);
       const again = document.createElement("button");
       again.className = "pill-outline small";
       again.textContent = "Refresh";
-      again.onclick = askWeather;
+      again.onclick = () => askWeather();
       row.appendChild(again);
       if (strip && data.days && data.days.length) {
         strip.hidden = false;
@@ -4979,6 +5049,7 @@
       }
       return;
     }
+    if (card) { card.classList.remove("wx-live"); card.style.background = ""; }
     if (state && state.text) { span.textContent = state.text; row.appendChild(span); return; }
     span.textContent = "Weather";
     row.appendChild(span);
@@ -4987,23 +5058,43 @@
     btn.id = "weather-ask";
     btn.textContent = state === "loading" ? "Finding your weather…" : (state === "error" ? "Could not get the weather. Try again" : "Show weather for my location");
     btn.disabled = state === "loading";
-    btn.onclick = askWeather;
+    btn.onclick = () => askWeather();
     row.appendChild(btn);
   }
 
-  function askWeather() {
-    if (!navigator.geolocation) { renderWeather("error"); return; }
-    renderWeather("loading");
-    navigator.geolocation.getCurrentPosition(async (pos) => {
-      try {
-        const res = await fetch(WEATHER_URL + "?lat=" + pos.coords.latitude.toFixed(3) + "&lon=" + pos.coords.longitude.toFixed(3), { signal: AbortSignal.timeout(10000) });
-        const data = await res.json();
-        if (!res.ok || !data || !data.ok) { renderWeather("error"); return; }
-        weatherData = data;
-        renderWeather({ data });
-        if (document.getElementById("weather").classList.contains("on")) renderWeatherScreen();
-      } catch (error) { renderWeather("error"); }
-    }, () => { renderWeather({ text: "Allow location to see your weather." }); }, { timeout: 10000 });
+  // Tapping Refresh (or the "Show weather" button) always asks first, if it has not been settled
+  // yet, and remembers the answer from then on. Called quietly at start-up (auto = true) once
+  // location is already shared, it never asks on its own and never disturbs a card already
+  // showing cached weather.
+  async function askWeather(auto) {
+    if (!auto) renderWeather("loading");
+    const got = auto ? await readPosition() : await locateMe("weather");
+    if (!got || got.error) {
+      if (auto) return;
+      if (got && got.error === "denied") { renderWeather({ text: "Allow location to see your weather." }); return; }
+      renderWeather("error");
+      return;
+    }
+    try {
+      const res = await fetch(WEATHER_URL + "?lat=" + got.lat.toFixed(3) + "&lon=" + got.lon.toFixed(3), { signal: AbortSignal.timeout(10000) });
+      const data = await res.json();
+      if (!res.ok || !data || !data.ok) { if (!auto) renderWeather("error"); return; }
+      weatherData = data;
+      saveWeatherCache(data);
+      renderWeather({ data });
+      if (document.getElementById("weather").classList.contains("on")) renderWeatherScreen();
+    } catch (error) { if (!auto) renderWeather("error"); }
+  }
+
+  // Weather loads itself from the cache the moment the app opens, and refreshes in the background
+  // once permission is already granted — never asking for location on its own, and never undoing
+  // a cached card with a blank "Show weather" prompt.
+  function bootWeather() {
+    const cached = loadWeatherCache();
+    if (cached) { weatherData = cached.data; renderWeather({ data: cached.data }); }
+    if (locationChoice() !== "yes") return;
+    if (cached && Date.now() - cached.at < 20 * 60000) return;
+    askWeather(true);
   }
 
   // Tapping the card or a day opens the full picture: right now, and the chosen day in detail.
@@ -5018,6 +5109,9 @@
     const data = weatherData;
     if (!data) return;
     const put = (id, text) => { const node = document.getElementById(id); if (node) node.textContent = text; };
+    const hero = document.getElementById("wx-hero");
+    if (hero) hero.style.background = wxGradient(data.description);
+    put("wx-icon", wxIcon(data.description));
     put("wx-place", data.city || "Your location");
     put("wx-temp", Math.round(data.tempF) + "°F · " + data.tempC + "°C");
     put("wx-desc", data.description || "");
@@ -5910,23 +6004,71 @@
     return { ok: true, taxes: typed.value > 0 ? [{ name: SA.taxName(countryCode, "en"), milli: typed.value }] : [] };
   }
 
+  // The lines already added with "+ Add another line", kept in memory while the sheet is open.
+  let draftLines = [];
+
+  // True once the fields being typed differ from the fresh defaults "+ Add another line" resets
+  // them to, so a trailing, untouched row is never added as a stray extra line.
+  function currentLineTouched() {
+    const d = document.getElementById("draft-desc").value.trim();
+    const q = document.getElementById("draft-qty").value.trim();
+    const r = document.getElementById("draft-rate").value.trim();
+    return (d !== "Description" && d !== "") || q !== "1" || r !== "0";
+  }
+
   function draftDocumentFromInputs() {
     const exponent = SA.CURRENCIES[businessCurrency] ? SA.CURRENCIES[businessCurrency].exponent : 2;
     const qty = SA.parseDecimalToScale(document.getElementById("draft-qty").value, 4);
     const rate = SA.parseDecimalToScale(document.getElementById("draft-rate").value, exponent);
     const tax = draftTaxes();
-    if (!qty.ok || !rate.ok || !tax.ok) return { ok: false };
-    return {
-      ok: true,
-      doc: {
-        lines: [{
-          name: document.getElementById("draft-desc").value.trim() || "Description",
-          qtyBps: qty.value,
-          rateMinor: rate.value,
-          taxes: tax.taxes
-        }]
-      }
-    };
+    if (!tax.ok) return { ok: false };
+    const skip = draftLines.length > 0 && !currentLineTouched();
+    if (!skip && (!qty.ok || !rate.ok)) return { ok: false };
+    const current = !skip ? [{ name: document.getElementById("draft-desc").value.trim() || "Description", qtyBps: qty.value, rateMinor: rate.value }] : [];
+    const lines = draftLines.concat(current).map((l) => Object.assign({}, l, { taxes: tax.taxes }));
+    if (!lines.length) return { ok: false };
+    return { ok: true, doc: { lines } };
+  }
+
+  function resetDraftLines() {
+    draftLines = [];
+    renderDraftLinesList();
+  }
+
+  // Moves the line being typed into the list, and clears the fields for the next one.
+  function addDraftLine() {
+    const built = draftDocumentFromInputs();
+    const math = document.getElementById("draft-math");
+    if (!built.ok || !built.doc.lines.length) { if (math) math.textContent = "Enter a quantity and a rate above zero before adding another line."; return; }
+    draftLines = built.doc.lines.map((l) => ({ name: l.name, qtyBps: l.qtyBps, rateMinor: l.rateMinor }));
+    setField("draft-desc", "Description");
+    setField("draft-qty", "1");
+    setField("draft-rate", "0");
+    renderDraftLinesList();
+    applyDraftMath();
+    const field = document.getElementById("draft-desc");
+    if (field) field.focus();
+  }
+
+  function removeDraftLine(i) {
+    draftLines.splice(i, 1);
+    renderDraftLinesList();
+    applyDraftMath();
+  }
+
+  function renderDraftLinesList() {
+    const host = document.getElementById("draft-lines-list");
+    if (!host) return;
+    host.innerHTML = "";
+    draftLines.forEach((line, i) => {
+      const row = document.createElement("div");
+      row.className = "doc";
+      row.innerHTML = '<span class="name"></span><span class="amt"></span><button type="button" class="textlink danger-link" aria-label="Remove this line">\u00d7</button>';
+      row.querySelector(".name").textContent = line.name;
+      row.querySelector(".amt").textContent = SA.formatMoney(Math.round(line.qtyBps * line.rateMinor / 10000), businessCurrency);
+      row.querySelector("button").onclick = () => removeDraftLine(i);
+      host.appendChild(row);
+    });
   }
 
   function applyDraftMath() {
@@ -5951,6 +6093,9 @@
     if (!draft) return;
     const client = document.getElementById("draft-client").value.trim();
     draft.name = client || "No client yet";
+    draft.address = document.getElementById("draft-address").value.trim();
+    draft.poNumber = document.getElementById("draft-po").value.trim();
+    draft.notes = document.getElementById("draft-notes").value.trim();
     draft.lines = built.doc.lines;
     draft.balanceMinor = calc.balanceMinor;
     draft.totalMinor = calc.totalMinor;
@@ -9394,13 +9539,16 @@
       math.textContent = "Check the quantity, rate, and tax. Use numbers only.";
       return;
     }
+    const built = draftDocumentFromInputs();
+    const lines = built.ok ? built.doc.lines : [{ name: document.getElementById("draft-desc").value.trim() || "Description", qtyBps: qty.value, rateMinor: rate.value, taxes: tax.taxes }];
     const result = SA.createInvoice(docs, {
       name: document.getElementById("draft-client").value,
       email: document.getElementById("draft-email").value,
       phone: document.getElementById("draft-phone").value,
-      description: document.getElementById("draft-desc").value,
-      qtyBps: qty.value,
-      rateMinor: rate.value,
+      address: document.getElementById("draft-address").value,
+      poNumber: document.getElementById("draft-po").value,
+      notes: document.getElementById("draft-notes").value,
+      lines,
       taxes: tax.taxes,
       taxName: SA.taxName(countryCode, "en"),
       jobId: (document.getElementById("draft-job") || {}).value || "",
@@ -9412,6 +9560,7 @@
       return;
     }
     docs = result.docs;
+    resetDraftLines();
     renderAll();
     openDoc(result.doc.id);
     showPull(result.doc.number + " saved. Send it when you are ready.");
@@ -9427,8 +9576,10 @@
     chip.className = "chip " + doc.chip;
     chip.textContent = doc.display;
     document.getElementById("dv-biz").textContent = bizName().toUpperCase();
-    document.getElementById("dv-meta").textContent = "Invoice " + (doc.number || "") + (doc.due ? " · Due " + shortDate(doc.due) : "");
-    document.getElementById("dv-to").textContent = "Bill to: " + [doc.name, doc.email, SA.formatPhone(doc.phone)].filter(Boolean).join(" · ");
+    document.getElementById("dv-meta").textContent = "Invoice " + (doc.number || "") + (doc.poNumber ? " · PO " + doc.poNumber : "") + (doc.due ? " · Due " + shortDate(doc.due) : "");
+    document.getElementById("dv-to").textContent = "Bill to: " + [doc.name, doc.address, doc.email, SA.formatPhone(doc.phone)].filter(Boolean).join(" · ");
+    const notesNode = document.getElementById("dv-notes");
+    if (notesNode) { notesNode.textContent = doc.notes || ""; notesNode.hidden = !doc.notes; }
     renderBreakdown(document.getElementById("dv-lines"), doc, { tax: SA.taxName(countryCode, "en"), total: "Total", paid: "Paid", balance: "Balance due" });
     const draft = doc.stored === "draft";
     const open = SA.isOpenInvoice(doc);
@@ -9475,6 +9626,50 @@
   }
 
   // For a computer or browser with no mail app set up: Gmail's or Outlook.com's own compose page.
+  // Builds this invoice's PDF, ready to send or save.
+  function docPdfFile(doc) {
+    const view = SA.invoiceView(doc, bizName(), SA.taxName(countryCode, "en"));
+    return { name: SA.invoicePdfName(view), pdf: SA.invoicePdf(view) };
+  }
+
+  function downloadBytes(name, bytes) {
+    const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  // An invoice always goes out as a PDF: the share sheet on phones and on computers that
+  // support sharing files (Mail with the PDF attached, Messages, WhatsApp, Files…),
+  // or, failing that, a download the person attaches themselves. Returns true once the file
+  // really went out attached, so the caller knows whether to say "attach this yourself".
+  async function shareOrDownloadPdf(name, pdf, subject, text) {
+    const plugins = window.Capacitor && window.Capacitor.Plugins;
+    try {
+      if (window.SA_NATIVE && plugins && plugins.Filesystem && plugins.Share) {
+        const written = await plugins.Filesystem.writeFile({ path: name, data: SA.binaryToBase64(pdf), directory: "CACHE" });
+        await plugins.Share.share({ title: subject, text, files: [written.uri], dialogTitle: "Send " + name });
+        return true;
+      }
+      const bytes = Uint8Array.from(pdf, (c) => c.charCodeAt(0));
+      const file = typeof File === "function" ? new File([bytes], name, { type: "application/pdf" }) : null;
+      if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ title: subject, text, files: [file] });
+        return true;
+      }
+      downloadBytes(name, bytes);
+      return false;
+    } catch (error) {
+      return !!(error && error.name === "AbortError");
+    }
+  }
+
+  // Gmail and Outlook open a compose window in the browser, which cannot attach a file through
+  // a link, so the PDF is saved first and the person attaches it once the window opens.
   function emailVia(service) {
     const doc = sendingDoc();
     if (!doc) return;
@@ -9482,23 +9677,31 @@
     const url = make(doc.email, invoiceSubject(doc), SA.invoiceText(doc, bizName()));
     const plugins = window.Capacitor && window.Capacitor.Plugins;
     if (window.SA_NATIVE && plugins && plugins.Browser) { plugins.Browser.open({ url }).catch(() => { window.location.href = url; }); return; }
+    const { name, pdf } = docPdfFile(doc);
+    downloadBytes(name, Uint8Array.from(pdf, (c) => c.charCodeAt(0)));
+    showPull("Saved " + name + ". Attach it in the window that just opened.");
     openTab(url);
   }
 
-  function emailDoc() {
+  // Email: always sent as a PDF, through the share sheet so the person's own mail app can attach it.
+  async function emailDoc() {
     const doc = sendingDoc();
     if (!doc) return;
-    window.location.href = SA.mailtoLink(doc.email, invoiceSubject(doc), SA.invoiceText(doc, bizName()));
+    const { name, pdf } = docPdfFile(doc);
+    const text = (doc.email ? "To: " + doc.email + "\n\n" : "") + SA.invoiceText(doc, bizName());
+    const attached = await shareOrDownloadPdf(name, pdf, invoiceSubject(doc), text);
+    if (!attached) showPull("Saved " + name + "." + (doc.email ? " Attach it to an email to " + doc.email + "." : " Attach it to an email."));
   }
 
-  // Text: opens Messages with the client's number and a short note filled in.
-  function textDoc() {
+  // Text: always sent as a PDF, through the share sheet so Messages (or WhatsApp) can attach it.
+  async function textDoc() {
     const doc = sendingDoc();
     if (!doc) return;
-    const phoneLike = window.SA_NATIVE || /Android|iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
-    if (!phoneLike) showPull("If nothing opens, this computer has no texting app. Use Email or Share PDF instead.");
-    else if (!doc.phone) showPull("No mobile number on this invoice. Pick the contact in Messages.");
-    window.location.href = SA.smsLink(doc.phone, SA.invoiceSms(doc, bizName(), SA.LEDGER_TODAY));
+    if (!doc.phone) showPull("No mobile number on this invoice, so choose the contact yourself when you send it.");
+    const { name, pdf } = docPdfFile(doc);
+    const text = (doc.phone ? "To: " + SA.formatPhone(doc.phone) + "\n\n" : "") + SA.invoiceSms(doc, bizName(), SA.LEDGER_TODAY);
+    const attached = await shareOrDownloadPdf(name, pdf, invoiceSubject(doc), text);
+    if (!attached) showPull("Saved " + name + "." + (doc.phone ? " Text it to " + SA.formatPhone(doc.phone) + "." : " Text it over."));
   }
 
   // Share PDF: the share sheet on phones and on computers that support it
@@ -9506,34 +9709,9 @@
   async function shareDocPdf() {
     const doc = sendingDoc();
     if (!doc) return;
-    const view = SA.invoiceView(doc, bizName(), SA.taxName(countryCode, "en"));
-    const pdf = SA.invoicePdf(view);
-    const name = SA.invoicePdfName(view);
-    const plugins = window.Capacitor && window.Capacitor.Plugins;
-    try {
-      if (window.SA_NATIVE && plugins && plugins.Filesystem && plugins.Share) {
-        const written = await plugins.Filesystem.writeFile({ path: name, data: SA.binaryToBase64(pdf), directory: "CACHE" });
-        await plugins.Share.share({ title: invoiceSubject(doc), text: SA.invoiceSms(doc, bizName(), SA.LEDGER_TODAY), files: [written.uri], dialogTitle: "Send " + name });
-        return;
-      }
-      const bytes = Uint8Array.from(pdf, (c) => c.charCodeAt(0));
-      const file = typeof File === "function" ? new File([bytes], name, { type: "application/pdf" }) : null;
-      if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ title: invoiceSubject(doc), files: [file] });
-        return;
-      }
-      const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = name;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showPull("Saved " + name + ". Attach it to an email or message.");
-    } catch (error) {
-      if (!error || error.name !== "AbortError") showPull("Could not share the PDF. Try again.");
-    }
+    const { name, pdf } = docPdfFile(doc);
+    const attached = await shareOrDownloadPdf(name, pdf, invoiceSubject(doc), SA.invoiceSms(doc, bizName(), SA.LEDGER_TODAY));
+    if (!attached) showPull("Saved " + name + ". Attach it to an email or message.");
   }
 
   // Reminder by the best way we have: email, then text, then the share sheet.
@@ -10552,8 +10730,29 @@
     const buttons = host.querySelectorAll(".ctl button");
     buttons[0].onclick = () => zoomTo(st.zoom + 1);
     buttons[1].onclick = () => zoomTo(st.zoom - 1);
-    // Where am I? On a drive in progress, the tracker's position. Anywhere else, the person is asked
-    // once (and the answer remembered), then found; the button never silently does nothing.
+    // Where am I? On a drive in progress, the tracker's position; otherwise a running watch kept
+    // going for as long as this map is on screen (startFollow/stopFollow below), so the dot moves
+    // on its own and the map stays on it without the button being tapped again. The first time,
+    // the person is asked once, and the answer is remembered from then on.
+    let watchId = null;
+    function placeMe(got) {
+      st.me = { lat: got.lat, lon: got.lon, acc: got.accuracy };
+      if (!st.live) st.here = st.me;
+      if (st.follow && st.here) setCenter(st.here.lat, st.here.lon);
+      draw();
+    }
+    function startFollow() {
+      if (watchId != null || st.live || !navigator.geolocation || locationChoice() !== "yes") return;
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => placeMe({ lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy }),
+        () => {},
+        { enableHighAccuracy: false, maximumAge: 20000, timeout: 20000 }
+      );
+    }
+    function stopFollow() {
+      if (watchId != null && navigator.geolocation) navigator.geolocation.clearWatch(watchId);
+      watchId = null;
+    }
     buttons[2].onclick = async () => {
       st.follow = true;
       if (st.live && st.here) { st.zoom = Math.max(st.zoom, 15); setCenter(st.here.lat, st.here.lon); draw(); return; }
@@ -10561,12 +10760,11 @@
       const got = await locateMe("map");
       buttons[2].classList.remove("busy");
       if (!got) return;
-      st.me = { lat: got.lat, lon: got.lon, acc: got.accuracy };
-      st.here = st.me;
       st.zoom = Math.max(st.zoom, 15);
-      setCenter(got.lat, got.lon);
-      draw();
+      placeMe(got);
+      startFollow();
     };
+    if (locationChoice() === "yes") startFollow();
     const api = {
       // route: [[ [lat, lon], ... ], ...]; here, start, end: { lat, lon } or null.
       set(data) {
@@ -10585,6 +10783,7 @@
         draw();
       },
       refit() { st.placed = fit(); },
+      startFollow, stopFollow,
       // Zoom to just these route segments and pins, with everything else still drawn.
       fitTo(segs, extra) {
         const pts = [].concat.apply([], (segs || []).filter(Array.isArray)).concat((extra || []).map((p) => [p.lat, p.lon]));
@@ -10620,6 +10819,11 @@
   const driveLength = (m) => (m && m.milesHundredths ? (m.milesHundredths / 100) + " " + (m.unit === "km" ? "km" : "mi") : "");
 
   function openDrivesMap() { mapDriveId = null; show("drives-map"); renderDrivesMap(); }
+
+  function stopMapFollow() {
+    const host = document.getElementById("dmap");
+    if (host && host._map) host._map.stopFollow();
+  }
 
   function setDrivesPeriod(period) {
     drivesPeriod = ["30d", "year", "all"].indexOf(period) !== -1 ? period : "all";
@@ -10670,6 +10874,7 @@
       if (chosen) map.fitTo(hi, pins.filter((pin) => pin.sel));
       else if (!route.length && !pins.length) map.world();
     });
+    map.startFollow();
     renderDrivesMapCard(chosen);
     renderDrivesMapList(drives);
   }
@@ -11106,7 +11311,7 @@
   bindSwipeBack();
   if (LIVE) startLive();
   renderAll();
-  renderWeather();
+  bootWeather();
   // Opened by Share from another app: the text is waiting on the phone side.
   setTimeout(takeSharedText, 900);
   if (LIVE) fitLiveShell(); else setShell("ios");
