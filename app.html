@@ -922,6 +922,8 @@
   .clock-date { margin-top: 6px; font-size: 15px; font-weight: 700; color: #b4ff6a; }
   .clock-zone { margin-top: 2px; font-size: 12px; opacity: .8; }
   .cal-month { padding: 14px; }
+  .home-cal { margin: 0 0 12px; border-radius: 24px; }
+  .home-cal .textlink { margin-top: 8px; }
   .cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
   .cal-head h3 { margin: 0; font-size: 22px; font-weight: 900; letter-spacing: -0.02em; text-transform: capitalize; }
   .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
@@ -1269,6 +1271,12 @@
           <button class="pill-outline small" id="home-drive" onclick="quickDrive()">Start drive</button>
         </div>
         <div class="card wx-home" id="weather-card"><div class="weather-row" id="weather-row"></div><div class="wx-strip" id="weather-days" hidden></div></div>
+        <div class="card cal-month home-cal" id="home-cal">
+          <div class="cal-head"><button class="pill-outline small" onclick="shiftCalMonth(-1)" aria-label="Previous month">&#8249;</button><h3 id="home-cal-title"></h3><button class="pill-outline small" onclick="shiftCalMonth(1)" aria-label="Next month">&#8250;</button></div>
+          <div class="cal-grid" id="home-cal-grid" role="grid" aria-label="Month"></div>
+          <div id="home-cal-day-list"></div>
+          <button class="textlink" onclick="show('calendar')">Open the calendar</button>
+        </div>
         <button class="biz" onclick="show('account-setup')"><span class="dot"></span> <span id="biz-label">Field &amp; Co. · United States</span></button>
         <button class="sync-chip live-only" id="sync-status" onclick="show('account')"><span class="dot"></span><span id="sync-status-text">Sign up free to back up and sync</span></button>
         <div class="auto-panel" id="auto-panel" hidden></div>
@@ -1969,7 +1977,8 @@
         <button class="preview-only set-row" onclick="show('security')"><span class="name">Sign-in and recovery</span><span class="sub" id="security-sub">Two-factor off</span></button>
         <a class="set-row live-only" href="https://simpleaccountz.com/privacy.html" target="_blank" rel="noopener" style="text-decoration:none"><span class="name">Privacy, terms, and support</span><span class="sub">simpleaccountz.com</span></a>
         <button class="set-row live-only" onclick="eraseBooks()"><span class="name">Erase data on this device</span><span class="sub">Removes every invoice, expense, and file saved here</span></button>
-        <button class="set-row"><span class="name">Your language</span><span class="sub">English · does not change the customer invoice</span></button>
+        <div class="field"><label for="app-lang">App language</label><select id="app-lang" onchange="setAppLanguage(this.value)"></select></div>
+        <p class="note" id="app-lang-note">Automatic follows your phone or computer. Invoices keep the language you choose for each customer.</p>
         <button class="preview-only set-row"><span class="name">Support</span><span class="sub">Chat and email</span></button>
         <p class="note company-note" id="company-note">Simple Accountz is made by SJM Enterprises · 1800 Market St, Philadelphia, PA 19103 · <a href="tel:+12156642407">(215) 664-2407</a> · <a href="support.html" target="_blank" rel="noopener">Support</a></p>
       </section>
@@ -2640,9 +2649,9 @@
           <svg viewBox="0 0 24 24"><path d="M12 3.5a6.5 6.5 0 0 1 4 11.6V18a1.5 1.5 0 0 1-1.5 1.5h-5A1.5 1.5 0 0 1 8 18v-2.9A6.5 6.5 0 0 1 12 3.5z"/><path d="M10 21.5h4"/></svg>
           Assistant
         </button>
-        <button class="tab" data-screen="settings">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3V20.5M4.8 6.8l1.6 1.6M17.6 15.6l1.6 1.6M3.5 12h2.2M18.3 12H20.5M4.8 17.2l1.6-1.6M17.6 8.4l1.6-1.6"/></svg>
-          Settings
+        <button class="tab" data-screen="calendar">
+          <svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/><path d="M7.5 13h2M11 13h2M14.5 13h2M7.5 16.5h2M11 16.5h2"/></svg>
+          Calendar
         </button>
         <button class="tab" id="tab-menu" onclick="openDrawer()" aria-label="Menu">
           <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
@@ -3970,9 +3979,11 @@
   let localeCache = { key: "", value: "en-US" };
   function appLocale() {
     const langs = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || "en-US"]).filter(Boolean);
-    const key = langs.join(",") + "|" + countryCode;
+    const key = langs.join(",") + "|" + countryCode + "|" + savedLanguage();
     if (localeCache.key === key) return localeCache.value;
     let value = langs[0] || "en-US";
+    const chosen = savedLanguage();
+    if (chosen && String(value).split("-")[0] !== chosen) value = chosen;
     const lang = String(value).split("-")[0];
     const region = /^[A-Z]{2}$/.test(countryCode || "") ? countryCode : "";
     if (region) {
@@ -5383,6 +5394,109 @@
   }
 
   // ---- Calendar: invoice due dates and trips, exported as .ics for the phone's own calendar ----
+  // ---- Languages ----
+  // The app's words follow the person's language: chosen in Settings, or the phone or computer's own.
+  // Each language file lists translations in the same order as i18n/en.js. Text is swapped as it is
+  // put on screen, by exact match, so names, amounts, and anything the person typed are never changed.
+  const LANG_KEY = "simpleaccountz.lang.v1";
+  // A language is offered only once its file is complete (checked by the regression tests).
+  const APP_LANGS = { en: "English", es: "Espa\u00f1ol" };
+  let i18nMap = null;
+  let i18nObserver = null;
+
+  function savedLanguage() {
+    try { const v = localStorage.getItem(LANG_KEY) || ""; return APP_LANGS[v] ? v : ""; } catch (error) { return ""; }
+  }
+  function appLanguage() {
+    const saved = savedLanguage();
+    if (saved) return saved;
+    const langs = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || "en"];
+    for (let i = 0; i < langs.length; i++) {
+      const code = String(langs[i] || "").toLowerCase().split("-")[0];
+      if (APP_LANGS[code]) return code;
+    }
+    return "en";
+  }
+
+  function renderLanguagePicker() {
+    const pick = document.getElementById("app-lang");
+    if (!pick || pick.options.length) return;
+    const auto = document.createElement("option");
+    auto.value = "";
+    auto.textContent = "Automatic";
+    pick.appendChild(auto);
+    Object.keys(APP_LANGS).forEach((code) => { const o = document.createElement("option"); o.value = code; o.textContent = APP_LANGS[code]; o.setAttribute("data-no-i18n", ""); pick.appendChild(o); });
+    pick.value = savedLanguage();
+  }
+
+  function setAppLanguage(code) {
+    try { if (code && APP_LANGS[code]) localStorage.setItem(LANG_KEY, code); else localStorage.removeItem(LANG_KEY); } catch (error) { /* a private window keeps nothing */ }
+    // Reloading puts every word back in place in the new language, including English.
+    window.location.reload();
+  }
+
+  function i18nSwap(value) {
+    if (!i18nMap || !value) return null;
+    const core = value.replace(/\s+/g, " ").trim();
+    if (!core) return null;
+    const t = i18nMap.get(core);
+    if (!t) return null;
+    const lead = value.match(/^\s*/)[0];
+    const tail = value.match(/\s*$/)[0];
+    return lead + t + tail;
+  }
+
+  function i18nSkip(node) {
+    const el = node.nodeType === 1 ? node : node.parentElement;
+    return !el || !!el.closest("script, style, textarea, [data-no-i18n], [contenteditable]");
+  }
+
+  function i18nTree(root) {
+    if (!i18nMap || !root) return;
+    if (root.nodeType === 3) {
+      if (!i18nSkip(root)) { const t = i18nSwap(root.nodeValue); if (t != null && t !== root.nodeValue) root.nodeValue = t; }
+      return;
+    }
+    if (root.nodeType !== 1 || i18nSkip(root)) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = walker.nextNode())) {
+      if (i18nSkip(n)) continue;
+      const t = i18nSwap(n.nodeValue);
+      if (t != null && t !== n.nodeValue) n.nodeValue = t;
+    }
+    const attrs = ["placeholder", "aria-label", "title"];
+    [root].concat(Array.from(root.querySelectorAll("[placeholder], [aria-label], [title]"))).forEach((el) => {
+      if (!el.getAttribute || i18nSkip(el)) return;
+      attrs.forEach((a) => { const v = el.getAttribute(a); const t = v && i18nSwap(v); if (t != null && t !== v) el.setAttribute(a, t); });
+    });
+  }
+
+  async function startLanguage() {
+    const lang = appLanguage();
+    document.documentElement.lang = lang;
+    renderLanguagePicker();
+    if (lang === "en") return;
+    try {
+      await loadScriptOnce("i18n/en.js");
+      await loadScriptOnce("i18n/" + lang + ".js");
+    } catch (error) { return; }
+    const en = (window.SA_I18N && window.SA_I18N.en) || [];
+    const tr = (window.SA_I18N && window.SA_I18N[lang]) || [];
+    const map = new Map();
+    en.forEach((text, i) => { if (text && tr[i] && typeof tr[i] === "string") map.set(text, tr[i]); });
+    i18nMap = map;
+    i18nTree(document.body);
+    i18nObserver = new MutationObserver((records) => {
+      records.forEach((r) => {
+        if (r.type === "characterData") i18nTree(r.target);
+        else if (r.type === "attributes") i18nTree(r.target);
+        else r.addedNodes.forEach((node) => i18nTree(node));
+      });
+    });
+    i18nObserver.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["placeholder", "aria-label", "title"] });
+  }
+
   // ---- Clock and month view ----
   let calMonthOffset = 0;
   let calSelected = "";
@@ -5416,12 +5530,17 @@
   }
 
   function renderCalMonth() {
-    const grid = document.getElementById("cal-grid");
+    renderCalMonthInto("cal-grid", "cal-month-title", "cal-day-list");
+    renderCalMonthInto("home-cal-grid", "home-cal-title", "home-cal-day-list");
+  }
+
+  function renderCalMonthInto(gridId, titleId, listId) {
+    const grid = document.getElementById(gridId);
     if (!grid) return;
     const today = SA.todayIso();
     const base = new Date(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1 + calMonthOffset, 1);
     const year = base.getFullYear(), month = base.getMonth();
-    document.getElementById("cal-month-title").textContent = base.toLocaleDateString(appLocale(), { month: "long", year: "numeric" });
+    document.getElementById(titleId).textContent = base.toLocaleDateString(appLocale(), { month: "long", year: "numeric" });
     const iso = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
     const byDay = {};
     SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY, countryCode, payRuns).forEach((item) => {
@@ -5462,7 +5581,7 @@
       btn.onclick = () => { calSelected = key; renderCalMonth(); };
       grid.appendChild(btn);
     }
-    const list = document.getElementById("cal-day-list");
+    const list = document.getElementById(listId);
     list.innerHTML = "";
     if (!calSelected) return;
     const items = byDay[calSelected] || [];
@@ -8452,6 +8571,7 @@
       navigator.serviceWorker.register("sw.js").catch(() => {});
     }
     bindNativeBack();
+    startLanguage();
     loadNotifySettings();
     const openDrive = readDrive();
     if (openDrive && !openDrive.paused) watchDrive();
