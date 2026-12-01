@@ -7929,7 +7929,7 @@
   async function languageIsPacked() {
     if (ocrGzip === null) {
       try {
-        const head = await fetch("ocr/eng.traineddata.gz", { method: "HEAD" });
+        const head = await fetch("ocr/eng.traineddata.gz", { method: "HEAD", signal: AbortSignal.timeout(10000) });
         ocrGzip = head.ok;
       } catch (error) {
         ocrGzip = false;
@@ -10032,13 +10032,17 @@
     // Without a timeout, a stalled connection (common right after a phone's screen locks or a
     // background tab wakes up) leaves this pending forever: sync, and anything waiting on it
     // such as Connect Stripe, would hang with no error shown, looking like the button does nothing.
+    // The limit grows with what is sent: books with receipt photos can be several megabytes, and a
+    // weak phone signal needs minutes for that, so a flat limit would cut every such sync short.
+    const text = body === undefined ? undefined : JSON.stringify(body);
+    const waitMs = Math.min(300000, 20000 + Math.ceil((text ? text.length : 0) / 25000) * 1000);
     return fetch(API_BASE + path, {
       method,
       credentials: window.SA_NATIVE ? "omit" : "include",
       cache: "no-store",
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(20000)
+      body: text,
+      signal: AbortSignal.timeout(waitMs)
     }).then((response) => response.json().catch(() => null).then((data) => ({ status: response.status, body: data })));
   }
 
