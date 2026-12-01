@@ -12,6 +12,7 @@
       const binary = atob(b64 + "===".slice((b64.length + 3) % 4));
       const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
       const view = JSON.parse(new TextDecoder().decode(bytes));
+      if (view && typeof view === "object" && view.kind === "page" && Array.isArray(view.blocks)) return view;
       return view && typeof view === "object" && Array.isArray(view.lines) ? view : null;
     } catch (error) {
       return null;
@@ -28,6 +29,10 @@
   function pretty(iso) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
     if (!m) return "—";
+    // The invoice's own language and region, when it carries one.
+    if (view && view.locale) {
+      try { return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).toLocaleDateString(view.locale, { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" }); } catch (error) { /* fall back to English */ }
+    }
     return ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(m[2]) - 1] + " " + Number(m[3]) + ", " + m[1];
   }
 
@@ -42,28 +47,55 @@
     return;
   }
 
+  // Any screen of the app, printed as plain text blocks.
+  if (view.kind === "page") {
+    if (view.lang) document.documentElement.lang = view.lang;
+    document.title = (view.title || "Simple Accountz") + " \u00b7 " + (view.business || "Simple Accountz");
+    const page = el("article", "sheet page");
+    const head = el("header", "page-head");
+    head.appendChild(el("div", "biz", view.business || "Simple Accountz"));
+    head.appendChild(el("h1", null, view.title || ""));
+    if (view.printed) head.appendChild(el("div", "sub", view.printed));
+    page.appendChild(head);
+    const body = el("div", "page-body");
+    view.blocks.slice(0, 800).forEach((b) => {
+      const kind = b && b.kind;
+      body.appendChild(el(kind === "h" ? "h2" : kind === "h3" ? "h3" : "p", kind === "row" ? "row" : null, b && b.text));
+    });
+    page.appendChild(body);
+    const foot = el("footer");
+    foot.appendChild(el("span", null, view.business || ""));
+    foot.appendChild(el("span", null, "Simple Accountz"));
+    page.appendChild(foot);
+    root.appendChild(page);
+    if (!/[?&]noprint\b/.test(location.search)) setTimeout(() => window.print(), 400);
+    return;
+  }
+
+  const words = Object.assign({ thanks: "Thank you for your business.", invoice: "INVOICE", po: "PO", balanceDue: "Balance due", billTo: "BILL TO", issued: "ISSUED", due: "DUE", description: "DESCRIPTION", qty: "QTY", rate: "RATE", amount: "AMOUNT", subtotal: "Subtotal", tax: "Tax", total: "Total", paid: "Paid", made: "Made with Simple Accountz" }, view.words || {});
+  if (view.lang) document.documentElement.lang = view.lang;
   document.title = (view.number || "Invoice") + " · " + (view.business || "Simple Accountz");
   const sheet = el("article", "sheet");
   const header = el("header");
   const left = el("div");
   left.appendChild(el("h1", null, view.business));
-  left.appendChild(el("div", "sub", "INVOICE " + (view.number || "") + (view.poNumber ? "  ·  PO " + view.poNumber : "")));
+  left.appendChild(el("div", "sub", words.invoice + " " + (view.number || "") + (view.poNumber ? "  ·  " + words.po + " " + view.poNumber : "")));
   const right = el("div", "due");
   right.appendChild(el("b", null, view.balance));
-  right.appendChild(el("div", "sub", "Balance due"));
+  right.appendChild(el("div", "sub", words.balanceDue));
   header.appendChild(left);
   header.appendChild(right);
   sheet.appendChild(header);
 
   const meta = el("section", "meta");
   const who = el("div");
-  who.appendChild(el("small", null, "BILL TO"));
+  who.appendChild(el("small", null, words.billTo));
   who.appendChild(el("b", null, view.client));
   if (view.address) who.appendChild(el("span", null, view.address));
   if (view.email) who.appendChild(el("span", null, view.email));
   if (view.phone) who.appendChild(el("span", null, view.phone));
   meta.appendChild(who);
-  [["ISSUED", view.issued], ["DUE", view.due]].forEach(([label, value]) => {
+  [[words.issued, view.issued], [words.due, view.due]].forEach(([label, value]) => {
     const box = el("div");
     box.appendChild(el("small", null, label));
     box.appendChild(el("b", null, pretty(value)));
@@ -73,7 +105,7 @@
 
   const table = el("table");
   const head = el("tr");
-  [["DESCRIPTION", ""], ["QTY", "num"], ["RATE", "num"], ["AMOUNT", "num"]].forEach(([label, cls]) => head.appendChild(el("th", cls, label)));
+  [[words.description, ""], [words.qty, "num"], [words.rate, "num"], [words.amount, "num"]].forEach(([label, cls]) => head.appendChild(el("th", cls, label)));
   table.appendChild(head);
   view.lines.forEach((line) => {
     const row = el("tr");
@@ -92,18 +124,18 @@
     row.appendChild(el("span", null, value));
     totals.appendChild(row);
   };
-  add("Subtotal", view.subtotal);
-  add(view.taxLabel || "Tax", view.tax);
-  add("Total", view.total, "strong");
-  if (view.paid) add("Paid", view.paid);
-  add("Balance due", view.balance, "balance");
+  add(words.subtotal, view.subtotal);
+  add(view.taxLabel || words.tax, view.tax);
+  add(words.total, view.total, "strong");
+  if (view.paid) add(words.paid, view.paid);
+  add(words.balanceDue, view.balance, "balance");
   sheet.appendChild(totals);
 
   if (view.notes) sheet.appendChild(el("p", "notes", view.notes));
 
   const foot = el("footer");
-  foot.appendChild(el("span", null, "Thank you for your business."));
-  foot.appendChild(el("span", null, "Made with Simple Accountz"));
+  foot.appendChild(el("span", null, words.thanks));
+  foot.appendChild(el("span", null, words.made));
   sheet.appendChild(foot);
   root.appendChild(sheet);
 

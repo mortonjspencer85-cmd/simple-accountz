@@ -1,6 +1,6 @@
 // Simple Accountz offline cache. Pages load from the network when online and
 // fall back to the saved copy when the signal drops.
-const CACHE = "simpleaccountz-v26";
+const CACHE = "simpleaccountz-v27";
 const FILES = ["./", "index.html", "app.html", "app-state.js", "print.html", "print.js", "icon.svg", "icon-192.png", "icon-512.png", "manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
@@ -41,7 +41,7 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET" || new URL(request.url).origin !== self.location.origin) return;
   event.respondWith(
-    fetch(request)
+    (request.mode === "navigate" ? fetch(request) : fetch(request, { cache: "no-cache" }))
       .then((response) => {
         if (response.ok) {
           const copy = response.clone();

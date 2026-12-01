@@ -923,6 +923,22 @@
   .clock-zone { margin-top: 2px; font-size: 12px; opacity: .8; }
   .cal-month { padding: 14px; }
   .home-cal { margin: 0 0 12px; border-radius: 24px; }
+  .acct-hero { margin: 0 0 14px; padding: 20px; border-radius: 26px; color: #fff; cursor: pointer;
+    background: radial-gradient(120% 140% at 100% 0%, rgba(46,230,166,.35), transparent 55%), linear-gradient(150deg, #0f2a00, #163300 45%, #00894a); box-shadow: 0 18px 40px -20px rgba(0,60,20,.7); }
+  .acct-hero .kicker { color: #b4ff6a; }
+  .acct-hero .amount { color: #fff; margin: 4px 0 10px; }
+  .acct-rows { display: flex; flex-direction: column; gap: 6px; }
+  .acct-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 14px; background: rgba(255,255,255,.12); }
+  .acct-row b { font-size: 14px; font-weight: 700; display: block; }
+  .acct-row small { font-size: 12px; opacity: .8; }
+  .acct-row span:last-child { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .acct-row.owed span:last-child { color: #ffd2cc; }
+  .acct-note { margin: 10px 2px 0; font-size: 12px; opacity: .85; }
+  .print-btn { float: right; display: inline-flex; align-items: center; gap: 6px; margin: 2px 0 6px 10px; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--forest); background: var(--paper, #fff); color: var(--forest); font: 600 13px/1 Inter, sans-serif; cursor: pointer; position: relative; z-index: 2; }
+  #updates-ask { max-height: 78vh; overflow-y: auto; }
+  .upd-freq { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+  .upd-freq button.on { background: var(--forest); color: #fff; border-color: var(--forest); }
+  .print-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
   .home-cal .textlink { margin-top: 8px; }
   .cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
   .cal-head h3 { margin: 0; font-size: 22px; font-weight: 900; letter-spacing: -0.02em; text-transform: capitalize; }
@@ -1236,6 +1252,16 @@
         </ul>
         <div class="loc-actions"><button class="pill-outline small" onclick="answerLocation(false)">Don't share</button><button class="pill small" id="loc-ask-yes" onclick="answerLocation(true)">Share</button></div>
       </div>
+      <div class="loc-ask" id="updates-ask" role="dialog" aria-label="Updates from your assistant" hidden>
+        <b>Let your assistant keep you posted</b>
+        <p>Your assistant can tell you about new bank transactions and balances, overdue invoices, and everything it does for you, so you never have to check.</p>
+        <label class="check-row"><input type="checkbox" id="upd-push" checked> <span>Push notifications on this device</span></label>
+        <label class="check-row"><input type="checkbox" id="upd-email" checked> <span>Email to your account address</span></label>
+        <div class="section-label">How often</div>
+        <div class="upd-freq" id="upd-freq"><button type="button" class="pill-outline small" data-f="instant" onclick="pickUpdateFreq('instant')">As it happens (checked every hour)</button><button type="button" class="pill-outline small" data-f="daily" onclick="pickUpdateFreq('daily')">Once a day</button><button type="button" class="pill-outline small" data-f="weekly" onclick="pickUpdateFreq('weekly')">Once a week (Mondays)</button></div>
+        <div class="field" id="upd-hour-row"><label for="upd-hour">Send at</label><select id="upd-hour"></select></div>
+        <div class="loc-actions"><button class="pill-outline small" onclick="saveUpdates(false)">Not now</button><button class="pill small" onclick="saveUpdates(true)">Turn on updates</button></div>
+      </div>
       <div class="loc-ask" id="perm-ask" role="dialog" aria-label="Allow access" hidden>
         <b id="perm-ask-title"></b>
         <p id="perm-ask-body"></p>
@@ -1255,6 +1281,7 @@
           <div class="word">Simple Accountz</div>
           <span>
             <button class="pill-outline small" onclick="openSearch()" aria-label="Search">Search</button>
+            <button class="pill-outline small" onclick="printScreen('home')" aria-label="Print">Print</button>
             <button class="pill-outline small live-only" id="bell" onclick="show('activity')" aria-label="Activity">Activity</button>
             <button class="pill-outline small" id="signal" onclick="toggleSignal()">Online</button>
             <button class="pill small biz-only" onclick="openSheet('new')">New</button>
@@ -1281,6 +1308,12 @@
         <button class="sync-chip live-only" id="sync-status" onclick="show('account')"><span class="dot"></span><span id="sync-status-text">Sign up free to back up and sync</span></button>
         <div class="auto-panel" id="auto-panel" hidden></div>
         <div id="home-business">
+        <div class="acct-hero" id="biz-accounts" role="button" tabindex="0" onclick="show('banks')">
+          <div class="kicker">All accounts</div>
+          <p class="amount" id="biz-balance">$0.00</p>
+          <div class="acct-rows" id="biz-acct-rows"></div>
+          <p class="acct-note" id="biz-acct-note"></p>
+        </div>
         <button class="hero" onclick="showFiltered('open')" style="display:block;width:100%;text-align:left;border:0;cursor:pointer;font:inherit">
           <div class="kicker">Outstanding</div>
           <p class="amount" id="outstanding">$4,280.00</p>
@@ -1307,12 +1340,14 @@
         </div>
         <div id="home-personal" hidden>
           <div class="upsell-home" data-upsell hidden></div>
-          <button class="hero" onclick="show('money')" style="display:block;width:100%;text-align:left;border:0;cursor:pointer;font:inherit">
-            <div class="kicker">Spent this month</div>
-            <p class="amount" id="personal-spent">$0.00</p>
-            <p style="margin:0;color:var(--linen)">Personal checking and card. The business books stay separate.</p>
-          </button>
+          <div class="acct-hero" id="per-accounts" role="button" tabindex="0" onclick="show('banks')">
+          <div class="kicker">All accounts</div>
+          <p class="amount" id="per-balance">$0.00</p>
+          <div class="acct-rows" id="per-acct-rows"></div>
+          <p class="acct-note" id="per-acct-note"></p>
+        </div>
           <div class="dash">
+            <button class="card" onclick="openInsight('out')"><span class="note">Spent this month</span><strong id="personal-spent">$0.00</strong><p>Tap for details</p></button>
             <button class="card" onclick="openBudget('home')"><span class="note">Budget</span><strong>Plan</strong><p>Limits, goals, and tips</p></button>
             <button class="card" onclick="openBudget('home')"><span class="note">Safe to spend today</span><strong id="card-safe">Set up</strong><p id="card-safe-sub">Add income or a budget</p></button>
             <button class="card" onclick="openCashFlow('home')"><span class="note">Cash forecast</span><strong id="pcard-forecast">$0.00</strong><p id="pcard-forecast-sub">Net, next 13 weeks</p></button>
@@ -1958,6 +1993,7 @@
         <button class="set-row" id="mic-perm-row" onclick="togglePerm('mic')"><span class="name">Use the microphone</span><span class="switch" id="mic-perm-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="mic-perm-sub"></span></button>
         <button class="set-row live-only" id="share-row" onclick="toggleSharing()"><span class="name">Share device and usage info</span><span class="switch" id="share-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="share-sub">On</span></button>
         <button class="set-row live-only" id="notify-test-row" onclick="sendPushTest()"><span class="name">Send a test notification</span><span class="sub" id="notify-test-sub">Checks that this device can hear from Simple Accountz</span></button>
+        <button class="set-row live-only" id="updates-row" onclick="openUpdates()"><span class="name">Updates from your assistant</span><span class="sub" id="updates-sub">Off · tap to choose how your assistant keeps you posted</span></button>
         <button class="set-row live-only" id="notify-row" onclick="toggleNotify()"><span class="name">Notify me about activity</span><span class="switch off" id="notify-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="notify-sub">Off · tap to be told what happens</span></button>
         <button class="set-row" id="auto-row" onclick="toggleAuto()"><span class="name">Assistant works automatically</span><span class="switch" id="auto-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="auto-sub">On · matches deposits, files expenses, starts monthly drafts</span></button>
         <button class="set-row" onclick="show('files')"><span class="name">Files</span><span class="sub">Scan an invoice or upload</span></button>
@@ -2881,6 +2917,85 @@
     next.scrollTop = 0;
     const scroller = next.querySelector(".scroller");
     if (scroller) scroller.scrollTop = 0;
+    addPrintButton(next);
+  }
+
+  // ---- Print anything ----
+  // Every screen has a Print button. It gathers what the screen shows (already in the person's
+  // language) into a clean page and opens the print dialog: the browser's own on a computer, and the
+  // phone's (through the browser) in the apps, where a web view cannot print by itself.
+  const NO_PRINT = { "receipt-scan": 1, "invoice-scan": 1, "recover-scan": 1, "locked": 1, "home": 1 };
+  function addPrintButton(screen) {
+    if (!screen || NO_PRINT[screen.id] || screen.querySelector(":scope > .print-btn")) return;
+    const btn = document.createElement("button");
+    btn.className = "print-btn";
+    btn.type = "button";
+    btn.setAttribute("aria-label", "Print");
+    btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3.5h10V9"/><rect x="3.5" y="9" width="17" height="8" rx="2"/><path d="M7 14h10v6.5H7z"/></svg><span>Print</span>';
+    btn.onclick = () => printScreen(screen.id);
+    screen.insertBefore(btn, screen.firstChild);
+  }
+
+  // What a screen shows, as plain blocks of text: headings, lines, and rows (never markup).
+  function screenBlocks(screen) {
+    const blocks = [];
+    const taken = [];
+    const visible = (el) => !!(el.offsetParent || el.getClientRects().length) && getComputedStyle(el).visibility !== "hidden";
+    const clean = (t) => String(t || "").replace(/\s+/g, " ").trim();
+    const pick = "h1, h2, h3, h4, .kicker, p, li, .doc, .acct-row, .check-row, .line, .card, .bubble, .field, .set-row, .day";
+    screen.querySelectorAll(pick).forEach((el) => {
+      if (blocks.length >= 600 || !visible(el) || el.closest(".print-btn, .sticky button, nav, .cal-grid")) return;
+      if (taken.some((t) => t.contains(el))) return;
+      let kind = "p";
+      let text = "";
+      if (/^H[1-3]$/.test(el.tagName)) { kind = el.classList.contains("title") || el.tagName === "H2" ? "h" : "h3"; text = clean(el.textContent); }
+      else if (el.classList.contains("field")) {
+        const label = el.querySelector("label");
+        const input = el.querySelector("input, select, textarea");
+        const value = input ? (input.tagName === "SELECT" ? clean((input.options[input.selectedIndex] || {}).text) : clean(input.value || "")) : "";
+        if (!value) return;
+        kind = "row";
+        text = clean(label ? label.firstChild ? label.firstChild.textContent || label.textContent : label.textContent : "") + ": " + value;
+      } else if (/doc|acct-row|check-row|line|card|set-row|bubble/.test(el.className)) {
+        kind = "row";
+        const parts = [];
+        el.querySelectorAll("*").forEach((child) => { if (!child.children.length && clean(child.textContent) && visible(child) && !child.closest("button.pill, button.pill-outline, button.textlink")) parts.push(clean(child.textContent)); });
+        text = parts.length ? parts.join(" \u00b7 ") : clean(el.textContent);
+      } else text = clean(el.textContent);
+      if (!text) return;
+      taken.push(el);
+      blocks.push({ kind, text: text.slice(0, 1200) });
+    });
+    // A calendar month prints as the days that have something on them.
+    screen.querySelectorAll(".cal-grid .day").forEach((day) => {
+      if (!visible(day) || day.classList.contains("out") || !day.querySelector(".dots i, .evs em")) return;
+      blocks.push({ kind: "row", text: clean(day.getAttribute("aria-label")) });
+    });
+    return blocks;
+  }
+
+  function printScreen(id) {
+    const screen = document.getElementById(id);
+    if (!screen) return;
+    const title = screen.querySelector(".title, h2");
+    const view = {
+      kind: "page", title: title ? title.textContent.replace(/\s+/g, " ").trim() : "Simple Accountz", business: bizName(),
+      printed: new Date().toLocaleString(appLocale(), { dateStyle: "medium", timeStyle: "short" }), lang: appLanguage(), blocks: screenBlocks(screen)
+    };
+    if (view.blocks[0] && view.blocks[0].text === view.title) view.blocks.shift();
+    if (!view.blocks.length) { showPull("There is nothing on this screen to print yet."); return; }
+    openPrintPage(SA.printLink(view, printBase()));
+  }
+
+  function printBase() {
+    return window.SA_NATIVE || location.protocol === "file:" ? "https://simpleaccountz.com/print.html" : location.origin + "/print.html";
+  }
+
+  function openPrintPage(url) {
+    const plugins = window.Capacitor && window.Capacitor.Plugins;
+    if (window.SA_NATIVE && plugins && plugins.Browser) { plugins.Browser.open({ url }).catch(() => { window.location.href = url; }); return; }
+    if (window.SA_NATIVE) { window.location.href = url; return; }
+    openTab(url);
   }
 
   function canSeePlatform() {
@@ -3374,6 +3489,7 @@
       });
     }
     renderCashCards();
+    try { renderBalances(); } catch (error) {}
     renderLocationRow();
     document.getElementById("biz-label").textContent = accountKind === "business"
       ? (LIVE ? bizName() : "Field & Co.") + " · " + regionName
@@ -4702,6 +4818,7 @@
   // ---- Jobs and matters ----
   // ---- Payroll: people, pay runs, pay stubs, tax dates, and year-end forms ----
   let payPeople = [];
+  let notifyPrefs = null;
   let payRuns = [];
   let paySettings = SA.cleanPaySettings(null);
   let editingPayPerson = "";
@@ -5012,9 +5129,9 @@
 
   async function sharePayStub(runId, personId) {
     const run = SA.cleanPayRuns(payRuns).find((r) => r.id === runId);
-    const view = run && SA.payStubView(run, personId, payPeople, payRuns, businessName);
+    const view = run && SA.payStubView(run, personId, payPeople, payRuns, businessName, docLang(), appLocale());
     if (!view) return;
-    const sent = await shareOrDownloadPdf(SA.payStubName(view), SA.payStubPdf(view), "Pay stub " + view.payDate, "Your pay stub for " + view.payDate + ".");
+    const sent = await shareOrDownloadPdf(SA.payStubName(view), docPdf("stub", view), view.words.stub + " " + view.payDate, view.words.stub + " \u00b7 " + view.payDate);
     if (!sent) showPull("The pay stub PDF was saved to this device. Attach it to an email or message.");
   }
 
@@ -5435,11 +5552,49 @@
     window.location.reload();
   }
 
+  let i18nPatterns = [];
+  // Exact words first, then a sentence pattern ("Reminder for {1} is written: ..."), with the filled-in
+  // pieces translated too when they are the app's own words, then each " · " piece on its own.
+  function i18nCore(core, depth) {
+    const exact = i18nMap.get(core);
+    if (exact) return exact;
+    if (depth > 2) return null;
+    for (let i = 0; i < i18nPatterns.length; i++) {
+      const p = i18nPatterns[i];
+      const m = p.re.exec(core);
+      if (!m) continue;
+      return p.out.replace(/\{(\d)\}/g, (all, n) => {
+        const k = p.names.indexOf(n);
+        if (k === -1) return all;
+        const piece = m[k + 1];
+        return i18nCore(piece, depth + 1) || piece;
+      });
+    }
+    if (core.indexOf(" \u00b7 ") !== -1) {
+      const parts = core.split(" \u00b7 ");
+      const done = parts.map((part) => i18nCore(part, depth + 1) || part);
+      if (done.some((part, i) => part !== parts[i])) return done.join(" \u00b7 ");
+    }
+    return null;
+  }
+
   function i18nSwap(value) {
     if (!i18nMap || !value) return null;
+    if (value.indexOf("\n") !== -1 && value.trim().indexOf("\n") !== -1) {
+      // A block of lines (the assistant's answers): each line on its own.
+      let changed = false;
+      const lines = value.split("\n").map((line) => {
+        const core = line.replace(/\s+/g, " ").trim();
+        const t = core && i18nCore(core, 0);
+        if (!t) return line;
+        changed = true;
+        return line.replace(line.trim(), () => t);
+      });
+      return changed ? lines.join("\n") : null;
+    }
     const core = value.replace(/\s+/g, " ").trim();
     if (!core) return null;
-    const t = i18nMap.get(core);
+    const t = i18nCore(core, 0);
     if (!t) return null;
     const lead = value.match(/^\s*/)[0];
     const tail = value.match(/\s*$/)[0];
@@ -5486,6 +5641,16 @@
     const map = new Map();
     en.forEach((text, i) => { if (text && tr[i] && typeof tr[i] === "string") map.set(text, tr[i]); });
     i18nMap = map;
+    if (SA.setTextLocale) SA.setTextLocale(appLocale());
+    const enP = (window.SA_I18N && window.SA_I18N.en_p) || [];
+    const trP = (window.SA_I18N && window.SA_I18N[lang + "_p"]) || [];
+    i18nPatterns = [];
+    enP.forEach((template, i) => {
+      if (typeof template !== "string" || typeof trP[i] !== "string") return;
+      const names = [];
+      const src = template.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{(\d)\}/g, (all, n) => { names.push(n); return "(.+?)"; });
+      try { i18nPatterns.push({ re: new RegExp("^" + src + "$"), names, out: trP[i] }); } catch (error) { /* a broken pattern is skipped */ }
+    });
     i18nTree(document.body);
     i18nObserver = new MutationObserver((records) => {
       records.forEach((r) => {
@@ -5495,6 +5660,47 @@
       });
     });
     i18nObserver.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["placeholder", "aria-label", "title"] });
+  }
+
+  // ---- Invoices and pay stubs in the person's language ----
+  // They use the app's language. Writing the built-in PDF fonts cannot show (Chinese, or a client's
+  // name in another script) is drawn onto a canvas and placed in the PDF as a picture, so it is never lost.
+  const docLang = () => appLanguage();
+  function canvasPen(W, H) {
+    const scale = 2.5;
+    const pages = [];
+    let ctx = null;
+    const page = () => {
+      const c = document.createElement("canvas");
+      c.width = Math.round(W * scale);
+      c.height = Math.round(H * scale);
+      ctx = c.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, c.width, c.height);
+      pages.push(c);
+    };
+    page();
+    const font = (size, bold) => (bold ? "700 " : "400 ") + (size * scale) + 'px -apple-system, "Helvetica Neue", Helvetica, Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans", sans-serif';
+    const rgb = (c) => "rgb(" + (c || [14, 15, 12]).join(",") + ")";
+    return {
+      measure(t, size, bold) { ctx.font = font(size, bold); return ctx.measureText(String(t)).width / scale; },
+      rect(x, y, w, h, c) { ctx.fillStyle = rgb(c); ctx.fillRect(x * scale, (H - y - h) * scale, w * scale, h * scale); },
+      text(x, y, value, size, bold, c, align) {
+        ctx.font = font(size, bold);
+        ctx.fillStyle = rgb(c);
+        ctx.textBaseline = "alphabetic";
+        ctx.textAlign = align === "right" ? "right" : "left";
+        ctx.fillText(String(value == null ? "" : value), x * scale, (H - y) * scale);
+      },
+      rule(x1, y, x2) { ctx.strokeStyle = "rgb(227,230,224)"; ctx.lineWidth = 0.8 * scale; ctx.beginPath(); ctx.moveTo(x1 * scale, (H - y) * scale); ctx.lineTo(x2 * scale, (H - y) * scale); ctx.stroke(); },
+      newPage() { page(); },
+      finish() { return SA.imagePdf(pages.map((c) => atob(c.toDataURL("image/jpeg", 0.9).split(",")[1])), W, H, pages[0].width, pages[0].height); }
+    };
+  }
+  function docPdf(kind, view) {
+    const draw = kind === "stub" ? SA.payStubPdf : SA.invoicePdf;
+    if (SA.pdfCanEncode(JSON.stringify(view))) return draw(view);
+    try { return draw(view, canvasPen(612, 792)); } catch (error) { return draw(view); }
   }
 
   // ---- Clock and month view ----
@@ -6699,7 +6905,7 @@
     const base = window.SA_NATIVE || location.protocol === "file:"
       ? "https://simpleaccountz.com/print.html"
       : location.origin + "/print.html";
-    const url = SA.printLink(SA.invoiceView(doc, bizName(), SA.taxName(countryCode, "en")), base);
+    const url = SA.printLink(SA.invoiceView(doc, bizName(), SA.taxName(countryCode, "en"), docLang(), appLocale()), base);
     const plugins = window.Capacitor && window.Capacitor.Plugins;
     if (window.SA_NATIVE && plugins && plugins.Browser) {
       plugins.Browser.open({ url }).catch(() => { window.location.href = url; });
@@ -8596,7 +8802,7 @@
     });
     // Coming back from the bank opens the app fresh (often in a new tab), so a waiting link is
     // finished here on load, not only when an already-open page becomes visible again.
-    if (sync.signedIn) setTimeout(() => { refreshProfile(); syncNow(false); loadBanks().then(() => (bankPending() ? finishBank(false) : syncBanks(false))); registerPush(); reportDevice(false); }, 0);
+    if (sync.signedIn) setTimeout(() => { refreshProfile(); syncNow(false); loadBanks().then(() => (bankPending() ? finishBank(false) : syncBanks(false))); loadNotifyPrefs().then(maybeAskUpdates); registerPush(); reportDevice(false); }, 0);
   }
 
   function applyBooksState(saved) {
@@ -8611,6 +8817,7 @@
     payPeople = SA.cleanPayPeople(saved.payPeople);
     payRuns = SA.cleanPayRuns(saved.payRuns);
     paySettings = SA.cleanPaySettings(saved.paySettings);
+    notifyPrefs = SA.cleanNotifyPrefs(saved.notifyPrefs);
     pendingKind = accountKind;
     transactions = accountKind === "personal" ? personalTransactions : businessTransactions;
     businessLinks = [];
@@ -8631,7 +8838,7 @@
     const business = accountKind === "business" ? transactions : businessTransactions;
     const personal = accountKind === "personal" ? transactions : personalTransactions;
     const text = SA.serializeBooks({
-      businessName, accountKind, docs, business, personal, uploads, autoMode, autoHandled, autoSkip, deleted: deletedIds, activity: activityLog, budgets, itinerary, jobs, payPeople, payRuns, paySettings
+      businessName, accountKind, docs, business, personal, uploads, autoMode, autoHandled, autoSkip, deleted: deletedIds, activity: activityLog, budgets, itinerary, jobs, payPeople, payRuns, paySettings, notifyPrefs
     });
     try {
       localStorage.setItem(SA.BOOKS_KEY, text);
@@ -8897,6 +9104,77 @@
     else say("The server could not reach this device. Turn notifications off and on, then try again.");
   }
 
+  // ---- Updates from the assistant: asked once, remembered, changed any time in Settings ----
+  // The person chooses push, email, or both, and how often. The server sends them (every hour at
+  // most), so they arrive even when the app is closed: new bank transactions and balances, overdue
+  // invoices, and what the assistant did.
+  const NOTIFY_ASK_KEY = "simpleaccountz.notifyask.v1";
+  const UPDATE_FREQ = { instant: "As it happens (checked every hour)", daily: "Once a day", weekly: "Once a week (Mondays)" };
+  let updatesFreq = "daily";
+
+  async function loadNotifyPrefs() {
+    renderUpdatesRow();
+  }
+
+  function renderUpdatesRow() {
+    const sub = document.getElementById("updates-sub");
+    if (!sub) return;
+    const n = notifyPrefs;
+    if (!n || (!n.push && !n.email)) { sub.textContent = "Off \u00b7 tap to choose how your assistant keeps you posted"; return; }
+    sub.textContent = UPDATE_FREQ[n.frequency] + " \u00b7 " + (n.push && n.email ? "Push and email" : n.push ? "Push" : "Email");
+  }
+
+  function openUpdates() {
+    if (!sync.signedIn) { showPull("Sign in to get updates by email and on all your devices."); show("account"); return; }
+    const n = notifyPrefs && (notifyPrefs.push || notifyPrefs.email) ? notifyPrefs : { push: true, email: true, frequency: "daily", hour: 8 };
+    document.getElementById("upd-push").checked = !!n.push;
+    document.getElementById("upd-email").checked = !!n.email;
+    const hour = document.getElementById("upd-hour");
+    if (!hour.options.length) {
+      for (let h = 0; h < 24; h++) {
+        const o = document.createElement("option");
+        o.value = String(h);
+        o.textContent = new Date(2026, 0, 5, h, 0).toLocaleTimeString(appLocale(), { hour: "numeric", minute: "2-digit" });
+        hour.appendChild(o);
+      }
+    }
+    hour.value = String(n.hour == null ? 8 : n.hour);
+    pickUpdateFreq(n.frequency || "daily");
+    document.getElementById("updates-ask").hidden = false;
+  }
+
+  function pickUpdateFreq(f) {
+    updatesFreq = UPDATE_FREQ[f] ? f : "daily";
+    document.querySelectorAll("#upd-freq button").forEach((b) => b.classList.toggle("on", b.dataset.f === updatesFreq));
+    document.getElementById("upd-hour-row").hidden = updatesFreq === "instant";
+  }
+
+  async function saveUpdates(on) {
+    const push = on && document.getElementById("upd-push").checked;
+    const email = on && document.getElementById("upd-email").checked;
+    if (on && !push && !email) { showPull("Choose push, email, or both."); return; }
+    document.getElementById("updates-ask").hidden = true;
+    try { localStorage.setItem(NOTIFY_ASK_KEY, "1"); } catch (error) { /* a private window keeps nothing */ }
+    let tz = "";
+    try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (error) { tz = ""; }
+    // Kept with the books, so it syncs to every device and the updates job can read it.
+    notifyPrefs = SA.cleanNotifyPrefs({ push, email, frequency: updatesFreq, hour: Number(document.getElementById("upd-hour").value) || 0, tz, locale: appLocale(), words: SA.digestWords(appLanguage()), updated: Date.now() });
+    saveBooks();
+    renderUpdatesRow();
+    if (!on) { showPull("Updates are off. Turn them on any time in Settings."); return; }
+    if (push && !notifyOn) await toggleNotify();
+    showPull("Updates are on. Your assistant will keep you posted.");
+  }
+
+  // Asked once, a few seconds after signing in, and never again whatever the answer.
+  function maybeAskUpdates() {
+    if (!LIVE || DEMO || !sync.signedIn) return;
+    let asked = false;
+    try { asked = localStorage.getItem(NOTIFY_ASK_KEY) === "1"; } catch (error) { asked = false; }
+    if (asked || (notifyPrefs && (notifyPrefs.push || notifyPrefs.email))) return;
+    setTimeout(() => { if (document.getElementById("updates-ask").hidden) openUpdates(); }, 4000);
+  }
+
   async function toggleNotify() {
     if (notifyOn) {
       notifyOn = false;
@@ -9003,6 +9281,7 @@
     if (got.status === 401) { signedOutByServer(); renderAccount(); return; }
     if (got.status === 200 && got.body) bankState = { configured: !!got.body.configured, items: got.body.items || [], loaded: true, mode: got.body.mode || "" };
     renderBankLinks();
+    try { renderBalances(); } catch (error) {}
   }
 
   async function connectBank() {
@@ -9145,6 +9424,64 @@
       off.textContent = "Unlink " + (item.institution || "this bank");
       off.onclick = () => unlinkBank(item.itemId, item.institution || "this bank");
       list.appendChild(off);
+    });
+  }
+
+  // ---- All account balances, at the top of Home ----
+  // Every linked account (personal and business), with its balance and a total in the main currency.
+  // Card and loan balances are money owed, so they count against the total.
+  function balanceRows() {
+    const rows = [];
+    if (LIVE && bankState && bankState.items && bankState.items.length) {
+      const holders = bankHolders();
+      bankState.items.forEach((item) => (item.accounts || []).forEach((a) => rows.push({
+        name: a.name, mask: a.mask, type: a.type || "", balanceMinor: a.balanceMinor, currency: a.currency || businessCurrency,
+        where: item.institution || "Bank", holder: holders[item.itemId] || accountKind
+      })));
+      return rows;
+    }
+    if (LIVE && !DEMO) return rows;
+    businessLinks.concat(personalLinks).forEach((l) => rows.push({ name: l.name, mask: l.mask, type: l.kind, balanceMinor: l.balanceMinor, currency: l.currency, where: "", holder: l.holder }));
+    return rows;
+  }
+
+  function renderBalances() {
+    const rows = balanceRows();
+    const owed = (r) => /credit|loan|mortgage/i.test(String(r.type || ""));
+    const totals = {};
+    rows.forEach((r) => { if (r.balanceMinor == null) return; totals[r.currency] = (totals[r.currency] || 0) + (owed(r) ? -r.balanceMinor : r.balanceMinor); });
+    const main = totals[businessCurrency] != null ? businessCurrency : Object.keys(totals)[0] || businessCurrency;
+    ["biz", "per"].forEach((prefix) => {
+      const big = document.getElementById(prefix + "-balance");
+      const list = document.getElementById(prefix + "-acct-rows");
+      const note = document.getElementById(prefix + "-acct-note");
+      if (!big || !list) return;
+      list.innerHTML = "";
+      if (!rows.length) {
+        big.textContent = SA.formatMoney(0, businessCurrency);
+        note.textContent = "Link your bank and cards to see every balance here. Tap to connect.";
+        return;
+      }
+      big.textContent = SA.formatMoney(totals[main] || 0, main);
+      rows.forEach((r) => {
+        const row = document.createElement("div");
+        row.className = "acct-row" + (owed(r) ? " owed" : "");
+        const left = document.createElement("span");
+        const name = document.createElement("b");
+        name.textContent = r.name;
+        name.setAttribute("data-no-i18n", "");
+        const sub = document.createElement("small");
+        sub.textContent = [r.where, r.mask ? "\u2022\u2022\u2022\u2022 " + r.mask : "", r.holder === "personal" ? "Personal" : "Business"].filter(Boolean).join(" \u00b7 ");
+        left.appendChild(name);
+        left.appendChild(sub);
+        const amt = document.createElement("span");
+        amt.textContent = r.balanceMinor == null ? "\u2014" : (owed(r) ? "\u2212" : "") + SA.formatMoney(r.balanceMinor, r.currency);
+        row.appendChild(left);
+        row.appendChild(amt);
+        list.appendChild(row);
+      });
+      const other = Object.keys(totals).filter((c) => c !== main);
+      note.textContent = (other.length ? "Plus " + other.map((c) => SA.formatMoney(totals[c], c)).join(", ") + ". " : "") + "Card balances are owed, so they count against the total. Tap to manage your accounts.";
     });
   }
 
@@ -10542,8 +10879,8 @@
   // For a computer or browser with no mail app set up: Gmail's or Outlook.com's own compose page.
   // Builds this invoice's PDF, ready to send or save.
   function docPdfFile(doc) {
-    const view = SA.invoiceView(doc, bizName(), SA.taxName(countryCode, "en"));
-    return { name: SA.invoicePdfName(view), pdf: SA.invoicePdf(view) };
+    const view = SA.invoiceView(doc, bizName(), SA.taxName(countryCode, "en"), docLang(), appLocale());
+    return { name: SA.invoicePdfName(view), pdf: docPdf("invoice", view) };
   }
 
   function downloadBytes(name, bytes) {

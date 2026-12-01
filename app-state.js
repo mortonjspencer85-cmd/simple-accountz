@@ -1869,7 +1869,33 @@ function invoiceSms(doc, businessName, today) {
 }
 
 // ---- Invoice layout shared by the PDF and the print page ----
-function invoiceView(doc, businessName, taxLabel) {
+// ---- Words on invoices and pay stubs, in the person's language ----
+const DOC_WORDS = {
+  en: { invoice: "INVOICE", po: "PO", balanceDue: "Balance due", billTo: "BILL TO", issued: "ISSUED", due: "DUE", description: "DESCRIPTION", qty: "QTY", rate: "RATE", amount: "AMOUNT", continued: "Continued on the next page", subtotal: "Subtotal", tax: "Tax", salesTax: "Sales tax", vat: "VAT", gst: "GST", total: "Total", paid: "Paid", thanks: "Thank you for your business.", made: "Made with Simple Accountz", stub: "Pay stub", earningsStatement: "Earnings statement", paymentStatement: "Payment statement", paidOn: "Paid", period: "Period", to: "to", thisPeriod: "This period", ytd: "Year to date", earnings: "Earnings", payment: "Payment", salary: "Salary", regular: "Regular ({1} hours)", overtime: "Overtime ({1} hours at 1.5x)", pto: "Paid time off ({1} hours)", bonus: "Bonus", gross: "Gross pay", deductions: "Taxes and deductions", fit: "Federal income tax", ss: "Social Security", social: "Social contributions", medicare: "Medicare", stateTax: "State income tax", incomeTax: "Income tax", retirement: "Retirement (pre-tax)", health: "Health benefits (pre-tax)", reimb: "Reimbursements (not taxed)", net: "Net pay", ptoLeft: "Paid time off left: {1} hours", contractorNote: "No taxes were withheld. Contractors pay their own taxes.", estimateNote: "Tax amounts are estimates from the information on file. Check them with your payroll adviser." },
+  es: { invoice: "FACTURA", po: "OC", balanceDue: "Saldo pendiente", billTo: "FACTURAR A", issued: "EMITIDA", due: "VENCE", description: "DESCRIPCIÓN", qty: "CANT.", rate: "PRECIO", amount: "IMPORTE", continued: "Continúa en la página siguiente", subtotal: "Subtotal", tax: "Impuesto", salesTax: "Impuesto sobre las ventas", vat: "IVA", gst: "GST", total: "Total", paid: "Pagado", thanks: "Gracias por su preferencia.", made: "Hecho con Simple Accountz", stub: "Recibo de nómina", earningsStatement: "Recibo de salario", paymentStatement: "Comprobante de pago", paidOn: "Pagado el", period: "Período", to: "a", thisPeriod: "Este período", ytd: "En el año", earnings: "Ingresos", payment: "Pago", salary: "Salario", regular: "Normal ({1} horas)", overtime: "Horas extra ({1} horas a 1,5x)", pto: "Tiempo libre pagado ({1} horas)", bonus: "Bono", gross: "Pago bruto", deductions: "Impuestos y deducciones", fit: "Impuesto federal sobre la renta", ss: "Seguro Social", social: "Cotizaciones sociales", medicare: "Medicare", stateTax: "Impuesto estatal sobre la renta", incomeTax: "Impuesto sobre la renta", retirement: "Jubilación (antes de impuestos)", health: "Beneficios de salud (antes de impuestos)", reimb: "Reembolsos (no gravados)", net: "Pago neto", ptoLeft: "Tiempo libre pagado restante: {1} horas", contractorNote: "No se retuvieron impuestos. Los contratistas pagan sus propios impuestos.", estimateNote: "Los importes de impuestos son estimaciones con la información registrada. Revísalos con tu asesor de nómina." },
+  fr: { invoice: "FACTURE", po: "BC", balanceDue: "Solde dû", billTo: "FACTURER À", issued: "ÉMISE", due: "ÉCHÉANCE", description: "DESCRIPTION", qty: "QTÉ", rate: "PRIX", amount: "MONTANT", continued: "Suite à la page suivante", subtotal: "Sous-total", tax: "Taxe", salesTax: "Taxe de vente", vat: "TVA", gst: "TPS", total: "Total", paid: "Payé", thanks: "Merci de votre confiance.", made: "Réalisé avec Simple Accountz", stub: "Bulletin de paie", earningsStatement: "Bulletin de salaire", paymentStatement: "Relevé de paiement", paidOn: "Payé le", period: "Période", to: "au", thisPeriod: "Cette période", ytd: "Cumul annuel", earnings: "Gains", payment: "Paiement", salary: "Salaire", regular: "Heures normales ({1} heures)", overtime: "Heures supplémentaires ({1} heures à 1,5x)", pto: "Congés payés ({1} heures)", bonus: "Prime", gross: "Salaire brut", deductions: "Impôts et retenues", fit: "Impôt fédéral sur le revenu", ss: "Sécurité sociale (États-Unis)", social: "Cotisations sociales", medicare: "Medicare", stateTax: "Impôt sur le revenu de l’État", incomeTax: "Impôt sur le revenu", retirement: "Retraite (avant impôt)", health: "Avantages santé (avant impôt)", reimb: "Remboursements (non imposés)", net: "Salaire net", ptoLeft: "Congés payés restants : {1} heures", contractorNote: "Aucun impôt retenu. Les prestataires paient leurs propres impôts.", estimateNote: "Les montants d’impôt sont des estimations d’après les informations enregistrées. Vérifiez-les avec votre conseiller en paie." },
+  pt: { invoice: "FATURA", po: "PC", balanceDue: "Saldo devedor", billTo: "COBRAR DE", issued: "EMITIDA", due: "VENCIMENTO", description: "DESCRIÇÃO", qty: "QTD.", rate: "VALOR UNIT.", amount: "VALOR", continued: "Continua na próxima página", subtotal: "Subtotal", tax: "Imposto", salesTax: "Imposto sobre vendas", vat: "IVA", gst: "GST", total: "Total", paid: "Pago", thanks: "Obrigado pela preferência.", made: "Feito com Simple Accountz", stub: "Holerite", earningsStatement: "Demonstrativo de pagamento", paymentStatement: "Comprovante de pagamento", paidOn: "Pago em", period: "Período", to: "a", thisPeriod: "Este período", ytd: "No ano", earnings: "Proventos", payment: "Pagamento", salary: "Salário", regular: "Normal ({1} horas)", overtime: "Horas extras ({1} horas a 1,5x)", pto: "Folga remunerada ({1} horas)", bonus: "Bônus", gross: "Salário bruto", deductions: "Impostos e descontos", fit: "Imposto de renda federal", ss: "Seguro Social", social: "Contribuições sociais", medicare: "Medicare", stateTax: "Imposto de renda estadual", incomeTax: "Imposto de renda", retirement: "Aposentadoria (antes dos impostos)", health: "Benefícios de saúde (antes dos impostos)", reimb: "Reembolsos (não tributados)", net: "Salário líquido", ptoLeft: "Folga remunerada restante: {1} horas", contractorNote: "Nenhum imposto foi retido. Prestadores pagam seus próprios impostos.", estimateNote: "Os valores de impostos são estimativas com base nas informações cadastradas. Confira com seu consultor de folha." },
+  de: { invoice: "RECHNUNG", po: "Bestellnr.", balanceDue: "Offener Betrag", billTo: "RECHNUNG AN", issued: "AUSGESTELLT", due: "FÄLLIG", description: "BESCHREIBUNG", qty: "MENGE", rate: "PREIS", amount: "BETRAG", continued: "Fortsetzung auf der nächsten Seite", subtotal: "Zwischensumme", tax: "Steuer", salesTax: "Umsatzsteuer", vat: "MwSt.", gst: "GST", total: "Summe", paid: "Bezahlt", thanks: "Vielen Dank für Ihren Auftrag.", made: "Erstellt mit Simple Accountz", stub: "Gehaltsabrechnung", earningsStatement: "Verdienstabrechnung", paymentStatement: "Zahlungsnachweis", paidOn: "Bezahlt am", period: "Zeitraum", to: "bis", thisPeriod: "Dieser Zeitraum", ytd: "Seit Jahresbeginn", earnings: "Bezüge", payment: "Zahlung", salary: "Gehalt", regular: "Regulär ({1} Stunden)", overtime: "Überstunden ({1} Stunden zu 1,5x)", pto: "Bezahlter Urlaub ({1} Stunden)", bonus: "Bonus", gross: "Bruttolohn", deductions: "Steuern und Abzüge", fit: "Bundeseinkommensteuer", ss: "Sozialversicherung (USA)", social: "Sozialabgaben", medicare: "Medicare", stateTax: "Einkommensteuer des Bundesstaats", incomeTax: "Einkommensteuer", retirement: "Altersvorsorge (vor Steuern)", health: "Gesundheitsleistungen (vor Steuern)", reimb: "Erstattungen (steuerfrei)", net: "Nettolohn", ptoLeft: "Verbleibender bezahlter Urlaub: {1} Stunden", contractorNote: "Es wurden keine Steuern einbehalten. Auftragnehmer zahlen ihre Steuern selbst.", estimateNote: "Steuerbeträge sind Schätzungen anhand der hinterlegten Angaben. Prüfe sie mit deinem Lohnberater." },
+  zh: { invoice: "发票", po: "采购单号", balanceDue: "应付余额", billTo: "开票给", issued: "开具日期", due: "到期日", description: "描述", qty: "数量", rate: "单价", amount: "金额", continued: "续下页", subtotal: "小计", tax: "税", salesTax: "销售税", vat: "增值税", gst: "商品及服务税", total: "总计", paid: "已付款", thanks: "感谢惠顾。", made: "由 Simple Accountz 制作", stub: "工资单", earningsStatement: "工资明细", paymentStatement: "付款凭证", paidOn: "发薪日期", period: "期间", to: "至", thisPeriod: "本期", ytd: "年初至今", earnings: "收入", payment: "付款", salary: "薪水", regular: "正常工时（{1} 小时）", overtime: "加班（{1} 小时，1.5 倍）", pto: "带薪休假（{1} 小时）", bonus: "奖金", gross: "税前工资", deductions: "税款和扣除", fit: "联邦所得税", ss: "社会保障税", social: "社保缴费", medicare: "联邦医疗保险", stateTax: "州所得税", incomeTax: "所得税", retirement: "退休金（税前）", health: "健康福利（税前）", reimb: "报销（免税）", net: "实发工资", ptoLeft: "剩余带薪休假：{1} 小时", contractorNote: "未预扣税款。承包商自行缴税。", estimateNote: "税额是根据存档信息的估算。请与你的薪资顾问核对。" }
+};
+
+function docWords(lang) { return DOC_WORDS[lang] || DOC_WORDS.en; }
+const fill = (template, value) => String(template).replace("{1}", value);
+// A short date (Nov 18) in the document's language and region.
+function docDate(iso, locale) {
+  const parts = String(iso || "").split("-").map(Number);
+  if (parts.length !== 3 || parts.some(isNaN)) return String(iso || "");
+  if (!locale || /^en(-US)?$/.test(locale)) return prettyDate(iso);
+  try { return new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])).toLocaleDateString(locale, { month: "short", day: "numeric", timeZone: "UTC" }); } catch (error) { return prettyDate(iso); }
+}
+// The tax's name on a document: the usual names are translated; any other name is kept as written.
+function docTaxLabel(label, words) {
+  const l = String(label || "Tax");
+  return l === "Sales tax" ? words.salesTax : l === "VAT" ? words.vat : l === "GST" ? words.gst : l === "Tax" ? words.tax : l;
+}
+
+function invoiceView(doc, businessName, taxLabel, lang, locale) {
+  const words = docWords(lang);
   const calc = calculateDocument(doc);
   const currency = doc.currency || "USD";
   const lines = calc.ok ? calc.lines.map((line) => ({
@@ -1893,7 +1919,10 @@ function invoiceView(doc, businessName, taxLabel) {
     due: doc.due || "",
     lines,
     subtotal: formatMoney(calc.ok ? calc.subtotalMinor : 0, currency),
-    taxLabel: taxLabel || "Tax",
+    taxLabel: docTaxLabel(taxLabel, words),
+    words,
+    lang: DOC_WORDS[lang] ? lang : "en",
+    locale: locale || "",
     tax: formatMoney(calc.ok ? calc.taxMinor : 0, currency),
     total: formatMoney(calc.ok ? calc.totalMinor : (doc.totalMinor || 0), currency),
     paid: paid ? formatMoney(paid, currency) : "",
@@ -1903,7 +1932,18 @@ function invoiceView(doc, businessName, taxLabel) {
 
 // ---- PDF (written by hand: no library, works offline) ----
 // Standard Helvetica with WinAnsi encoding. Characters it cannot show become "?".
-const WIN_ANSI = { "€": 128, "‚": 130, "„": 132, "…": 133, "‘": 145, "’": 146, "“": 147, "”": 148, "•": 149, "–": 150, "—": 151, "™": 153 };
+const WIN_ANSI = { "€": 128, "‚": 130, "ƒ": 131, "„": 132, "…": 133, "†": 134, "‡": 135, "ˆ": 136, "‰": 137, "Š": 138, "‹": 139, "Œ": 140, "Ž": 142, "‘": 145, "’": 146, "“": 147, "”": 148, "•": 149, "–": 150, "—": 151, "˜": 152, "™": 153, "š": 154, "›": 155, "œ": 156, "ž": 158, "Ÿ": 159 };
+
+// True when the built-in PDF fonts can show every character, so the PDF can be plain, searchable
+// text. Anything else (Chinese, Arabic, a client's name in another script) is drawn as a picture.
+function pdfCanEncode(text) {
+  for (const ch of String(text == null ? "" : text).replace(/[₦₹₱₩₫₺₴₸₽₪₵₲₡₭₮₼₾৳฿៛]/g, "")) {
+    const code = ch.codePointAt(0);
+    if ((code >= 32 && code <= 126) || (code >= 160 && code <= 255) || code === 9 || code === 10 || code === 13 || WIN_ANSI[ch]) continue;
+    return false;
+  }
+  return true;
+}
 
 // Currency signs the built-in PDF fonts cannot draw are written as the code.
 const PDF_CURRENCY_SIGNS = { "₦": "NGN ", "₹": "INR ", "₱": "PHP ", "₩": "KRW ", "₫": "VND ", "₺": "TRY ", "₴": "UAH ", "₸": "KZT ", "₽": "RUB ", "₪": "ILS ", "₵": "GHS ", "₲": "PYG ", "₡": "CRC ", "₭": "LAK ", "₮": "MNT ", "₼": "AZN ", "₾": "GEL ", "৳": "BDT ", "฿": "THB ", "៛": "KHR " };
@@ -1938,64 +1978,103 @@ function pdfTextWidth(text, size, bold) {
   return units * size / 1000;
 }
 
-function pdfClip(text, size, bold, width) {
-  let t = String(text || "");
-  while (t.length > 1 && pdfTextWidth(t, size, bold) > width) t = t.slice(0, -2) + "…";
-  return t;
-}
-
-function invoicePdf(view) {
-  const W = 612;
-  const H = 792;
-  const M = 48;
+// A page drawer for PDF text. The layouts below only ever call these methods, so the browser can
+// hand them a canvas drawer instead for text the built-in fonts cannot show.
+function pdfTextPen(W, H) {
   const pages = [];
   let ops = [];
   const rgb = (c) => (c[0] / 255).toFixed(3) + " " + (c[1] / 255).toFixed(3) + " " + (c[2] / 255).toFixed(3);
-  const rect = (x, y, w, h, c) => ops.push(rgb(c) + " rg " + x + " " + y + " " + w + " " + h + " re f");
-  const text = (x, y, value, size, bold, c, align) => {
-    const t = String(value == null ? "" : value);
-    const tx = align === "right" ? x - pdfTextWidth(t, size, bold) : x;
-    ops.push("BT " + rgb(c || [14, 15, 12]) + " rg /" + (bold ? "F2" : "F1") + " " + size + " Tf " + tx.toFixed(1) + " " + y.toFixed(1) + " Td (" + pdfString(t) + ") Tj ET");
+  return {
+    measure: (t, size, bold) => pdfTextWidth(t, size, bold),
+    rect: (x, y, w, h, c) => ops.push(rgb(c) + " rg " + x + " " + y + " " + w + " " + h + " re f"),
+    text: (x, y, value, size, bold, c, align) => {
+      const t = String(value == null ? "" : value);
+      const tx = align === "right" ? x - pdfTextWidth(t, size, bold) : x;
+      ops.push("BT " + rgb(c || [14, 15, 12]) + " rg /" + (bold ? "F2" : "F1") + " " + size + " Tf " + tx.toFixed(1) + " " + y.toFixed(1) + " Td (" + pdfString(t) + ") Tj ET");
+    },
+    rule: (x1, y, x2) => ops.push("0.890 0.902 0.878 RG 0.8 w " + x1 + " " + y + " m " + x2 + " " + y + " l S"),
+    newPage: () => { pages.push(ops); ops = []; },
+    finish: () => { pages.push(ops); return assemblePdf(pages, W, H); }
   };
-  const line = (y) => ops.push("0.890 0.902 0.878 RG 0.8 w " + M + " " + y + " m " + (W - M) + " " + y + " l S");
+}
+
+const penClip = (pen, text, size, bold, width) => {
+  let t = String(text || "");
+  while (t.length > 1 && pen.measure(t, size, bold) > width) t = t.slice(0, -2) + "\u2026";
+  return t;
+};
+
+// A PDF made of page pictures (JPEG, as binary strings), for writing the built-in fonts cannot show.
+function imagePdf(jpegs, W, H, pixelW, pixelH) {
+  const objects = ["<< /Type /Catalog /Pages 2 0 R >>", ""];
+  const kids = [];
+  jpegs.forEach((jpeg, i) => {
+    const base = 3 + i * 3;
+    kids.push(base + " 0 R");
+    const draw = "q " + W + " 0 0 " + H + " 0 0 cm /Im" + i + " Do Q";
+    objects.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + W + " " + H + "] /Resources << /XObject << /Im" + i + " " + (base + 1) + " 0 R >> >> /Contents " + (base + 2) + " 0 R >>");
+    objects.push("<< /Type /XObject /Subtype /Image /Width " + pixelW + " /Height " + pixelH + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + jpeg.length + " >>\nstream\n" + jpeg + "\nendstream");
+    objects.push("<< /Length " + draw.length + " >>\nstream\n" + draw + "\nendstream");
+  });
+  objects[1] = "<< /Type /Pages /Kids [" + kids.join(" ") + "] /Count " + jpegs.length + " >>";
+  let out = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
+  const offsets = [];
+  objects.forEach((body, i) => { offsets.push(out.length); out += (i + 1) + " 0 obj\n" + body + "\nendobj\n"; });
+  const xref = out.length;
+  out += "xref\n0 " + (objects.length + 1) + "\n0000000000 65535 f \n";
+  offsets.forEach((offset) => { out += String(offset).padStart(10, "0") + " 00000 n \n"; });
+  out += "trailer\n<< /Size " + (objects.length + 1) + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n";
+  return out;
+}
+
+function invoicePdf(view, givenPen) {
+  const W = 612;
+  const H = 792;
+  const M = 48;
+  const pen = givenPen || pdfTextPen(W, H);
+  const w = view.words || DOC_WORDS.en;
+  const date = (iso) => docDate(iso, view.locale);
+  const rect = (x, y, wd, h, c) => pen.rect(x, y, wd, h, c);
+  const text = (x, y, value, size, bold, c, align) => pen.text(x, y, value, size, bold, c, align);
+  const clip = (t, size, bold, width) => penClip(pen, t, size, bold, width);
+  const line = (y) => pen.rule(M, y, W - M);
   const forest = [22, 51, 0];
   const lime = [180, 255, 106];
   const slate = [79, 82, 78];
 
   // Header band
   rect(0, H - 120, W, 120, forest);
-  text(M, H - 62, pdfClip(view.business, 22, true, 330), 22, true, [255, 255, 255]);
-  text(M, H - 86, "INVOICE " + view.number + (view.poNumber ? "  \u00b7  PO " + view.poNumber : ""), 11, true, lime);
+  text(M, H - 62, clip(view.business, 22, true, 330), 22, true, [255, 255, 255]);
+  text(M, H - 86, w.invoice + " " + view.number + (view.poNumber ? "  \u00b7  " + w.po + " " + view.poNumber : ""), 11, true, lime);
   text(W - M, H - 62, view.balance, 22, true, [255, 255, 255], "right");
-  text(W - M, H - 86, "Balance due", 11, false, lime, "right");
+  text(W - M, H - 86, w.balanceDue, 11, false, lime, "right");
 
   let y = H - 160;
-  text(M, y, "BILL TO", 9, true, slate);
-  text(340, y, "ISSUED", 9, true, slate);
-  text(460, y, "DUE", 9, true, slate);
+  text(M, y, w.billTo, 9, true, slate);
+  text(340, y, w.issued, 9, true, slate);
+  text(460, y, w.due, 9, true, slate);
   y -= 18;
-  text(M, y, pdfClip(view.client, 13, true, 270), 13, true);
-  text(340, y, prettyDate(view.issued) || "—", 12, false);
-  text(460, y, prettyDate(view.due) || "—", 12, false);
-  [view.address, view.email, view.phone].filter(Boolean).forEach((extra) => { y -= 16; text(M, y, pdfClip(extra, 11, false, 270), 11, false, slate); });
+  text(M, y, clip(view.client, 13, true, 270), 13, true);
+  text(340, y, date(view.issued) || "\u2014", 12, false);
+  text(460, y, date(view.due) || "\u2014", 12, false);
+  [view.address, view.email, view.phone].filter(Boolean).forEach((extra) => { y -= 16; text(M, y, clip(extra, 11, false, 270), 11, false, slate); });
 
   const tableHead = (top) => {
     rect(M, top - 6, W - M * 2, 24, [238, 241, 236]);
-    text(M + 10, top + 2, "DESCRIPTION", 9, true, slate);
-    text(380, top + 2, "QTY", 9, true, slate, "right");
-    text(470, top + 2, "RATE", 9, true, slate, "right");
-    text(W - M - 10, top + 2, "AMOUNT", 9, true, slate, "right");
+    text(M + 10, top + 2, w.description, 9, true, slate);
+    text(380, top + 2, w.qty, 9, true, slate, "right");
+    text(470, top + 2, w.rate, 9, true, slate, "right");
+    text(W - M - 10, top + 2, w.amount, 9, true, slate, "right");
     return top - 30;
   };
   y = tableHead(y - 44);
   view.lines.forEach((row) => {
     if (y < 150) {
-      text(W - M, 40, "Continued on the next page", 9, false, slate, "right");
-      pages.push(ops);
-      ops = [];
+      text(W - M, 40, w.continued, 9, false, slate, "right");
+      pen.newPage();
       y = tableHead(H - 70);
     }
-    text(M + 10, y, pdfClip(row.name, 11, false, 250), 11, false);
+    text(M + 10, y, clip(row.name, 11, false, 250), 11, false);
     text(380, y, row.qty, 11, false, null, "right");
     text(470, y, row.rate, 11, false, null, "right");
     text(W - M - 10, y, row.amount, 11, false, null, "right");
@@ -2009,31 +2088,32 @@ function invoicePdf(view) {
     text(W - M - 10, y, value, strong ? 12 : 11, strong, null, "right");
     y -= strong ? 22 : 18;
   };
-  totalRow("Subtotal", view.subtotal);
+  totalRow(w.subtotal, view.subtotal);
   totalRow(view.taxLabel, view.tax);
-  totalRow("Total", view.total, true);
-  if (view.paid) totalRow("Paid", view.paid);
+  totalRow(w.total, view.total, true);
+  if (view.paid) totalRow(w.paid, view.paid);
   y -= 10;
   rect(300, y - 12, W - M - 300, 32, forest);
-  text(316, y, "Balance due", 12, true, lime);
+  text(316, y, w.balanceDue, 12, true, lime);
   text(W - M - 10, y, view.balance, 13, true, [255, 255, 255], "right");
 
   if (view.notes) {
-    const words = String(view.notes).split(/\s+/);
+    // Words split on spaces; writing without spaces (Chinese, Japanese) wraps by character.
+    const spaced = /\s/.test(String(view.notes).trim());
+    const words = spaced ? String(view.notes).split(/\s+/) : Array.from(String(view.notes));
     const noteLines = [];
     let current = "";
     words.forEach((word) => {
-      const tried = current ? current + " " + word : word;
-      if (pdfTextWidth(tried, 10, false) > W - M * 2 && current) { noteLines.push(current); current = word; }
+      const tried = current ? current + (spaced ? " " : "") + word : word;
+      if (pen.measure(tried, 10, false) > W - M * 2 && current) { noteLines.push(current); current = word; }
       else current = tried;
     });
     if (current) noteLines.push(current);
     noteLines.slice(0, 4).forEach((lineText, i) => text(M, 86 - i * 13, lineText, 10, false, slate));
   }
-  text(M, 56, "Thank you for your business.", 11, false, slate);
-  text(W - M, 56, "Made with Simple Accountz", 9, false, slate, "right");
-  pages.push(ops);
-  return assemblePdf(pages, W, H);
+  text(M, 56, w.thanks, 11, false, slate);
+  text(W - M, 56, w.made, 9, false, slate, "right");
+  return pen.finish();
 }
 
 // Assembles pages of drawing commands into a PDF file. Objects: 1 catalog, 2 pages, 3 F1, 4 F2,
@@ -2082,6 +2162,99 @@ function printLink(view, base) {
   return (base || "https://simpleaccountz.com/print.html") + "#d=" + b64;
 }
 
+// ---- Updates from the assistant: the person's choice, kept with the books ----
+// The updates job (server/digest.ts) reads this every hour and writes the update in these words.
+const DIGEST_WORDS = {
+ "en": {
+  "subject": "Your Simple Accountz update",
+  "tx": "{n} new bank transactions",
+  "tx1": "1 new bank transaction",
+  "flow": "{out} went out and {in} came in.",
+  "balances": "Balances",
+  "overdue": "{n} overdue invoices: {amt} owed to you.",
+  "overdue1": "1 overdue invoice: {amt} owed to you.",
+  "did": "What your assistant did",
+  "open": "Open Simple Accountz: https://simpleaccountz.com/app.html",
+  "why": "You chose these updates in Simple Accountz. Change or stop them under Settings, Updates from your assistant."
+ },
+ "es": {
+  "subject": "Tu resumen de Simple Accountz",
+  "tx": "{n} movimientos bancarios nuevos",
+  "tx1": "1 movimiento bancario nuevo",
+  "flow": "Salieron {out} y entraron {in}.",
+  "balances": "Saldos",
+  "overdue": "{n} facturas vencidas: te deben {amt}.",
+  "overdue1": "1 factura vencida: te deben {amt}.",
+  "did": "Lo que hizo tu asistente",
+  "open": "Abre Simple Accountz: https://simpleaccountz.com/app.html",
+  "why": "Elegiste estos avisos en Simple Accountz. Cámbialos o desactívalos en Ajustes, Avisos de tu asistente."
+ },
+ "fr": {
+  "subject": "Votre point Simple Accountz",
+  "tx": "{n} nouvelles opérations bancaires",
+  "tx1": "1 nouvelle opération bancaire",
+  "flow": "{out} sont sortis et {in} sont entrés.",
+  "balances": "Soldes",
+  "overdue": "{n} factures en retard : {amt} vous est dû.",
+  "overdue1": "1 facture en retard : {amt} vous est dû.",
+  "did": "Ce qu’a fait votre assistant",
+  "open": "Ouvrez Simple Accountz : https://simpleaccountz.com/app.html",
+  "why": "Vous avez choisi ces nouvelles dans Simple Accountz. Modifiez-les ou arrêtez-les dans Réglages, Nouvelles de votre assistant."
+ },
+ "pt": {
+  "subject": "Seu resumo da Simple Accountz",
+  "tx": "{n} transações bancárias novas",
+  "tx1": "1 transação bancária nova",
+  "flow": "Saíram {out} e entraram {in}.",
+  "balances": "Saldos",
+  "overdue": "{n} faturas vencidas: devem {amt} a você.",
+  "overdue1": "1 fatura vencida: devem {amt} a você.",
+  "did": "O que seu assistente fez",
+  "open": "Abra a Simple Accountz: https://simpleaccountz.com/app.html",
+  "why": "Você escolheu estes avisos na Simple Accountz. Altere ou desligue em Ajustes, Avisos do seu assistente."
+ },
+ "de": {
+  "subject": "Dein Simple Accountz-Überblick",
+  "tx": "{n} neue Bankumsätze",
+  "tx1": "1 neuer Bankumsatz",
+  "flow": "{out} gingen raus, {in} kamen rein.",
+  "balances": "Kontostände",
+  "overdue": "{n} überfällige Rechnungen: dir werden {amt} geschuldet.",
+  "overdue1": "1 überfällige Rechnung: dir werden {amt} geschuldet.",
+  "did": "Was dein Assistent erledigt hat",
+  "open": "Simple Accountz öffnen: https://simpleaccountz.com/app.html",
+  "why": "Du hast diese Nachrichten in Simple Accountz gewählt. Ändere oder beende sie unter Einstellungen, Nachrichten von deinem Assistenten."
+ },
+ "zh": {
+  "subject": "你的 Simple Accountz 动态",
+  "tx": "{n} 笔新的银行交易",
+  "tx1": "1 笔新的银行交易",
+  "flow": "支出 {out}，收入 {in}。",
+  "balances": "余额",
+  "overdue": "{n} 张逾期发票：别人欠你 {amt}。",
+  "overdue1": "1 张逾期发票：别人欠你 {amt}。",
+  "did": "助手为你做了什么",
+  "open": "打开 Simple Accountz：https://simpleaccountz.com/app.html",
+  "why": "这些通知是你在 Simple Accountz 中选择的。可在“设置 > 助手通知”中更改或关闭。"
+ }
+};
+const NOTIFY_FREQUENCIES = ["instant", "daily", "weekly"];
+
+function digestWords(lang) { return Object.assign({}, DIGEST_WORDS.en, DIGEST_WORDS[lang] || {}); }
+
+function cleanNotifyPrefs(raw) {
+  const n = raw && typeof raw === "object" ? raw : {};
+  const words = {};
+  if (n.words && typeof n.words === "object") Object.keys(DIGEST_WORDS.en).forEach((k) => { if (typeof n.words[k] === "string") words[k] = n.words[k].replace(/[<>]/g, "").slice(0, 300); });
+  return {
+    push: n.push === true, email: n.email === true,
+    frequency: NOTIFY_FREQUENCIES.indexOf(n.frequency) !== -1 ? n.frequency : "daily",
+    hour: Number.isInteger(n.hour) && n.hour >= 0 && n.hour <= 23 ? n.hour : 8,
+    tz: String(n.tz || "").slice(0, 64), locale: /^[a-z]{2}(-[A-Z]{2})?$/.test(String(n.locale || "")) ? n.locale : "en-US",
+    words, updated: Number(n.updated) || 0
+  };
+}
+
 function emptyBooks() {
   return {
     version: 1,
@@ -2101,7 +2274,8 @@ function emptyBooks() {
     jobs: [],
     payPeople: [],
     payRuns: [],
-    paySettings: cleanPaySettings(null)
+    paySettings: cleanPaySettings(null),
+    notifyPrefs: cleanNotifyPrefs(null)
   };
 }
 
@@ -2126,7 +2300,8 @@ function serializeBooks(state) {
     jobs: cleanJobs(s.jobs),
     payPeople: cleanPayPeople(s.payPeople),
     payRuns: cleanPayRuns(s.payRuns),
-    paySettings: cleanPaySettings(s.paySettings)
+    paySettings: cleanPaySettings(s.paySettings),
+    notifyPrefs: cleanNotifyPrefs(s.notifyPrefs)
   });
 }
 
@@ -2155,7 +2330,8 @@ function restoreBooks(text) {
     jobs: cleanJobs(raw.jobs),
     payPeople: cleanPayPeople(raw.payPeople),
     payRuns: cleanPayRuns(raw.payRuns),
-    paySettings: cleanPaySettings(raw.paySettings)
+    paySettings: cleanPaySettings(raw.paySettings),
+    notifyPrefs: cleanNotifyPrefs(raw.notifyPrefs)
   };
 }
 
@@ -2243,7 +2419,9 @@ function mergeBooks(local, server) {
     jobs: withoutDeleted(mergeJobs(mine.jobs, theirs.jobs), deleted),
     payPeople: withoutDeleted(mergePayPeople(mine.payPeople, theirs.payPeople), deleted),
     payRuns: withoutDeleted(cleanPayRuns(unionById(mine.payRuns, theirs.payRuns)), deleted),
-    paySettings: cleanPaySettings(mine.paySettings)
+    paySettings: cleanPaySettings(mine.paySettings),
+    // The newer choice wins, whichever device made it.
+    notifyPrefs: cleanNotifyPrefs((theirs.notifyPrefs && theirs.notifyPrefs.updated > ((mine.notifyPrefs && mine.notifyPrefs.updated) || 0)) ? theirs.notifyPrefs : mine.notifyPrefs)
   };
 }
 
@@ -3400,10 +3578,17 @@ const AUTO_CATEGORY_RULES = [
   [/phone|internet|electric|water|utility/i, "Utilities"]
 ];
 
+// Short dates inside sentences follow the person's language once the app sets it (English by default).
+let textLocale = "";
+function setTextLocale(locale) { textLocale = /^[a-z]{2}(-[A-Z]{2})?$/.test(String(locale || "")) && !/^en(-US)?$/.test(locale) ? locale : ""; }
+
 function prettyDate(iso) {
   const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const parts = String(iso || "").split("-").map(Number);
   if (parts.length !== 3 || parts.some(isNaN)) return String(iso || "");
+  if (textLocale) {
+    try { return new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])).toLocaleDateString(textLocale, { month: "short", day: "numeric", timeZone: "UTC" }); } catch (error) { /* English below */ }
+  }
   return months[parts[1] - 1] + " " + parts[2];
 }
 
@@ -4807,53 +4992,52 @@ function payrollYearEnd(people, runs, year, country) {
 }
 
 // A one-page pay stub as a PDF.
-function payStubPdf(view) {
+function payStubPdf(view, givenPen) {
   const v = view || {};
   const W = 612, H = 792, M = 48;
-  const ops = [];
+  const pen = givenPen || pdfTextPen(W, H);
+  const w = v.words || DOC_WORDS.en;
+  const date = (iso) => docDate(iso, v.locale);
   const money = (minor) => formatMoney(minor || 0, v.currency || "USD");
-  const rgb = (c) => (c[0] / 255).toFixed(3) + " " + (c[1] / 255).toFixed(3) + " " + (c[2] / 255).toFixed(3);
-  const text = (x, y, value, size, bold, c, align) => {
-    const t = String(value == null ? "" : value);
-    const tx = align === "right" ? x - pdfTextWidth(t, size, bold) : x;
-    ops.push("BT " + rgb(c || [14, 15, 12]) + " rg /" + (bold ? "F2" : "F1") + " " + size + " Tf " + tx.toFixed(1) + " " + y.toFixed(1) + " Td (" + pdfString(t) + ") Tj ET");
-  };
-  const rule = (y) => ops.push("0.890 0.902 0.878 RG 0.8 w " + M + " " + y + " m " + (W - M) + " " + y + " l S");
+  const text = (x, y, value, size, bold, c, align) => pen.text(x, y, value, size, bold, c, align);
+  const rule = (y) => pen.rule(M, y, W - M);
   const slate = [90, 98, 92];
-  ops.push(rgb([22, 51, 0]) + " rg 0 " + (H - 96) + " " + W + " 96 re f");
-  text(M, H - 52, pdfClip(v.business || "Pay stub", 20, true, 340), 20, true, [255, 255, 255]);
-  text(M, H - 74, v.kind === "contractor" ? "Payment statement" : "Earnings statement", 11, false, [180, 255, 106]);
-  text(W - M, H - 52, "Paid " + (v.payDate || ""), 12, true, [255, 255, 255], "right");
-  text(W - M, H - 74, "Period " + (v.periodStart || "") + " to " + (v.periodEnd || ""), 10, false, [255, 255, 255], "right");
+  pen.rect(0, H - 96, W, 96, [22, 51, 0]);
+  text(M, H - 52, penClip(pen, v.business || w.stub, 20, true, 330), 20, true, [255, 255, 255]);
+  text(M, H - 74, v.kind === "contractor" ? w.paymentStatement : w.earningsStatement, 11, false, [180, 255, 106]);
+  text(W - M, H - 52, w.paidOn + " " + (date(v.payDate) || ""), 12, true, [255, 255, 255], "right");
+  text(W - M, H - 74, w.period + " " + (date(v.periodStart) || "") + " " + w.to + " " + (date(v.periodEnd) || ""), 10, false, [255, 255, 255], "right");
   let y = H - 130;
-  text(M, y, pdfClip(v.name || "", 14, true, 300), 14, true);
-  if (v.title) text(M, y - 16, pdfClip(v.title, 10, false, 300), 10, false, slate);
+  text(M, y, penClip(pen, v.name || "", 14, true, 300), 14, true);
+  if (v.title) text(M, y - 16, penClip(pen, v.title, 10, false, 300), 10, false, slate);
   y -= 46;
-  const head = (label) => { text(M, y, label, 11, true); text(W - M - 120, y, "This period", 9, true, slate, "right"); text(W - M, y, "Year to date", 9, true, slate, "right"); y -= 8; rule(y); y -= 16; };
+  const head = (label) => { text(M, y, label, 11, true); text(W - M - 120, y, w.thisPeriod, 9, true, slate, "right"); text(W - M, y, w.ytd, 9, true, slate, "right"); y -= 8; rule(y); y -= 16; };
   const row = (label, now, ytd) => { text(M, y, label, 10, false); text(W - M - 120, y, money(now), 10, false, null, "right"); text(W - M, y, ytd == null ? "" : money(ytd), 10, false, slate, "right"); y -= 16; };
-  head("Earnings");
+  head(w.earnings);
   (v.earnings || []).forEach((e) => row(e.label, e.minor, e.ytdMinor));
-  row("Gross pay", v.grossMinor, v.ytd && v.ytd.grossMinor);
+  row(w.gross, v.grossMinor, v.ytd && v.ytd.grossMinor);
   y -= 10;
   if ((v.deductions || []).length) {
-    head("Taxes and deductions");
+    head(w.deductions);
     v.deductions.forEach((d) => row(d.label, d.minor, d.ytdMinor));
     y -= 10;
   }
-  if (v.reimburseMinor) { row("Reimbursements (not taxed)", v.reimburseMinor, v.ytd && v.ytd.reimburseMinor); y -= 6; }
+  if (v.reimburseMinor) { row(w.reimb, v.reimburseMinor, v.ytd && v.ytd.reimburseMinor); y -= 6; }
   rule(y + 6);
   y -= 14;
-  text(M, y, "Net pay", 14, true);
+  text(M, y, w.net, 14, true);
   text(W - M, y, money(v.netMinor), 16, true, [0, 107, 58], "right");
   y -= 30;
-  if (v.ptoBalance != null) { text(M, y, "Paid time off left: " + v.ptoBalance + " hours", 10, false, slate); y -= 16; }
-  text(M, 72, v.kind === "contractor" ? "No taxes were withheld. Contractors pay their own taxes." : "Tax amounts are estimates from the information on file. Check them with your payroll adviser.", 9, false, slate);
-  text(W - M, 56, "Made with Simple Accountz", 9, false, slate, "right");
-  return assemblePdf([ops], W, H);
+  if (v.ptoBalance != null) { text(M, y, fill(w.ptoLeft, v.ptoBalance), 10, false, slate); y -= 16; }
+  text(M, 72, v.kind === "contractor" ? w.contractorNote : w.estimateNote, 9, false, slate);
+  text(W - M, 56, w.made, 9, false, slate, "right");
+  return pen.finish();
 }
 
+
 // What a pay stub shows for one person in one run, with year-to-date figures through that run.
-function payStubView(run, personId, people, runs, business) {
+function payStubView(run, personId, people, runs, business, lang, locale) {
+  const w = docWords(lang);
   const r = cleanPayRun(run);
   if (!r) return null;
   const l = r.lines.find((x) => x.personId === personId);
@@ -4864,20 +5048,20 @@ function payStubView(run, personId, people, runs, business) {
   Object.keys(before).forEach((k) => { ytd[k] = before[k] + (l[k] || 0); });
   const earnings = [];
   const deductions = [];
-  if (l.kind === "contractor") earnings.push({ label: "Payment", minor: l.grossMinor - l.bonusMinor, ytdMinor: null });
+  if (l.kind === "contractor") earnings.push({ label: w.payment, minor: l.grossMinor - l.bonusMinor, ytdMinor: null });
   else {
-    if (l.regularMinor) earnings.push({ label: person && person.payType === "salary" ? "Salary" : "Regular (" + (l.hoursCenti / 100) + " hours)", minor: l.regularMinor });
-    if (l.overtimeMinor) earnings.push({ label: "Overtime (" + (l.overtimeCenti / 100) + " hours at 1.5x)", minor: l.overtimeMinor });
-    if (l.ptoMinor) earnings.push({ label: "Paid time off (" + (l.ptoCenti / 100) + " hours)", minor: l.ptoMinor });
+    if (l.regularMinor) earnings.push({ label: person && person.payType === "salary" ? w.salary : fill(w.regular, l.hoursCenti / 100), minor: l.regularMinor });
+    if (l.overtimeMinor) earnings.push({ label: fill(w.overtime, l.overtimeCenti / 100), minor: l.overtimeMinor });
+    if (l.ptoMinor) earnings.push({ label: fill(w.pto, l.ptoCenti / 100), minor: l.ptoMinor });
   }
-  if (l.bonusMinor) earnings.push({ label: "Bonus", minor: l.bonusMinor });
+  if (l.bonusMinor) earnings.push({ label: w.bonus, minor: l.bonusMinor });
   const us = r.country === "US";
-  [["Federal income tax", "fitMinor"], [us ? "Social Security" : "Social contributions", "ssMinor"], ["Medicare", "medicareMinor"], [us ? "State income tax" : "Income tax", "stateMinor"],
-    ["Retirement (pre-tax)", "retirementMinor"], ["Health benefits (pre-tax)", "healthMinor"]].forEach(([label, key]) => {
+  [[w.fit, "fitMinor"], [us ? w.ss : w.social, "ssMinor"], [w.medicare, "medicareMinor"], [us ? w.stateTax : w.incomeTax, "stateMinor"],
+    [w.retirement, "retirementMinor"], [w.health, "healthMinor"]].forEach(([label, key]) => {
     if (l[key]) deductions.push({ label, minor: l[key], ytdMinor: ytd[key] });
   });
   return {
-    business: business || "", name: l.name, title: person ? person.title : "", kind: l.kind, currency: r.currency,
+    business: business || "", name: l.name, title: person ? person.title : "", kind: l.kind, currency: r.currency, words: w, locale: locale || "",
     payDate: r.payDate, periodStart: r.periodStart, periodEnd: r.periodEnd, earnings, deductions,
     grossMinor: l.grossMinor, netMinor: l.netMinor, reimburseMinor: l.reimburseMinor, ytd,
     ptoBalance: person && l.kind !== "contractor" && (person.ptoPer40Centi || person.ptoStartCenti) ? ptoBalanceCenti(person, runs) / 100 : null
@@ -6337,7 +6521,7 @@ const SA = {
   PLAN_ORDER, PLAN_NAMES, PLAN_LIMITS, ADDONS, planLimits, planGate, annualSaving, trialDaysLeft, upgradeCopy,
   PERSONAL_CATEGORIES, BUSINESS_CATEGORIES, FLEXIBLE_CATEGORIES, budgetCategories, guessPersonalCategory, categoryOf, cleanBudget, cleanBudgets, budgetStatus, suggestBudget, findRecurring, goalProgress, budgetCoach, canAfford, mergeBudgets,
   textLooksReadable, mergeScans, scanIsComplete, fixLabelWords, consistentTotal,
-  checkDetails, mapWorld, mapLatLon, fitMap, mapLinks, periodBreakdown, previousBounds, auditBooks, PAY_FREQUENCIES, PAY_FREQUENCY_NAMES, payrollRules, cleanPayPerson, cleanPayPeople, newPayPerson, cleanPayRuns, cleanPaySettings, federalWithholding, payYearToDate, payLine, payRunTotals, createPayRun, payRunTransactions, ptoBalanceCenti, payrollQuarter, payrollDeadlines, payrollYearEnd, payStubPdf, payStubView, payStubName, securityWatch, securityCheckup, scamCheck, merchantKey, categorizeExpenses, answerReport, reportIntent, askPeriod,
+  checkDetails, mapWorld, mapLatLon, fitMap, mapLinks, periodBreakdown, previousBounds, auditBooks, setTextLocale, DIGEST_WORDS, digestWords, cleanNotifyPrefs, DOC_WORDS, docWords, docDate, pdfCanEncode, pdfTextPen, imagePdf, PAY_FREQUENCIES, PAY_FREQUENCY_NAMES, payrollRules, cleanPayPerson, cleanPayPeople, newPayPerson, cleanPayRuns, cleanPaySettings, federalWithholding, payYearToDate, payLine, payRunTotals, createPayRun, payRunTransactions, ptoBalanceCenti, payrollQuarter, payrollDeadlines, payrollYearEnd, payStubPdf, payStubView, payStubName, securityWatch, securityCheckup, scamCheck, merchantKey, categorizeExpenses, answerReport, reportIntent, askPeriod,
   padQuad,
   repairAmounts,
   placeText,
