@@ -1306,7 +1306,8 @@ null,
 "30 Tage voller Coach, Ziele und 12-Monats-Diagramme",
 "1 Rechnung",
 "Steuervorauszahlung (IRS-Formular 1040-ES)",
-"Simple Accountz ist ein Produkt von SJM Enterprises"
+"Simple Accountz ist ein Produkt von SJM Enterprises",
+"Stripe ist für dein Geschäftskonto. Wechsle dorthin und verbinde dann."
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

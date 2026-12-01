@@ -1306,7 +1306,8 @@ null,
 "30 días del asesor completo, metas y gráficos de 12 meses",
 "1 factura",
 "Pago de impuesto estimado (formulario 1040-ES del IRS)",
-"Simple Accountz es de SJM Enterprises"
+"Simple Accountz es de SJM Enterprises",
+"Stripe es para tu cuenta de empresa. Cámbiate a ella y luego conecta."
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

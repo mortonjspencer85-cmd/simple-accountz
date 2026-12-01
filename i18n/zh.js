@@ -1306,7 +1306,8 @@ null,
 "30 天完整顾问、目标和 12 个月图表",
 "1 张发票",
 "预估税款（IRS 1040-ES 表）",
-"Simple Accountz 由 SJM Enterprises 出品"
+"Simple Accountz 由 SJM Enterprises 出品",
+"Stripe 适用于你的企业账户。请先切换到企业账户，再进行连接。"
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

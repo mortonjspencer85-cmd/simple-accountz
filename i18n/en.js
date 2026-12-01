@@ -1308,7 +1308,8 @@ null,
 "30 days of the full coach, goals, and 12-month charts",
 "1 invoice",
 "Estimated tax payment (IRS Form 1040-ES)",
-"Simple Accountz is made by SJM Enterprises"
+"Simple Accountz is made by SJM Enterprises",
+"Stripe is for your business account. Switch to it, then connect."
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

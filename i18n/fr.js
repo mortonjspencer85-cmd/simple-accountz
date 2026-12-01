@@ -1306,7 +1306,8 @@ null,
 "30 jours du coach complet, des objectifs et des graphiques sur 12 mois",
 "1 facture",
 "Acompte d’impôt estimé (formulaire IRS 1040-ES)",
-"Simple Accountz est conçu par SJM Enterprises"
+"Simple Accountz est conçu par SJM Enterprises",
+"Stripe est pour votre compte professionnel. Passez-y, puis connectez."
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

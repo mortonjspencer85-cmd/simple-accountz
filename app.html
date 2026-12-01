@@ -2008,7 +2008,7 @@
         <div class="field biz-only" id="set-region-field" hidden><label id="set-region-label">State</label><select id="set-region" onchange="setTaxRegion(this.value)"></select></div>
         <button class="set-row" onclick="show('region')"><span class="name">Country and currency</span><span class="sub" id="region-sub">United States · USD</span></button>
         <button class="set-row" onclick="show('banks')"><span class="name">Banks and cards</span><span class="sub" id="banks-sub">Business checking and credit</span></button>
-        <button class="set-row live-only biz-only" id="stripe-row" onclick="openStripe()"><span class="name">Get paid by card (Stripe)</span><span class="sub" id="stripe-sub">Not connected · tap to connect your Stripe</span></button>
+        <button class="set-row live-only" id="stripe-row" onclick="openStripe()"><span class="name">Get paid by card (Stripe)</span><span class="sub" id="stripe-sub">Not connected · tap to connect your Stripe</span></button>
         <button class="preview-only set-row biz-only" onclick="show('payments')"><span class="name">Get paid</span><span class="sub">Stripe connected · PayPal off</span></button>
         <button class="preview-only set-row biz-only" onclick="show('paywall')"><span class="name">Plan</span><span class="sub">Plus · 10 invoices a month</span></button>
         <button class="set-row biz-only" onclick="show('taxes')"><span class="name">Tax packet</span><span class="sub">Export for your preparer</span></button>
@@ -9821,6 +9821,7 @@
   async function connectStripe() {
     if (!LIVE) { showPull("This is the design preview. The live app opens Stripe's own sign-in."); return; }
     if (!sync.signedIn || !sync.email) { showPull("Sign in first, so Stripe links to your Simple Accountz account."); return; }
+    if (accountKind !== "business") { showPull("Stripe is for your business account. Switch to it, then connect."); return; }
     if (!stripeReady()) { await loadStripeConfig(); if (!stripeReady()) { showPull("Linking Stripe is being switched on. It will be ready here soon."); return; } }
     if (stripeBusy) return;
     stripeBusy = true;
