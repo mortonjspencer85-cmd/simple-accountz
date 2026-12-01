@@ -3529,10 +3529,11 @@
     renderCashCards();
     try { renderBalances(); } catch (error) {}
     renderLocationRow();
+    const place = placeName(countryCode, regionName);
     document.getElementById("biz-label").textContent = accountKind === "business"
-      ? (LIVE ? bizName() : "Field & Co.") + " · " + regionName
-      : "Personal · " + regionName;
-    document.getElementById("region-sub").textContent = regionName + " · " + businessCurrency;
+      ? (LIVE ? bizName() : "Field & Co.") + " · " + place
+      : "Personal · " + place;
+    document.getElementById("region-sub").textContent = place + " · " + businessCurrency;
     const invoice = docs.find(doc => doc.id === "1042");
     const balance = document.getElementById("editor-balance");
     if (balance && invoice) balance.textContent = SA.formatMoney(SA.balanceOf(invoice), invoice.currency);
@@ -3886,6 +3887,18 @@
     document.getElementById("platform-row").hidden = !canSeePlatform();
     renderPlatform();
     show(canSeePlatform() ? "platform" : "home");
+  }
+
+  // A country's name in the person's language, from the browser's own list; English otherwise.
+  const placeNames = {};
+  function placeName(code, fallback) {
+    const lang = appLanguage();
+    if (lang === "en" || !/^[A-Z]{2}$/.test(String(code || ""))) return fallback;
+    const key = lang + ":" + code;
+    if (!(key in placeNames)) {
+      try { placeNames[key] = new Intl.DisplayNames([appLocale(), lang], { type: "region" }).of(code) || fallback; } catch (error) { placeNames[key] = fallback; }
+    }
+    return placeNames[key];
   }
 
   function setRegion(name, currency, code) {
@@ -10341,6 +10354,11 @@
     if (confirmAction === "change") result = await call("POST", "/api/password/change", { password, newPassword: el("cf-new").value, code });
     if (confirmAction === "totp-setup") result = await call("POST", "/api/totp/setup", { password });
     if (confirmAction === "totp-off") result = await call("POST", "/api/totp/disable", { password, code });
+    // Deleting the account also takes Simple Accountz off the person's own Stripe, while that can still be asked.
+    if (confirmAction === "delete" && stripeState.connected) {
+      await stripeAsk("disconnect");
+      stripeState = SA.cleanStripe({ updated: Date.now() });
+    }
     if (confirmAction === "delete") result = await call("POST", "/api/account/delete", { password, code });
     setBusy("cf-go", false);
     if (!result || result.status !== 200) {
@@ -11708,11 +11726,11 @@
     if (!list) return;
     const q = (document.getElementById("region-search").value || "").trim().toLowerCase();
     list.innerHTML = "";
-    SA.countryList().filter((c) => !q || c.name.toLowerCase().indexOf(q) !== -1 || c.currency.toLowerCase() === q || c.code.toLowerCase() === q)
+    SA.countryList().filter((c) => !q || c.name.toLowerCase().indexOf(q) !== -1 || placeName(c.code, c.name).toLowerCase().indexOf(q) !== -1 || c.currency.toLowerCase() === q || c.code.toLowerCase() === q)
       .forEach((c) => {
         const btn = document.createElement("button");
         btn.className = "choice";
-        btn.textContent = c.name;
+        btn.textContent = placeName(c.code, c.name);
         const sub = document.createElement("span");
         sub.textContent = c.currency + " · " + c.taxName;
         btn.appendChild(sub);

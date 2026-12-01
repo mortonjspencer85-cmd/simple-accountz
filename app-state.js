@@ -4904,7 +4904,7 @@ function periodBreakdown(transactions, period, today, currency, monthCount) {
     const start = monthStart(bounds.end, back);
     const end = back === 0 ? bounds.end : monthEnd(start);
     const totals = sumKind(txs, start, end, currency);
-    months.push(Object.assign({ key: start.slice(0, 7), label: MONTH_NAMES[Number(start.slice(5, 7)) - 1] }, totals));
+    months.push(Object.assign({ key: start.slice(0, 7), label: monthShort(start) }, totals));
   }
   const drives = outs.filter((tx) => tx.mileage);
   return {
@@ -4924,6 +4924,16 @@ function periodBreakdown(transactions, period, today, currency, monthCount) {
 }
 
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// A month's short name in the person's language (Nov, nov., Nov., 11月), English by default.
+function monthShort(iso) {
+  const y = Number(String(iso || "").slice(0, 4));
+  const m = Number(String(iso || "").slice(5, 7));
+  if (!(m >= 1 && m <= 12)) return "";
+  if (textLocale) {
+    try { return new Date(Date.UTC(y || 2026, m - 1, 1)).toLocaleDateString(textLocale, { month: "short", timeZone: "UTC" }); } catch (error) { /* English below */ }
+  }
+  return MONTH_NAMES[m - 1];
+}
 
 // ---- The assistant's own checks: it looks over the books so the owner does not have to ----
 // level: "fixed" (it already put it right), "check" (a person should look), "ok".
@@ -6899,7 +6909,7 @@ const SA = {
   PLAN_ORDER, PLAN_NAMES, PLAN_LIMITS, ADDONS, planLimits, planGate, annualSaving, trialDaysLeft, upgradeCopy,
   PERSONAL_CATEGORIES, BUSINESS_CATEGORIES, FLEXIBLE_CATEGORIES, budgetCategories, guessPersonalCategory, categoryOf, cleanBudget, cleanBudgets, budgetStatus, suggestBudget, findRecurring, goalProgress, budgetCoach, canAfford, mergeBudgets,
   textLooksReadable, mergeScans, scanIsComplete, fixLabelWords, consistentTotal,
-  checkDetails, mapWorld, mapLatLon, fitMap, mapLinks, periodBreakdown, previousBounds, auditBooks, setTextLocale, receiptItems, paymentLabel, receiptExtras, cleanItems, itemsCheck, shopKey, learnedCategory, updateExpense, itemsToText, itemsFromText, cashAndChange, DIGEST_WORDS, digestWords, cleanNotifyPrefs, DOC_WORDS, docWords, printWords, paperFor, docDate, receiptBankMatch, attachReceipt, sameShop, daysApart, cleanStripe, mergeStripe, stripeBookEntries, linkStripePayments, markPayouts, pdfCanEncode, pdfTextPen, imagePdf, PAY_FREQUENCIES, PAY_FREQUENCY_NAMES, payrollRules, cleanPayPerson, cleanPayPeople, newPayPerson, cleanPayRuns, cleanPaySettings, federalWithholding, payYearToDate, payLine, payRunTotals, createPayRun, payRunTransactions, ptoBalanceCenti, payrollQuarter, payrollDeadlines, payrollYearEnd, payStubPdf, payStubView, payStubName, securityWatch, securityCheckup, scamCheck, merchantKey, categorizeExpenses, answerReport, reportIntent, askPeriod,
+  checkDetails, mapWorld, mapLatLon, fitMap, mapLinks, periodBreakdown, previousBounds, auditBooks, setTextLocale, receiptItems, paymentLabel, receiptExtras, cleanItems, itemsCheck, shopKey, learnedCategory, updateExpense, itemsToText, itemsFromText, cashAndChange, DIGEST_WORDS, digestWords, cleanNotifyPrefs, DOC_WORDS, docWords, printWords, paperFor, monthShort, docDate, receiptBankMatch, attachReceipt, sameShop, daysApart, cleanStripe, mergeStripe, stripeBookEntries, linkStripePayments, markPayouts, pdfCanEncode, pdfTextPen, imagePdf, PAY_FREQUENCIES, PAY_FREQUENCY_NAMES, payrollRules, cleanPayPerson, cleanPayPeople, newPayPerson, cleanPayRuns, cleanPaySettings, federalWithholding, payYearToDate, payLine, payRunTotals, createPayRun, payRunTransactions, ptoBalanceCenti, payrollQuarter, payrollDeadlines, payrollYearEnd, payStubPdf, payStubView, payStubName, securityWatch, securityCheckup, scamCheck, merchantKey, categorizeExpenses, answerReport, reportIntent, askPeriod,
   padQuad,
   repairAmounts,
   placeText,
