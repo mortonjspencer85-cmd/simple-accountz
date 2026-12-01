@@ -8414,7 +8414,9 @@
       checkIdentity();
       reportDevice(false);
     });
-    if (sync.signedIn) setTimeout(() => { refreshProfile(); syncNow(false); loadBanks().then(() => syncBanks(false)); registerPush(); reportDevice(false); }, 0);
+    // Coming back from the bank opens the app fresh (often in a new tab), so a waiting link is
+    // finished here on load, not only when an already-open page becomes visible again.
+    if (sync.signedIn) setTimeout(() => { refreshProfile(); syncNow(false); loadBanks().then(() => (bankPending() ? finishBank(false) : syncBanks(false))); registerPush(); reportDevice(false); }, 0);
   }
 
   function applyBooksState(saved) {
@@ -8812,6 +8814,9 @@
     return value || "";
   }
 
+  let bankFinishTries = 0;
+  let bankFinishTimer = null;
+
   async function loadBanks() {
     if (!LIVE || !sync.signedIn) { bankState = { configured: false, items: [], loaded: true }; renderBankLinks(); return; }
     const got = await call("GET", "/api/bank/accounts");
@@ -8845,6 +8850,7 @@
       return;
     }
     bankPending(made.body.linkToken);
+    bankFinishTries = 0;
     setBankState("Finish signing in at your bank, then come back here.");
     const plugins = window.Capacitor && window.Capacitor.Plugins;
     if (window.SA_NATIVE && plugins && plugins.Browser) plugins.Browser.open({ url: made.body.url }).catch(() => { window.location.href = made.body.url; });
@@ -8863,6 +8869,7 @@
     if (done.status === 401) { signedOutByServer(); renderAccount(); return; }
     if (done.status === 200 && done.body && done.body.linked) {
       bankPending("");
+      bankFinishTries = 0;
       await loadBanks();
       setBankState("");
       showPull(((done.body.item && done.body.item.institution) || "Your bank") + " is linked. Checking for activity…");
@@ -8870,7 +8877,15 @@
       return;
     }
     if (done.status === 200) {
-      setBankState(manual ? "Your bank has not finished yet. Try again in a moment." : "");
+      // The bank may still be finishing (or the person came back a moment early): keep checking
+      // quietly for a couple of minutes while the page is open, instead of giving up.
+      setBankState("Waiting for your bank to finish…");
+      if (bankFinishTries < 30 && !bankFinishTimer) {
+        bankFinishTries += 1;
+        bankFinishTimer = setTimeout(() => { bankFinishTimer = null; if (bankPending() && document.visibilityState === "visible") finishBank(false); }, 4000);
+      } else if (bankFinishTries >= 30) {
+        setBankState("Your bank has not finished linking. If you closed it early, tap Connect a bank or card again.");
+      }
       return;
     }
     setBankState("Could not reach your bank just now. Try again in a minute.");
