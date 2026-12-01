@@ -1170,7 +1170,29 @@ null,
 "Updates are on. Your assistant will keep you posted.",
 "There is nothing on this screen to print yet.",
 "Print",
-"All accounts"
+"All accounts",
+"From the receipt",
+"Items bought",
+"One per line, like: 2 x Coffee 7.00",
+"Note (optional)",
+"What it was for, or who was there",
+"Edit this expense",
+"Paid with",
+"Cash given",
+"Change given",
+"Cash",
+"Debit card",
+"Credit card",
+"Filled in from the photo. Check it before saving.",
+"Filled in from the photo, with 1 item. Check each line before saving.",
+"Change the name, category, items, or note. The amount came from your bank, so it stays.",
+"Change the name, category, or note. The amount comes from the trip, so it stays.",
+"Change what needs fixing, then save.",
+"Save changes",
+"Nothing changed.",
+"Expense updated.",
+"Already filed. Tap Edit this expense to change it.",
+"Print preview"
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
@@ -1269,5 +1291,14 @@ window.SA_I18N.en_p = [
 "{1} in expenses",
 "{1} to {2}",
 "{1} in",
-"{1} out"
+"{1} out",
+"Filled in from the photo, with {1} items. Check each line before saving.",
+"The items add up to {1}, the same as the receipt.",
+"The items add up to {1}, {2} less than the total. The rest may be tax or a line the photo missed.",
+"The items add up to {1}, {2} less than the receipt. A line may be missing.",
+"The items add up to {1}, {2} more than the receipt. Check for a misread line.",
+"The items add up to {1}.",
+"Added to the {1} charge from your bank, so it is counted once.",
+"Debit card •••• {1}",
+"Credit card •••• {1}"
 ];

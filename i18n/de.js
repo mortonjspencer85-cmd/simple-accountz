@@ -1168,7 +1168,29 @@ null,
 "Nachrichten sind an. Dein Assistent hält dich auf dem Laufenden.",
 "Auf diesem Bildschirm gibt es noch nichts zu drucken.",
 "Drucken",
-"Alle Konten"
+"Alle Konten",
+"Vom Beleg",
+"Gekaufte Artikel",
+"Einer pro Zeile, z. B.: 2 x Kaffee 7.00",
+"Notiz (optional)",
+"Wofür es war oder wer dabei war",
+"Diese Ausgabe bearbeiten",
+"Bezahlt mit",
+"Gegeben",
+"Rückgeld",
+"Bar",
+"Debitkarte",
+"Kreditkarte",
+"Aus dem Foto ausgefüllt. Prüfe es vor dem Speichern.",
+"Aus dem Foto ausgefüllt, mit 1 Artikel. Prüfe jede Zeile vor dem Speichern.",
+"Ändere Name, Kategorie, Artikel oder Notiz. Der Betrag kommt von deiner Bank und bleibt daher.",
+"Ändere Name, Kategorie oder Notiz. Der Betrag kommt von der Fahrt und bleibt daher.",
+"Ändere, was nötig ist, und speichere dann.",
+"Änderungen speichern",
+"Nichts geändert.",
+"Ausgabe aktualisiert.",
+"Bereits abgelegt. Tippe auf Diese Ausgabe bearbeiten, um sie zu ändern.",
+"Druckvorschau"
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
@@ -1267,5 +1289,14 @@ window.SA_I18N.de_p = [
 "{1} an Ausgaben",
 "{1} bis {2}",
 "{1} Einnahmen",
-"{1} Ausgaben"
+"{1} Ausgaben",
+"Aus dem Foto ausgefüllt, mit {1} Artikeln. Prüfe jede Zeile vor dem Speichern.",
+"Die Artikel ergeben {1}, genau wie der Beleg.",
+"Die Artikel ergeben {1}, {2} weniger als die Summe. Der Rest ist vielleicht Steuer oder eine Zeile, die das Foto verpasst hat.",
+"Die Artikel ergeben {1}, {2} weniger als der Beleg. Vielleicht fehlt eine Zeile.",
+"Die Artikel ergeben {1}, {2} mehr als der Beleg. Prüfe, ob eine Zeile falsch gelesen wurde.",
+"Die Artikel ergeben {1}.",
+"Zur Abbuchung über {1} von deiner Bank hinzugefügt, damit sie nur einmal zählt.",
+"Debitkarte •••• {1}",
+"Kreditkarte •••• {1}"
 ];

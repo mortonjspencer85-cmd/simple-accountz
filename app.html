@@ -1907,12 +1907,16 @@
         </div>
         <div class="field"><label>Merchant</label><input id="expense-merchant" value="Harbor Lumber"></div>
         <div class="field"><label>Date</label><input id="expense-date" value="Nov 18, 2026" data-iso="2026-11-18" readonly></div>
-        <div class="field"><label>Total</label><input id="expense-total" value="$186.40"></div>
+        <div class="field"><label>Total</label><input id="expense-total" value="$186.40" oninput="checkReceiptItems()"></div>
+        <div class="card receipt-facts" id="receipt-facts" hidden><h3>From the receipt</h3><div id="receipt-facts-rows"></div></div>
         <div class="field"><label>Category</label><select id="expense-cat-pick" onchange="pickCategory(this.value)"></select></div>
         <div class="field"><label>Category (type your own)</label><input id="expense-category" value="Materials" list="expense-cats"><datalist id="expense-cats"></datalist></div>
         <div class="field"><label>Job (optional)</label><select id="expense-job"></select></div>
+        <div class="field" id="expense-items-field"><label>Items bought</label><textarea id="expense-items" rows="4" placeholder="One per line, like: 2 x Coffee 7.00" oninput="checkReceiptItems()"></textarea><p class="note" id="expense-items-check" hidden></p></div>
+        <div class="field" id="expense-memo-field"><label>Note (optional)</label><input id="expense-memo" maxlength="200" placeholder="What it was for, or who was there"></div>
         <label class="check-row"><input type="checkbox" id="expense-reimburse" onchange="document.getElementById('expense-reimburse-to').hidden = !this.checked"> Someone paid for this and needs paying back</label>
         <div class="field" id="expense-reimburse-to" hidden><label>Who to pay back</label><input id="expense-reimburse-name" placeholder="Their name" maxlength="80"></div>
+        <button class="pill-outline small" id="expense-edit" onclick="editSavedExpense()" hidden>Edit this expense</button>
         <button class="textlink danger-link" id="expense-delete" onclick="deleteExpense()" hidden>Delete this expense</button>
         <div style="height:88px"></div>
         <div class="sticky">
@@ -2930,7 +2934,8 @@
     const btn = document.createElement("button");
     btn.className = "print-btn";
     btn.type = "button";
-    btn.setAttribute("aria-label", "Print");
+    btn.setAttribute("aria-label", "Print preview");
+    btn.title = "Print preview";
     btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3.5h10V9"/><rect x="3.5" y="9" width="17" height="8" rx="2"/><path d="M7 14h10v6.5H7z"/></svg><span>Print</span>';
     btn.onclick = () => printScreen(screen.id);
     screen.insertBefore(btn, screen.firstChild);
@@ -2949,7 +2954,15 @@
       let kind = "p";
       let text = "";
       if (/^H[1-3]$/.test(el.tagName)) { kind = el.classList.contains("title") || el.tagName === "H2" ? "h" : "h3"; text = clean(el.textContent); }
-      else if (el.classList.contains("field")) {
+      else if (el.classList.contains("field") && el.querySelector("textarea") && /\n/.test(el.querySelector("textarea").value)) {
+        const label = el.querySelector("label");
+        const lines = el.querySelector("textarea").value.split(/\n+/).map(clean).filter(Boolean).slice(0, 80);
+        if (!lines.length) return;
+        taken.push(el);
+        blocks.push({ kind: "h3", text: clean(label ? label.textContent : "") });
+        lines.forEach((line) => blocks.push({ kind: "row", text: line.slice(0, 300) }));
+        return;
+      } else if (el.classList.contains("field")) {
         const label = el.querySelector("label");
         const input = el.querySelector("input, select, textarea");
         const value = input ? (input.tagName === "SELECT" ? clean((input.options[input.selectedIndex] || {}).text) : clean(input.value || "")) : "";
@@ -2961,6 +2974,9 @@
         const parts = [];
         el.querySelectorAll("*").forEach((child) => { if (!child.children.length && clean(child.textContent) && visible(child) && !child.closest("button.pill, button.pill-outline, button.textlink")) parts.push(clean(child.textContent)); });
         text = parts.length ? parts.join(" \u00b7 ") : clean(el.textContent);
+        // A tick box prints as ticked or not, so an unticked one never reads as a yes.
+        const box = el.querySelector('input[type="checkbox"]');
+        if (box && text) text = (box.checked ? "\u2611 " : "\u2610 ") + text;
       } else text = clean(el.textContent);
       if (!text) return;
       taken.push(el);
@@ -2984,7 +3000,13 @@
     };
     if (view.blocks[0] && view.blocks[0].text === view.title) view.blocks.shift();
     if (!view.blocks.length) { showPull("There is nothing on this screen to print yet."); return; }
-    openPrintPage(SA.printLink(view, printBase()));
+    openPrintPage(SA.printLink(withPrintPreview(view), printBase()));
+  }
+
+  // Everything prints through a preview first: the bar is in your language, and the paper
+  // starts at the size your country uses.
+  function withPrintPreview(view) {
+    return Object.assign({}, view, { ui: SA.printWords(appLanguage()), paper: SA.paperFor(countryCode) });
   }
 
   function printBase() {
@@ -5622,7 +5644,8 @@
     }
     const attrs = ["placeholder", "aria-label", "title"];
     [root].concat(Array.from(root.querySelectorAll("[placeholder], [aria-label], [title]"))).forEach((el) => {
-      if (!el.getAttribute || i18nSkip(el)) return;
+      // A text box's own words are never swapped, but its hint (placeholder) is.
+      if (!el.getAttribute || (i18nSkip(el) && !(el.tagName === "TEXTAREA" && !el.closest("[data-no-i18n], [contenteditable]")))) return;
       attrs.forEach((a) => { const v = el.getAttribute(a); const t = v && i18nSwap(v); if (t != null && t !== v) el.setAttribute(a, t); });
     });
   }
@@ -5649,8 +5672,9 @@
       if (typeof template !== "string" || typeof trP[i] !== "string") return;
       const names = [];
       const src = template.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{(\d)\}/g, (all, n) => { names.push(n); return "(.+?)"; });
-      try { i18nPatterns.push({ re: new RegExp("^" + src + "$"), names, out: trP[i] }); } catch (error) { /* a broken pattern is skipped */ }
+      try { i18nPatterns.push({ re: new RegExp("^" + src + "$"), names, out: trP[i], weight: template.replace(/\{\d\}/g, "").length }); } catch (error) { /* a broken pattern is skipped */ }
     });
+    i18nPatterns.sort((a, b) => b.weight - a.weight);
     i18nTree(document.body);
     i18nObserver = new MutationObserver((records) => {
       records.forEach((r) => {
@@ -6905,7 +6929,7 @@
     const base = window.SA_NATIVE || location.protocol === "file:"
       ? "https://simpleaccountz.com/print.html"
       : location.origin + "/print.html";
-    const url = SA.printLink(SA.invoiceView(doc, bizName(), SA.taxName(countryCode, "en"), docLang(), appLocale()), base);
+    const url = SA.printLink(withPrintPreview(SA.invoiceView(doc, bizName(), SA.taxName(countryCode, "en"), docLang(), appLocale())), base);
     const plugins = window.Capacitor && window.Capacitor.Plugins;
     if (window.SA_NATIVE && plugins && plugins.Browser) {
       plugins.Browser.open({ url }).catch(() => { window.location.href = url; });
@@ -7937,9 +7961,86 @@
     }
   }
 
-  function listWords(words) {
-    if (words.length < 2) return words.join("");
-    return words.slice(0, -1).join(", ") + " and " + words[words.length - 1];
+
+  // What else the receipt said (subtotal, how it was paid, cash and change), saved with the expense.
+  let receiptExtra = {};
+  let expenseEditing = false;
+
+  function receiptFactRows(f, currency) {
+    const money = (minor) => SA.formatMoney(minor, currency || businessCurrency);
+    const rows = [];
+    if (f.subtotalMinor > 0) rows.push(["Subtotal", money(f.subtotalMinor)]);
+    if (f.taxMinor > 0) rows.push(["Tax", money(f.taxMinor)]);
+    if (f.payment && f.payment.method) rows.push(["Paid with", SA.paymentLabel(f.payment)]);
+    if (f.tenderedMinor > 0) rows.push(["Cash given", money(f.tenderedMinor)]);
+    if (f.changeMinor > 0) rows.push(["Change given", money(f.changeMinor)]);
+    return rows;
+  }
+
+  function renderReceiptFacts(f, currency) {
+    const card = document.getElementById("receipt-facts");
+    const box = document.getElementById("receipt-facts-rows");
+    if (!card || !box) return;
+    const rows = receiptFactRows(f || {}, currency);
+    box.replaceChildren(...rows.map(([label, value]) => {
+      const row = document.createElement("div");
+      row.className = "line";
+      const name = document.createElement("span");
+      name.textContent = label;
+      const amount = document.createElement("b");
+      amount.textContent = value;
+      row.append(name, amount);
+      return row;
+    }));
+    card.hidden = !rows.length;
+  }
+
+  // Do the items add up? A gap usually means a line the photo missed.
+  function checkReceiptItems(facts) {
+    const box = document.getElementById("expense-items-check");
+    const area = document.getElementById("expense-items");
+    if (!box || !area) return;
+    area.rows = Math.min(14, Math.max(3, area.value.split(String.fromCharCode(10)).length + 1));
+    const tx = editingExpenseId ? transactions.find((row) => row.id === editingExpenseId) : null;
+    const currency = tx ? tx.currency : businessCurrency;
+    const exponent = SA.CURRENCIES[currency] ? SA.CURRENCIES[currency].exponent : 2;
+    const total = SA.parseDecimalToScale(document.getElementById("expense-total").value, exponent);
+    const f = facts || { subtotalMinor: receiptExtra.subtotalMinor || 0, taxMinor: receiptTaxMinor };
+    const check = SA.itemsCheck(SA.itemsFromText(area.value, currency), { subtotalMinor: f.subtotalMinor || 0, taxMinor: f.taxMinor || 0, totalMinor: total.ok ? total.value : 0 });
+    const money = (minor) => SA.formatMoney(Math.abs(minor), currency);
+    const sum = money(check.sumMinor);
+    const gap = money(check.gapMinor);
+    const guessed = !(f.subtotalMinor > 0) && !(f.taxMinor > 0);
+    let text = "";
+    if (check.state === "match") text = "The items add up to " + sum + ", the same as the receipt.";
+    else if (check.state === "short") text = guessed
+      ? "The items add up to " + sum + ", " + gap + " less than the total. The rest may be tax or a line the photo missed."
+      : "The items add up to " + sum + ", " + gap + " less than the receipt. A line may be missing.";
+    else if (check.state === "over") text = "The items add up to " + sum + ", " + gap + " more than the receipt. Check for a misread line.";
+    else if (check.state === "sum") text = "The items add up to " + sum + ".";
+    box.textContent = text;
+    box.hidden = !text;
+  }
+
+  function setExpenseCategory(name) {
+    document.getElementById("expense-category").value = name;
+    const pick = document.getElementById("expense-cat-pick");
+    if (pick) pick.value = Array.from(pick.options).some((option) => option.value === name) ? name : "";
+  }
+
+  // A fresh receipt starts with no items, note, or receipt facts.
+  function resetReceiptExtras() {
+    receiptExtra = {};
+    expenseEditing = false;
+    setExpenseCategory("");
+    document.getElementById("expense-items").value = "";
+    document.getElementById("expense-memo").value = "";
+    document.getElementById("expense-items-field").hidden = false;
+    document.getElementById("expense-memo-field").hidden = false;
+    document.getElementById("expense-edit").hidden = true;
+    document.getElementById("expense-total").readOnly = false;
+    renderReceiptFacts(null);
+    checkReceiptItems();
   }
 
   // Puts what was read into the form, leaving anything it is unsure of blank.
@@ -7947,6 +8048,7 @@
   function applyScanToReceipt(scan, onlyEmpty) {
     const note = document.getElementById("receipt-scan-note");
     receiptTaxMinor = scan && scan.taxMinor > 0 ? scan.taxMinor : 0;
+    receiptExtra = scan && !scan.capped ? SA.receiptExtras(scan) : {};
     const open = (id) => !onlyEmpty || !document.getElementById(id).value.trim();
     if (scan && scan.capped) {
       if (note) { note.textContent = "Auto-fill is used up for this month. Type the details yourself, or see what Plus adds."; note.hidden = false; }
@@ -7968,11 +8070,16 @@
       field.dataset.iso = scan.date;
       filled.push("date");
     }
-    if (scan.category && open("expense-category")) document.getElementById("expense-category").value = scan.category;
+    // The category you used for this shop before beats a guess from its name.
+    const category = (scan.merchant && SA.learnedCategory(transactions, scan.merchant)) || scan.category;
+    if (category && open("expense-category")) setExpenseCategory(category);
+    const items = Array.isArray(scan.items) ? scan.items : [];
+    if (items.length && open("expense-items")) { document.getElementById("expense-items").value = SA.itemsToText(items, businessCurrency); filled.push("items"); }
+    renderReceiptFacts(Object.assign({ taxMinor: receiptTaxMinor }, receiptExtra), businessCurrency);
+    checkReceiptItems();
     if (note) {
-      note.textContent = filled.length
-        ? "Filled in the " + listWords(filled) + " from the photo. Check it before saving."
-        : (lastPhotoAdvice || SA.scanAdvice(null));
+      note.textContent = !filled.length ? (lastPhotoAdvice || SA.scanAdvice(null))
+        : (items.length ? "Filled in from the photo, with " + items.length + (items.length === 1 ? " item" : " items") + ". Check each line before saving." : "Filled in from the photo. Check it before saving.");
       note.hidden = false;
     }
   }
@@ -7995,9 +8102,7 @@
       filled.push("total");
     }
     if (note) {
-      note.textContent = filled.length
-        ? "Filled in the " + listWords(filled) + " from the photo. Check it before saving."
-        : (lastPhotoAdvice || SA.scanAdvice(null));
+      note.textContent = filled.length ? "Filled in from the photo. Check it before saving." : (lastPhotoAdvice || SA.scanAdvice(null));
       note.hidden = false;
     }
   }
@@ -8047,6 +8152,7 @@
 
   function beginReceipt() {
     receiptTaxMinor = 0;
+    receiptExtra = {};
     const reimburse = document.getElementById("expense-reimburse");
     if (reimburse) { reimburse.checked = false; document.getElementById("expense-reimburse-to").hidden = true; document.getElementById("expense-reimburse-name").value = ""; }
     fillJobSelect("expense-job", "");
@@ -8213,7 +8319,7 @@
   }
 
   function setReceiptEditable(on) {
-    ["expense-merchant", "expense-total", "expense-category"].forEach((id) => {
+    ["expense-merchant", "expense-total", "expense-category", "expense-items", "expense-memo"].forEach((id) => {
       document.getElementById(id).readOnly = !on;
     });
   }
@@ -8226,18 +8332,21 @@
     const img = document.getElementById("receipt-photo");
     const card = document.getElementById("receipt-card");
     document.getElementById("expense-currency").textContent = businessCurrency;
+    resetReceiptExtras();
     if (mode === "sample") {
+      document.getElementById("expense-items").value = "12 x 2x4 stud, 8 ft  47.88\nDeck screws, 5 lb  38.97\n4 x Pressure-treated post  64.00\nWood sealer, 1 gal  21.74";
       merchant.value = "Harbor Lumber";
       date.value = "Nov 18, 2026";
       date.dataset.iso = "2026-11-18";
       total.value = "$186.40";
-      category.value = "Materials";
+      setExpenseCategory("Materials");
       img.hidden = true;
       img.removeAttribute("src");
       card.hidden = false;
       card.querySelector("h3").textContent = "Sample receipt";
       card.querySelector("p").textContent = "Harbor Lumber · Nov 18, 2026. Check the total, then save.";
       document.getElementById("expense-note").textContent = "Sample receipt. Save files it. A photo you take stays on this device until then.";
+      checkReceiptItems();
       return;
     }
     merchant.value = "";
@@ -8273,8 +8382,18 @@
     document.getElementById("expense-date").value = shortDate(tx.date);
     document.getElementById("expense-date").dataset.iso = tx.date;
     document.getElementById("expense-total").value = SA.formatMoney(tx.amountMinor, tx.currency);
-    document.getElementById("expense-category").value = tx.category || "";
+    setExpenseCategory(tx.category || "");
     document.getElementById("expense-currency").textContent = tx.currency;
+    expenseEditing = false;
+    receiptExtra = SA.receiptExtras(tx);
+    const items = document.getElementById("expense-items");
+    const memo = document.getElementById("expense-memo");
+    items.value = SA.itemsToText(tx.items, tx.currency);
+    memo.value = tx.memo || "";
+    document.getElementById("expense-items-field").hidden = !items.value;
+    document.getElementById("expense-memo-field").hidden = !memo.value;
+    renderReceiptFacts(Object.assign({ taxMinor: tx.taxMinor || 0 }, receiptExtra), tx.currency);
+    checkReceiptItems({ subtotalMinor: receiptExtra.subtotalMinor || 0, taxMinor: tx.taxMinor || 0 });
     const img = document.getElementById("receipt-photo");
     const card = document.getElementById("receipt-card");
     if (receiptPhoto && receiptPhoto.photo !== "sample") {
@@ -8289,15 +8408,64 @@
       card.querySelector("p").textContent = tx.name + " · " + shortDate(tx.date);
     }
     document.getElementById("receipt-redo").hidden = true;
-    document.getElementById("expense-note").textContent = "Already filed. Take a new photo from Add expense.";
+    document.getElementById("receipt-scan-note").hidden = true;
+    document.getElementById("expense-note").textContent = "Already filed. Tap Edit this expense to change it.";
     document.getElementById("expense-save").textContent = "Done";
     const wipe = document.getElementById("expense-delete");
     if (wipe) wipe.hidden = !transactions.some((row) => row.id === tx.id);
+    const edit = document.getElementById("expense-edit");
+    if (edit) edit.hidden = !transactions.some((row) => row.id === tx.id);
     show("expense");
+  }
+
+  // Fix a filed expense: the name, total, category, items, and note. A bank charge or a drive
+  // keeps its amount, since that came from the bank or the trip.
+  function editSavedExpense() {
+    const tx = transactions.find((row) => row.id === editingExpenseId);
+    if (!tx) return;
+    expenseEditing = true;
+    setReceiptEditable(true);
+    const fromBank = tx.accountId === "bank" || /^bank-/.test(String(tx.id)) || !!tx.bankId;
+    document.getElementById("expense-total").readOnly = fromBank || !!tx.mileage;
+    document.getElementById("expense-items-field").hidden = false;
+    document.getElementById("expense-memo-field").hidden = false;
+    document.getElementById("expense-edit").hidden = true;
+    document.getElementById("expense-note").textContent = fromBank ? "Change the name, category, items, or note. The amount came from your bank, so it stays."
+      : (tx.mileage ? "Change the name, category, or note. The amount comes from the trip, so it stays." : "Change what needs fixing, then save.");
+    document.getElementById("expense-save").textContent = "Save changes";
+    document.getElementById("expense-merchant").focus();
+  }
+
+  function saveExpenseChanges() {
+    const tx = transactions.find((row) => row.id === editingExpenseId);
+    if (!tx) { show("money"); return; }
+    const note = document.getElementById("expense-note");
+    const name = document.getElementById("expense-merchant").value.trim();
+    const exponent = SA.CURRENCIES[tx.currency] ? SA.CURRENCIES[tx.currency].exponent : 2;
+    const parsed = SA.parseDecimalToScale(document.getElementById("expense-total").value, exponent);
+    if (!name || !parsed.ok || parsed.value <= 0) {
+      note.textContent = "Enter the merchant and the total before saving.";
+      return;
+    }
+    const undo = undoSnapshot();
+    const result = SA.updateExpense(transactions, tx.id, {
+      name,
+      amountMinor: parsed.value,
+      category: document.getElementById("expense-category").value,
+      items: SA.itemsFromText(document.getElementById("expense-items").value, tx.currency),
+      memo: document.getElementById("expense-memo").value
+    });
+    expenseEditing = false;
+    if (!result.updated) { showPull("Nothing changed."); show("money"); return; }
+    transactions = result.transactions;
+    renderAll();
+    show("money");
+    offerUndo(undo, "Expense updated.");
   }
 
   function saveExpense() {
     if (editingExpenseId) {
+      if (expenseEditing) { saveExpenseChanges(); return; }
       show("money");
       return;
     }
@@ -8316,7 +8484,9 @@
       note.textContent = "Enter the merchant and the total before saving.";
       return;
     }
-    const result = SA.addExpense(transactions, {
+    const items = SA.cleanItems(SA.itemsFromText(document.getElementById("expense-items").value, businessCurrency));
+    const memo = document.getElementById("expense-memo").value.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 200);
+    const expense = Object.assign({
       date: document.getElementById("expense-date").dataset.iso || SA.LEDGER_TODAY,
       name,
       amountMinor: parsed.value,
@@ -8324,10 +8494,22 @@
       accountId: SA.expenseAccountId(links, accountKind),
       category: document.getElementById("expense-category").value.trim(),
       jobId: (document.getElementById("expense-job") || {}).value || undefined,
-      taxMinor: receiptTaxMinor || undefined,
+      taxMinor: receiptTaxMinor && receiptTaxMinor < parsed.value ? receiptTaxMinor : undefined,
       reimburse: reimburseFromForm(),
-      receiptPhoto: staged.photo || undefined
-    }, businessCurrency);
+      receiptPhoto: staged.photo || undefined,
+      items: items.length ? items : undefined,
+      memo: memo || undefined
+    }, receiptExtra);
+    const twin = SA.receiptBankMatch(transactions, expense);
+    if (twin) {
+      transactions = SA.attachReceipt(transactions, twin.id, expense).transactions;
+      showPull("Added to the " + SA.formatMoney(twin.amountMinor, twin.currency) + " charge from your bank, so it is counted once.");
+      renderAll();
+      if (batchScan && !typed) { beginReceipt(); return; }
+      show("money");
+      return;
+    }
+    const result = SA.addExpense(transactions, expense, businessCurrency);
     transactions = result.transactions;
     if (result.added) showPull(typed ? "Expense saved." : "Expense saved with the receipt photo.");
     else if (result.reason === "currency_mismatch") showPull("This expense is not in " + businessCurrency + ", so it was not added.");
@@ -8457,6 +8639,7 @@
     setReceiptEditable(true);
     document.getElementById("expense-currency").textContent = businessCurrency;
     ["expense-merchant", "expense-total", "expense-category"].forEach((id) => { document.getElementById(id).value = ""; });
+    resetReceiptExtras();
     const date = document.getElementById("expense-date");
     date.value = shortDate(SA.LEDGER_TODAY);
     date.dataset.iso = SA.LEDGER_TODAY;
@@ -8697,7 +8880,7 @@
     const file = uploads.find((row) => row.id === viewingFileId);
     if (!file || !/^image\//.test(file.type)) return;
     if (kind === "invoice") { editingScanId = null; invoiceScan = null; acceptInvoicePhoto(file.data, undefined); }
-    else { receiptTaxMinor = 0; editingExpenseId = null; receiptPhoto = null; acceptReceiptPhoto(file.data, undefined); }
+    else { receiptTaxMinor = 0; receiptExtra = {}; editingExpenseId = null; receiptPhoto = null; acceptReceiptPhoto(file.data, undefined); }
   }
 
   function saveFileCopy() {
@@ -8716,7 +8899,7 @@
   function uploadFromDevice(kind) {
     if (kind === "file") { show("files"); document.getElementById("upload-file").click(); return; }
     if (kind === "invoice") { editingScanId = null; invoiceScan = null; document.getElementById("invoice-library").click(); return; }
-    receiptTaxMinor = 0; editingExpenseId = null; receiptPhoto = null;
+    receiptTaxMinor = 0; receiptExtra = {}; editingExpenseId = null; receiptPhoto = null;
     fillJobSelect("expense-job", "");
     document.getElementById("receipt-library").click();
   }
@@ -12521,6 +12704,7 @@
     const undo = undoSnapshot();
     transactions = transactions.filter((row) => row.id !== id);
     tombstone(id);
+    if (tx.bankId) tombstone(tx.bankId);
     editingExpenseId = null;
     receiptPhoto = null;
     renderAll();

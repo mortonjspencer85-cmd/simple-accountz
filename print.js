@@ -1,4 +1,5 @@
-// Draws one invoice from the #d= part of the link and opens the print dialog.
+// Draws one invoice (or any screen) from the #d= part of the link as a print preview.
+// Nothing prints until the person taps Print.
 // The data never leaves the device (the fragment is not sent to any server),
 // and it is only ever shown as text, never as HTML.
 (function () {
@@ -41,6 +42,40 @@
   const button = document.getElementById("print-btn");
   button.addEventListener("click", () => window.print());
 
+  // The preview bar: in the person's language, with the paper size they use.
+  const ui = Object.assign({ printPreview: "Print preview", previewHint: "This is how it will look on paper. Tap Print, or choose \u201cSave as PDF\u201d in the print dialog.", print: "Print", close: "Close", paper: "Paper", letter: "Letter", a4: "A4" }, (view && view.ui) || {});
+  document.getElementById("preview-title").textContent = ui.printPreview;
+  document.getElementById("hint").textContent = ui.previewHint;
+  button.textContent = ui.print;
+  document.getElementById("paper-label").textContent = ui.paper;
+  const paper = document.getElementById("paper");
+  paper.options[0].textContent = ui.letter;
+  paper.options[1].textContent = ui.a4;
+  const pageSize = document.createElement("style");
+  document.head.appendChild(pageSize);
+  const PAPER_KEY = "simpleaccountz.paper.v1";
+  function setPaper(size) {
+    const letter = size !== "a4";
+    paper.value = letter ? "letter" : "a4";
+    document.body.dataset.paper = paper.value;
+    pageSize.textContent = "@page { size: " + (letter ? "letter" : "A4") + "; margin: 10mm; }";
+  }
+  let remembered = "";
+  try { remembered = localStorage.getItem(PAPER_KEY) || ""; } catch (error) { /* a private window remembers nothing */ }
+  setPaper(remembered || (view && view.paper) || "letter");
+  paper.addEventListener("change", () => {
+    setPaper(paper.value);
+    try { localStorage.setItem(PAPER_KEY, paper.value); } catch (error) { /* still works for this page */ }
+  });
+  const close = document.getElementById("close-btn");
+  close.textContent = ui.close;
+  // A tab the app opened can close itself; otherwise Close goes back to the app.
+  if (!window.opener && history.length <= 1) close.hidden = true;
+  close.addEventListener("click", () => {
+    window.close();
+    setTimeout(() => { if (history.length > 1) history.back(); }, 200);
+  });
+
   if (!view) {
     document.querySelector(".bar").hidden = true;
     root.appendChild(el("p", "empty", "Open an invoice in Simple Accountz and tap Print to see it here."));
@@ -68,7 +103,6 @@
     foot.appendChild(el("span", null, "Simple Accountz"));
     page.appendChild(foot);
     root.appendChild(page);
-    if (!/[?&]noprint\b/.test(location.search)) setTimeout(() => window.print(), 400);
     return;
   }
 
@@ -138,7 +172,4 @@
   foot.appendChild(el("span", null, words.made));
   sheet.appendChild(foot);
   root.appendChild(sheet);
-
-  // Open the print dialog once the page has drawn (skipped with ?noprint for checks).
-  if (!/[?&]noprint\b/.test(location.search)) setTimeout(() => window.print(), 400);
 })();

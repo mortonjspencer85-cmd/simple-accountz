@@ -1168,7 +1168,29 @@ null,
 "Os avisos estão ligados. Seu assistente vai manter você informado.",
 "Ainda não há nada para imprimir nesta tela.",
 "Imprimir",
-"Todas as contas"
+"Todas as contas",
+"Do recibo",
+"Itens comprados",
+"Um por linha, por exemplo: 2 x Café 7.00",
+"Observação (opcional)",
+"Para que foi, ou quem estava lá",
+"Editar esta despesa",
+"Pago com",
+"Dinheiro entregue",
+"Troco",
+"Dinheiro",
+"Cartão de débito",
+"Cartão de crédito",
+"Preenchido a partir da foto. Confira antes de salvar.",
+"Preenchido a partir da foto, com 1 item. Confira cada linha antes de salvar.",
+"Altere o nome, a categoria, os itens ou a observação. O valor veio do seu banco, então ele fica.",
+"Altere o nome, a categoria ou a observação. O valor vem da viagem, então ele fica.",
+"Corrija o que for preciso e salve.",
+"Salvar alterações",
+"Nada mudou.",
+"Despesa atualizada.",
+"Já registrada. Toque em Editar esta despesa para alterar.",
+"Visualizar impressão"
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
@@ -1267,5 +1289,14 @@ window.SA_I18N.pt_p = [
 "{1} em despesas",
 "{1} a {2}",
 "{1} de entrada",
-"{1} de saída"
+"{1} de saída",
+"Preenchido a partir da foto, com {1} itens. Confira cada linha antes de salvar.",
+"Os itens somam {1}, o mesmo que o recibo.",
+"Os itens somam {1}, {2} a menos que o total. O restante pode ser imposto ou uma linha que a foto não pegou.",
+"Os itens somam {1}, {2} a menos que o recibo. Pode estar faltando uma linha.",
+"Os itens somam {1}, {2} a mais que o recibo. Veja se há uma linha lida errado.",
+"Os itens somam {1}.",
+"Adicionado à cobrança de {1} do seu banco, então conta uma vez só.",
+"Cartão de débito •••• {1}",
+"Cartão de crédito •••• {1}"
 ];

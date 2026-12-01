@@ -1349,8 +1349,9 @@ function exportWorkbook(docs, transactions, period, today, currency, country, bu
   payments.push([{ t: "Total", s: 1 }, "", "", "", Object.assign(money(packet.incomeMinor), { s: 3 }), Object.assign(money(packet.taxCollectedMinor), { s: 3 })]);
 
   const spent = transactions.filter((tx) => inPeriod(tx) && tx.kind === "out").sort(byDate);
-  const expenses = [head(["Date", "Merchant", "Category", "Currency", "Amount"])];
-  spent.forEach((tx) => expenses.push([tx.date, tx.name || "", tx.category || "Uncategorized", currency, money(tx.amountMinor)]));
+  const expenses = [head(["Date", "Merchant", "Category", "Currency", "Amount", "Paid with", "Items", "Note"])];
+  spent.forEach((tx) => expenses.push([tx.date, tx.name || "", tx.category || "Uncategorized", currency, money(tx.amountMinor),
+    paymentLabel(tx.payment), cleanItems(tx.items).map((it) => (it.qty > 1 ? it.qty + " x " : "") + it.name).join("; "), String(tx.memo || "")]));
   expenses.push([{ t: "Total", s: 1 }, "", "", "", Object.assign(money(packet.expenseMinor), { s: 3 })]);
 
   const sent = (docs || []).filter((doc) => doc && doc.type === "invoice" && doc.currency === currency
@@ -1871,15 +1872,24 @@ function invoiceSms(doc, businessName, today) {
 // ---- Invoice layout shared by the PDF and the print page ----
 // ---- Words on invoices and pay stubs, in the person's language ----
 const DOC_WORDS = {
-  en: { invoice: "INVOICE", po: "PO", balanceDue: "Balance due", billTo: "BILL TO", issued: "ISSUED", due: "DUE", description: "DESCRIPTION", qty: "QTY", rate: "RATE", amount: "AMOUNT", continued: "Continued on the next page", subtotal: "Subtotal", tax: "Tax", salesTax: "Sales tax", vat: "VAT", gst: "GST", total: "Total", paid: "Paid", thanks: "Thank you for your business.", made: "Made with Simple Accountz", stub: "Pay stub", earningsStatement: "Earnings statement", paymentStatement: "Payment statement", paidOn: "Paid", period: "Period", to: "to", thisPeriod: "This period", ytd: "Year to date", earnings: "Earnings", payment: "Payment", salary: "Salary", regular: "Regular ({1} hours)", overtime: "Overtime ({1} hours at 1.5x)", pto: "Paid time off ({1} hours)", bonus: "Bonus", gross: "Gross pay", deductions: "Taxes and deductions", fit: "Federal income tax", ss: "Social Security", social: "Social contributions", medicare: "Medicare", stateTax: "State income tax", incomeTax: "Income tax", retirement: "Retirement (pre-tax)", health: "Health benefits (pre-tax)", reimb: "Reimbursements (not taxed)", net: "Net pay", ptoLeft: "Paid time off left: {1} hours", contractorNote: "No taxes were withheld. Contractors pay their own taxes.", estimateNote: "Tax amounts are estimates from the information on file. Check them with your payroll adviser." },
-  es: { invoice: "FACTURA", po: "OC", balanceDue: "Saldo pendiente", billTo: "FACTURAR A", issued: "EMITIDA", due: "VENCE", description: "DESCRIPCIÓN", qty: "CANT.", rate: "PRECIO", amount: "IMPORTE", continued: "Continúa en la página siguiente", subtotal: "Subtotal", tax: "Impuesto", salesTax: "Impuesto sobre las ventas", vat: "IVA", gst: "GST", total: "Total", paid: "Pagado", thanks: "Gracias por su preferencia.", made: "Hecho con Simple Accountz", stub: "Recibo de nómina", earningsStatement: "Recibo de salario", paymentStatement: "Comprobante de pago", paidOn: "Pagado el", period: "Período", to: "a", thisPeriod: "Este período", ytd: "En el año", earnings: "Ingresos", payment: "Pago", salary: "Salario", regular: "Normal ({1} horas)", overtime: "Horas extra ({1} horas a 1,5x)", pto: "Tiempo libre pagado ({1} horas)", bonus: "Bono", gross: "Pago bruto", deductions: "Impuestos y deducciones", fit: "Impuesto federal sobre la renta", ss: "Seguro Social", social: "Cotizaciones sociales", medicare: "Medicare", stateTax: "Impuesto estatal sobre la renta", incomeTax: "Impuesto sobre la renta", retirement: "Jubilación (antes de impuestos)", health: "Beneficios de salud (antes de impuestos)", reimb: "Reembolsos (no gravados)", net: "Pago neto", ptoLeft: "Tiempo libre pagado restante: {1} horas", contractorNote: "No se retuvieron impuestos. Los contratistas pagan sus propios impuestos.", estimateNote: "Los importes de impuestos son estimaciones con la información registrada. Revísalos con tu asesor de nómina." },
-  fr: { invoice: "FACTURE", po: "BC", balanceDue: "Solde dû", billTo: "FACTURER À", issued: "ÉMISE", due: "ÉCHÉANCE", description: "DESCRIPTION", qty: "QTÉ", rate: "PRIX", amount: "MONTANT", continued: "Suite à la page suivante", subtotal: "Sous-total", tax: "Taxe", salesTax: "Taxe de vente", vat: "TVA", gst: "TPS", total: "Total", paid: "Payé", thanks: "Merci de votre confiance.", made: "Réalisé avec Simple Accountz", stub: "Bulletin de paie", earningsStatement: "Bulletin de salaire", paymentStatement: "Relevé de paiement", paidOn: "Payé le", period: "Période", to: "au", thisPeriod: "Cette période", ytd: "Cumul annuel", earnings: "Gains", payment: "Paiement", salary: "Salaire", regular: "Heures normales ({1} heures)", overtime: "Heures supplémentaires ({1} heures à 1,5x)", pto: "Congés payés ({1} heures)", bonus: "Prime", gross: "Salaire brut", deductions: "Impôts et retenues", fit: "Impôt fédéral sur le revenu", ss: "Sécurité sociale (États-Unis)", social: "Cotisations sociales", medicare: "Medicare", stateTax: "Impôt sur le revenu de l’État", incomeTax: "Impôt sur le revenu", retirement: "Retraite (avant impôt)", health: "Avantages santé (avant impôt)", reimb: "Remboursements (non imposés)", net: "Salaire net", ptoLeft: "Congés payés restants : {1} heures", contractorNote: "Aucun impôt retenu. Les prestataires paient leurs propres impôts.", estimateNote: "Les montants d’impôt sont des estimations d’après les informations enregistrées. Vérifiez-les avec votre conseiller en paie." },
-  pt: { invoice: "FATURA", po: "PC", balanceDue: "Saldo devedor", billTo: "COBRAR DE", issued: "EMITIDA", due: "VENCIMENTO", description: "DESCRIÇÃO", qty: "QTD.", rate: "VALOR UNIT.", amount: "VALOR", continued: "Continua na próxima página", subtotal: "Subtotal", tax: "Imposto", salesTax: "Imposto sobre vendas", vat: "IVA", gst: "GST", total: "Total", paid: "Pago", thanks: "Obrigado pela preferência.", made: "Feito com Simple Accountz", stub: "Holerite", earningsStatement: "Demonstrativo de pagamento", paymentStatement: "Comprovante de pagamento", paidOn: "Pago em", period: "Período", to: "a", thisPeriod: "Este período", ytd: "No ano", earnings: "Proventos", payment: "Pagamento", salary: "Salário", regular: "Normal ({1} horas)", overtime: "Horas extras ({1} horas a 1,5x)", pto: "Folga remunerada ({1} horas)", bonus: "Bônus", gross: "Salário bruto", deductions: "Impostos e descontos", fit: "Imposto de renda federal", ss: "Seguro Social", social: "Contribuições sociais", medicare: "Medicare", stateTax: "Imposto de renda estadual", incomeTax: "Imposto de renda", retirement: "Aposentadoria (antes dos impostos)", health: "Benefícios de saúde (antes dos impostos)", reimb: "Reembolsos (não tributados)", net: "Salário líquido", ptoLeft: "Folga remunerada restante: {1} horas", contractorNote: "Nenhum imposto foi retido. Prestadores pagam seus próprios impostos.", estimateNote: "Os valores de impostos são estimativas com base nas informações cadastradas. Confira com seu consultor de folha." },
-  de: { invoice: "RECHNUNG", po: "Bestellnr.", balanceDue: "Offener Betrag", billTo: "RECHNUNG AN", issued: "AUSGESTELLT", due: "FÄLLIG", description: "BESCHREIBUNG", qty: "MENGE", rate: "PREIS", amount: "BETRAG", continued: "Fortsetzung auf der nächsten Seite", subtotal: "Zwischensumme", tax: "Steuer", salesTax: "Umsatzsteuer", vat: "MwSt.", gst: "GST", total: "Summe", paid: "Bezahlt", thanks: "Vielen Dank für Ihren Auftrag.", made: "Erstellt mit Simple Accountz", stub: "Gehaltsabrechnung", earningsStatement: "Verdienstabrechnung", paymentStatement: "Zahlungsnachweis", paidOn: "Bezahlt am", period: "Zeitraum", to: "bis", thisPeriod: "Dieser Zeitraum", ytd: "Seit Jahresbeginn", earnings: "Bezüge", payment: "Zahlung", salary: "Gehalt", regular: "Regulär ({1} Stunden)", overtime: "Überstunden ({1} Stunden zu 1,5x)", pto: "Bezahlter Urlaub ({1} Stunden)", bonus: "Bonus", gross: "Bruttolohn", deductions: "Steuern und Abzüge", fit: "Bundeseinkommensteuer", ss: "Sozialversicherung (USA)", social: "Sozialabgaben", medicare: "Medicare", stateTax: "Einkommensteuer des Bundesstaats", incomeTax: "Einkommensteuer", retirement: "Altersvorsorge (vor Steuern)", health: "Gesundheitsleistungen (vor Steuern)", reimb: "Erstattungen (steuerfrei)", net: "Nettolohn", ptoLeft: "Verbleibender bezahlter Urlaub: {1} Stunden", contractorNote: "Es wurden keine Steuern einbehalten. Auftragnehmer zahlen ihre Steuern selbst.", estimateNote: "Steuerbeträge sind Schätzungen anhand der hinterlegten Angaben. Prüfe sie mit deinem Lohnberater." },
-  zh: { invoice: "发票", po: "采购单号", balanceDue: "应付余额", billTo: "开票给", issued: "开具日期", due: "到期日", description: "描述", qty: "数量", rate: "单价", amount: "金额", continued: "续下页", subtotal: "小计", tax: "税", salesTax: "销售税", vat: "增值税", gst: "商品及服务税", total: "总计", paid: "已付款", thanks: "感谢惠顾。", made: "由 Simple Accountz 制作", stub: "工资单", earningsStatement: "工资明细", paymentStatement: "付款凭证", paidOn: "发薪日期", period: "期间", to: "至", thisPeriod: "本期", ytd: "年初至今", earnings: "收入", payment: "付款", salary: "薪水", regular: "正常工时（{1} 小时）", overtime: "加班（{1} 小时，1.5 倍）", pto: "带薪休假（{1} 小时）", bonus: "奖金", gross: "税前工资", deductions: "税款和扣除", fit: "联邦所得税", ss: "社会保障税", social: "社保缴费", medicare: "联邦医疗保险", stateTax: "州所得税", incomeTax: "所得税", retirement: "退休金（税前）", health: "健康福利（税前）", reimb: "报销（免税）", net: "实发工资", ptoLeft: "剩余带薪休假：{1} 小时", contractorNote: "未预扣税款。承包商自行缴税。", estimateNote: "税额是根据存档信息的估算。请与你的薪资顾问核对。" }
+  en: { invoice: "INVOICE", po: "PO", balanceDue: "Balance due", billTo: "BILL TO", issued: "ISSUED", due: "DUE", description: "DESCRIPTION", qty: "QTY", rate: "RATE", amount: "AMOUNT", continued: "Continued on the next page", subtotal: "Subtotal", tax: "Tax", salesTax: "Sales tax", vat: "VAT", gst: "GST", total: "Total", paid: "Paid", thanks: "Thank you for your business.", made: "Made with Simple Accountz", printPreview: "Print preview", previewHint: "This is how it will look on paper. Tap Print, or choose “Save as PDF” in the print dialog.", print: "Print", close: "Close", paper: "Paper", letter: "Letter", a4: "A4", stub: "Pay stub", earningsStatement: "Earnings statement", paymentStatement: "Payment statement", paidOn: "Paid", period: "Period", to: "to", thisPeriod: "This period", ytd: "Year to date", earnings: "Earnings", payment: "Payment", salary: "Salary", regular: "Regular ({1} hours)", overtime: "Overtime ({1} hours at 1.5x)", pto: "Paid time off ({1} hours)", bonus: "Bonus", gross: "Gross pay", deductions: "Taxes and deductions", fit: "Federal income tax", ss: "Social Security", social: "Social contributions", medicare: "Medicare", stateTax: "State income tax", incomeTax: "Income tax", retirement: "Retirement (pre-tax)", health: "Health benefits (pre-tax)", reimb: "Reimbursements (not taxed)", net: "Net pay", ptoLeft: "Paid time off left: {1} hours", contractorNote: "No taxes were withheld. Contractors pay their own taxes.", estimateNote: "Tax amounts are estimates from the information on file. Check them with your payroll adviser." },
+  es: { invoice: "FACTURA", po: "OC", balanceDue: "Saldo pendiente", billTo: "FACTURAR A", issued: "EMITIDA", due: "VENCE", description: "DESCRIPCIÓN", qty: "CANT.", rate: "PRECIO", amount: "IMPORTE", continued: "Continúa en la página siguiente", subtotal: "Subtotal", tax: "Impuesto", salesTax: "Impuesto sobre las ventas", vat: "IVA", gst: "GST", total: "Total", paid: "Pagado", thanks: "Gracias por su preferencia.", made: "Hecho con Simple Accountz", printPreview: "Vista previa de impresión", previewHint: "Así se verá en papel. Toca Imprimir o elige “Guardar como PDF” en el cuadro de impresión.", print: "Imprimir", close: "Cerrar", paper: "Papel", letter: "Carta", a4: "A4", stub: "Recibo de nómina", earningsStatement: "Recibo de salario", paymentStatement: "Comprobante de pago", paidOn: "Pagado el", period: "Período", to: "a", thisPeriod: "Este período", ytd: "En el año", earnings: "Ingresos", payment: "Pago", salary: "Salario", regular: "Normal ({1} horas)", overtime: "Horas extra ({1} horas a 1,5x)", pto: "Tiempo libre pagado ({1} horas)", bonus: "Bono", gross: "Pago bruto", deductions: "Impuestos y deducciones", fit: "Impuesto federal sobre la renta", ss: "Seguro Social", social: "Cotizaciones sociales", medicare: "Medicare", stateTax: "Impuesto estatal sobre la renta", incomeTax: "Impuesto sobre la renta", retirement: "Jubilación (antes de impuestos)", health: "Beneficios de salud (antes de impuestos)", reimb: "Reembolsos (no gravados)", net: "Pago neto", ptoLeft: "Tiempo libre pagado restante: {1} horas", contractorNote: "No se retuvieron impuestos. Los contratistas pagan sus propios impuestos.", estimateNote: "Los importes de impuestos son estimaciones con la información registrada. Revísalos con tu asesor de nómina." },
+  fr: { invoice: "FACTURE", po: "BC", balanceDue: "Solde dû", billTo: "FACTURER À", issued: "ÉMISE", due: "ÉCHÉANCE", description: "DESCRIPTION", qty: "QTÉ", rate: "PRIX", amount: "MONTANT", continued: "Suite à la page suivante", subtotal: "Sous-total", tax: "Taxe", salesTax: "Taxe de vente", vat: "TVA", gst: "TPS", total: "Total", paid: "Payé", thanks: "Merci de votre confiance.", made: "Réalisé avec Simple Accountz", printPreview: "Aperçu avant impression", previewHint: "Voici le rendu sur papier. Touchez Imprimer, ou choisissez « Enregistrer au format PDF » dans la fenêtre d’impression.", print: "Imprimer", close: "Fermer", paper: "Papier", letter: "Lettre US", a4: "A4", stub: "Bulletin de paie", earningsStatement: "Bulletin de salaire", paymentStatement: "Relevé de paiement", paidOn: "Payé le", period: "Période", to: "au", thisPeriod: "Cette période", ytd: "Cumul annuel", earnings: "Gains", payment: "Paiement", salary: "Salaire", regular: "Heures normales ({1} heures)", overtime: "Heures supplémentaires ({1} heures à 1,5x)", pto: "Congés payés ({1} heures)", bonus: "Prime", gross: "Salaire brut", deductions: "Impôts et retenues", fit: "Impôt fédéral sur le revenu", ss: "Sécurité sociale (États-Unis)", social: "Cotisations sociales", medicare: "Medicare", stateTax: "Impôt sur le revenu de l’État", incomeTax: "Impôt sur le revenu", retirement: "Retraite (avant impôt)", health: "Avantages santé (avant impôt)", reimb: "Remboursements (non imposés)", net: "Salaire net", ptoLeft: "Congés payés restants : {1} heures", contractorNote: "Aucun impôt retenu. Les prestataires paient leurs propres impôts.", estimateNote: "Les montants d’impôt sont des estimations d’après les informations enregistrées. Vérifiez-les avec votre conseiller en paie." },
+  pt: { invoice: "FATURA", po: "PC", balanceDue: "Saldo devedor", billTo: "COBRAR DE", issued: "EMITIDA", due: "VENCIMENTO", description: "DESCRIÇÃO", qty: "QTD.", rate: "VALOR UNIT.", amount: "VALOR", continued: "Continua na próxima página", subtotal: "Subtotal", tax: "Imposto", salesTax: "Imposto sobre vendas", vat: "IVA", gst: "GST", total: "Total", paid: "Pago", thanks: "Obrigado pela preferência.", made: "Feito com Simple Accountz", printPreview: "Visualizar impressão", previewHint: "É assim que vai ficar no papel. Toque em Imprimir ou escolha “Salvar como PDF” na janela de impressão.", print: "Imprimir", close: "Fechar", paper: "Papel", letter: "Carta", a4: "A4", stub: "Holerite", earningsStatement: "Demonstrativo de pagamento", paymentStatement: "Comprovante de pagamento", paidOn: "Pago em", period: "Período", to: "a", thisPeriod: "Este período", ytd: "No ano", earnings: "Proventos", payment: "Pagamento", salary: "Salário", regular: "Normal ({1} horas)", overtime: "Horas extras ({1} horas a 1,5x)", pto: "Folga remunerada ({1} horas)", bonus: "Bônus", gross: "Salário bruto", deductions: "Impostos e descontos", fit: "Imposto de renda federal", ss: "Seguro Social", social: "Contribuições sociais", medicare: "Medicare", stateTax: "Imposto de renda estadual", incomeTax: "Imposto de renda", retirement: "Aposentadoria (antes dos impostos)", health: "Benefícios de saúde (antes dos impostos)", reimb: "Reembolsos (não tributados)", net: "Salário líquido", ptoLeft: "Folga remunerada restante: {1} horas", contractorNote: "Nenhum imposto foi retido. Prestadores pagam seus próprios impostos.", estimateNote: "Os valores de impostos são estimativas com base nas informações cadastradas. Confira com seu consultor de folha." },
+  de: { invoice: "RECHNUNG", po: "Bestellnr.", balanceDue: "Offener Betrag", billTo: "RECHNUNG AN", issued: "AUSGESTELLT", due: "FÄLLIG", description: "BESCHREIBUNG", qty: "MENGE", rate: "PREIS", amount: "BETRAG", continued: "Fortsetzung auf der nächsten Seite", subtotal: "Zwischensumme", tax: "Steuer", salesTax: "Umsatzsteuer", vat: "MwSt.", gst: "GST", total: "Summe", paid: "Bezahlt", thanks: "Vielen Dank für Ihren Auftrag.", made: "Erstellt mit Simple Accountz", printPreview: "Druckvorschau", previewHint: "So sieht es auf Papier aus. Tippe auf Drucken oder wähle im Druckdialog „Als PDF speichern“.", print: "Drucken", close: "Schließen", paper: "Papier", letter: "US Letter", a4: "A4", stub: "Gehaltsabrechnung", earningsStatement: "Verdienstabrechnung", paymentStatement: "Zahlungsnachweis", paidOn: "Bezahlt am", period: "Zeitraum", to: "bis", thisPeriod: "Dieser Zeitraum", ytd: "Seit Jahresbeginn", earnings: "Bezüge", payment: "Zahlung", salary: "Gehalt", regular: "Regulär ({1} Stunden)", overtime: "Überstunden ({1} Stunden zu 1,5x)", pto: "Bezahlter Urlaub ({1} Stunden)", bonus: "Bonus", gross: "Bruttolohn", deductions: "Steuern und Abzüge", fit: "Bundeseinkommensteuer", ss: "Sozialversicherung (USA)", social: "Sozialabgaben", medicare: "Medicare", stateTax: "Einkommensteuer des Bundesstaats", incomeTax: "Einkommensteuer", retirement: "Altersvorsorge (vor Steuern)", health: "Gesundheitsleistungen (vor Steuern)", reimb: "Erstattungen (steuerfrei)", net: "Nettolohn", ptoLeft: "Verbleibender bezahlter Urlaub: {1} Stunden", contractorNote: "Es wurden keine Steuern einbehalten. Auftragnehmer zahlen ihre Steuern selbst.", estimateNote: "Steuerbeträge sind Schätzungen anhand der hinterlegten Angaben. Prüfe sie mit deinem Lohnberater." },
+  zh: { invoice: "发票", po: "采购单号", balanceDue: "应付余额", billTo: "开票给", issued: "开具日期", due: "到期日", description: "描述", qty: "数量", rate: "单价", amount: "金额", continued: "续下页", subtotal: "小计", tax: "税", salesTax: "销售税", vat: "增值税", gst: "商品及服务税", total: "总计", paid: "已付款", thanks: "感谢惠顾。", made: "由 Simple Accountz 制作", printPreview: "打印预览", previewHint: "这是打印在纸上的样子。点按“打印”，或在打印对话框中选择“存储为 PDF”。", print: "打印", close: "关闭", paper: "纸张", letter: "Letter", a4: "A4", stub: "工资单", earningsStatement: "工资明细", paymentStatement: "付款凭证", paidOn: "发薪日期", period: "期间", to: "至", thisPeriod: "本期", ytd: "年初至今", earnings: "收入", payment: "付款", salary: "薪水", regular: "正常工时（{1} 小时）", overtime: "加班（{1} 小时，1.5 倍）", pto: "带薪休假（{1} 小时）", bonus: "奖金", gross: "税前工资", deductions: "税款和扣除", fit: "联邦所得税", ss: "社会保障税", social: "社保缴费", medicare: "联邦医疗保险", stateTax: "州所得税", incomeTax: "所得税", retirement: "退休金（税前）", health: "健康福利（税前）", reimb: "报销（免税）", net: "实发工资", ptoLeft: "剩余带薪休假：{1} 小时", contractorNote: "未预扣税款。承包商自行缴税。", estimateNote: "税额是根据存档信息的估算。请与你的薪资顾问核对。" }
 };
 
 function docWords(lang) { return DOC_WORDS[lang] || DOC_WORDS.en; }
+// The print preview's own bar, in the person's language (the page keeps the document's).
+function printWords(lang) {
+  const words = docWords(lang);
+  const out = {};
+  ["printPreview", "previewHint", "print", "close", "paper", "letter", "a4"].forEach((key) => { out[key] = words[key]; });
+  return out;
+}
+// Letter paper where it is the norm; A4 everywhere else.
+function paperFor(country) { return ["US", "CA", "MX", "PH", "CL", "CO", "VE", "GT", "CR", "DO", "PR", "PA", "SV", "NI", "HN"].indexOf(String(country || "").toUpperCase()) !== -1 ? "letter" : "a4"; }
 const fill = (template, value) => String(template).replace("{1}", value);
 // A short date (Nov 18) in the document's language and region.
 function docDate(iso, locale) {
@@ -3107,8 +3117,11 @@ function mergeScans(first, second) {
   const out = Object.assign({}, second, first);
   Object.keys(second).forEach((key) => {
     const mine = first[key];
-    const empty = mine === "" || mine === 0 || mine == null;
+    const empty = mine === "" || mine === 0 || mine == null || (Array.isArray(mine) && !mine.length)
+      || (key === "payment" && !(mine && mine.method));
     if (empty) out[key] = second[key];
+    // The look that found more of the items keeps them.
+    if (key === "items" && Array.isArray(mine) && Array.isArray(second[key]) && second[key].length > mine.length) out[key] = second[key];
   });
   out.readable = Boolean(first.readable || second.readable);
   const keys = ["merchant", "client", "number", "totalMinor", "date", "due", "email", "phone"];
@@ -3292,6 +3305,184 @@ function parseReceiptText(text, today, dayFirst, currency) {
   return withCurrency(currency, () => readReceiptText(text, today, dayFirst));
 }
 
+// ---- What else a receipt says: the items, and how it was paid ----
+const CHANGE_LINE = /\b(change(?:\s*due)?|cambio|vuelto|r[üu]ckgeld|wechselgeld|monnaie|rendu|troco)\b|お釣り|找零/i;
+const CASH_LINE = /\b(cash(?!\s*back)|tendered|tend|efectivo|bargeld|gegeben|esp[eè]ces|dinheiro)\b|お預り|預り/i;
+const CARD_BRANDS = [[/\bvisa\b/i, "Visa"], [/\bmaster\s*card\b|\bmc\b/i, "Mastercard"], [/\bamex\b|american\s*express/i, "American Express"], [/\bdiscover\b/i, "Discover"],
+  [/\binterac\b/i, "Interac"], [/apple\s*pay/i, "Apple Pay"], [/google\s*pay/i, "Google Pay"], [/\bdebit\b/i, "Debit card"], [/\bcredit\b/i, "Credit card"]];
+
+const CARD_PAY = /\b(debit|credit|card|visa|master\s*card|amex|discover|eft|interac|chip|contactless|tarjeta|carte|karte|cart[aã]o)\b/i;
+
+// The cash handed over and the change given, each from its own labelled line.
+function cashAndChange(lines) {
+  let cash = 0, change = 0;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i];
+    const money = priceTokens(line, true).filter((m) => /[.,]\d{2}$/.test(String(m.raw || "")) || /[$£€¥]/.test(String(m.raw || "")));
+    if (!money.length) continue;
+    if (!change && CHANGE_LINE.test(line)) change = money[money.length - 1].minor;
+    // "DEBIT TEND 4.72" is a card payment, not cash handed over.
+    else if (!cash && CASH_LINE.test(line) && !CHANGE_LINE.test(line) && !CARD_PAY.test(line)) cash = money[money.length - 1].minor;
+  }
+  return { cash, change };
+}
+
+// How it was paid: cash, or the card brand and its last four digits.
+function receiptPayment(lines, cash) {
+  if (cash > 0) return { method: "Cash", last4: "" };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const brand = CARD_BRANDS.find(([re]) => re.test(line));
+    if (!brand) continue;
+    const four = /(?:[*xX#•]{2,}|ending(?:\s*in)?|acct|account)\s*[:#]?\s*[*xX#•]*\s*(\d{4})\b/i.exec(line) || /(\d{4})\s*$/.exec(line.replace(/[\s$]*\d+[.,]\d{2}\s*$/, ""));
+    return { method: brand[1], last4: four ? four[1] : "" };
+  }
+  return { method: "", last4: "" };
+}
+
+// Each line above the subtotal (or total) that names something and ends in a price is an item.
+// Store codes, tax flags, and quantity marks are tidied away; "2 @ 3.99" becomes a quantity.
+function receiptItems(lines) {
+  const stop = lines.findIndex((line) => /\bsub\s*-?total\b|zwischensumme|sous-?total|subtotale|小計/i.test(line) || lineTotalKind(line) === "grand" || lineTotalKind(line) === "total");
+  const scope = stop === -1 ? lines : lines.slice(0, stop);
+  const items = [];
+  let waiting = "";
+  scope.forEach((raw) => {
+    const line = String(raw || "").trim();
+    if (!line || isCardLine(line) || TENDER_LINE.test(line) || CHANGE_LINE.test(line)) { waiting = ""; return; }
+    // "2 @ 3.25 PAPER TOWELS 6.50" starts like a street number; a line with a price in cents is not an address.
+    if (looksLikeAddress(line) && !/\d[.,]\d{2}\b/.test(line)) { waiting = ""; return; }
+    if (lineTotalKind(line) === "skip" && !/\b(items?|qty|quantity)\b/i.test(line)) { waiting = ""; return; }
+    if (/\b(tel|phone|fax|store|register|cashier|trans(?:action)?|receipt|order|ticket)\b\s*#?\s*\d/i.test(line) || /\d{1,2}:\d{2}/.test(line)) { waiting = ""; return; }
+    const money = priceTokens(line, true).filter((m) => /[.,]\d{2}$/.test(String(m.raw || "")));
+    const letters = (line.match(/[A-Za-z\u00c0-\u024f\u3040-\u30ff\u4e00-\u9fff]/g) || []).length;
+    if (!money.length) { waiting = letters >= 3 && !parseLooseDate(line) ? line : ""; return; }
+    const last = money[money.length - 1];
+    let name = line.slice(0, line.lastIndexOf(String(last.raw))).trim();
+    let qty = 1;
+    const at = /(\d+(?:[.,]\d+)?)\s*(?:@|x|×)\s*\$?\d+[.,]\d{2}/i.exec(line);
+    if (at) { qty = Math.max(1, Math.round(Number(at[1].replace(",", ".")))); name = name.replace(at[0], "").trim(); }
+    const lead = /^(\d{1,3})\s*(?:x|×)?\s+(?=[A-Za-z])/i.exec(name);
+    if (lead && !at) { qty = Math.max(1, Number(lead[1])); name = name.slice(lead[0].length); }
+    name = name.replace(/^\d{5,}\s*/, "").replace(/\s+\d{5,}\b/g, "").replace(/[\s$]*\d+[.,]\d{2}\s*$/, "").replace(/\s+(?:[A-Z]|TX|NT|FT|TF)$/, "").replace(/[*#|_]+/g, " ").replace(/\s+/g, " ").trim();
+    if (!/[A-Za-z\u00c0-\u024f\u3040-\u30ff\u4e00-\u9fff]{2,}/.test(name) && waiting) name = waiting.replace(/^\d{5,}\s*/, "").trim();
+    waiting = "";
+    if (!/[A-Za-z\u00c0-\u024f\u3040-\u30ff\u4e00-\u9fff]{2,}/.test(name) || parseLooseDate(name)) return;
+    if (last.minor <= 0 || items.length >= 40) return;
+    items.push({ name: name.slice(0, 60), qty, amountMinor: last.minor });
+  });
+  return items;
+}
+
+// How it was paid, in a few words: "Cash", "Visa \u2022\u2022\u2022\u2022 4321", "Debit card".
+function paymentLabel(payment) {
+  const p = payment || {};
+  if (!p.method) return "";
+  return String(p.method).slice(0, 30) + (/^\d{4}$/.test(String(p.last4 || "")) ? " \u2022\u2022\u2022\u2022 " + p.last4 : "");
+}
+
+// The extra facts a scan found, cleaned for saving with the expense.
+function receiptExtras(scan) {
+  const s = scan || {};
+  const out = {};
+  const money = (v) => Number.isSafeInteger(v) && v > 0 && v < 1e12;
+  if (money(s.subtotalMinor)) out.subtotalMinor = s.subtotalMinor;
+  if (money(s.tenderedMinor)) out.tenderedMinor = s.tenderedMinor;
+  if (money(s.changeMinor)) out.changeMinor = s.changeMinor;
+  if (s.payment && s.payment.method) out.payment = { method: String(s.payment.method).replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 30), last4: /^\d{4}$/.test(String(s.payment.last4 || "")) ? String(s.payment.last4) : "" };
+  return out;
+}
+
+// Items as saved: a name, how many, and the line's amount. Anything else is dropped.
+function cleanItems(items) {
+  return (Array.isArray(items) ? items : []).filter((it) => it && typeof it === "object").slice(0, 60).map((it) => ({
+    name: String(it.name || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 60) || "Item",
+    qty: Number.isSafeInteger(it.qty) && it.qty > 0 && it.qty < 10000 ? it.qty : 1,
+    amountMinor: Number.isSafeInteger(it.amountMinor) && it.amountMinor >= 0 && it.amountMinor < 1e12 ? it.amountMinor : 0
+  }));
+}
+
+// What the items add up to, against what they should: the subtotal, or the total less tax, or the total.
+function itemsCheck(items, facts) {
+  const list = cleanItems(items);
+  const f = facts || {};
+  const sum = list.reduce((acc, it) => acc + it.amountMinor, 0);
+  if (!list.length || !sum) return { sumMinor: 0, targetMinor: 0, gapMinor: 0, state: "none" };
+  const target = f.subtotalMinor > 0 ? f.subtotalMinor : (f.totalMinor > 0 ? f.totalMinor - (f.taxMinor > 0 && f.taxMinor < f.totalMinor ? f.taxMinor : 0) : 0);
+  if (!target) return { sumMinor: sum, targetMinor: 0, gapMinor: 0, state: "sum" };
+  const gap = target - sum;
+  return { sumMinor: sum, targetMinor: target, gapMinor: gap, state: gap === 0 ? "match" : (gap > 0 ? "short" : "over") };
+}
+
+// The shop part of a name, so "DOLLAR GENERAL #31889" and "Dollar General Store" are one shop.
+function shopKey(name) {
+  return merchantKey(String(name || "").replace(/['\u2019]/g, "")).replace(/^(?:sq|tst|pp|sp|py|dd)\s+/, "").replace(/\b(?:store|stores|shop|supercenter|super center)\b/g, " ")
+    .replace(/\s+/g, " ").trim().split(" ").slice(0, 2).join(" ");
+}
+
+// The category you last filed this shop under, so the next receipt or bank charge from it
+// is filed the same way. Only your own choices count, never the assistant's guesses.
+function learnedCategory(transactions, name, exceptId) {
+  const key = shopKey(name);
+  if (!key || key.length < 3) return "";
+  let best = null;
+  (Array.isArray(transactions) ? transactions : []).forEach((tx) => {
+    if (!tx || tx.kind !== "out" || tx.id === exceptId || tx.autoFiled || tx.mileage) return;
+    if (!tx.category || tx.category === "Uncategorized" || tx.category === "Other") return;
+    if (shopKey(tx.name) !== key) return;
+    if (!best || String(tx.date || "") >= String(best.date || "")) best = tx;
+  });
+  return best ? String(best.category).slice(0, 40) : "";
+}
+
+// Changes to a filed expense. A bank charge or a drive keeps its amount: that came from the bank
+// or the trip, so only the name, category, items, and note change.
+function updateExpense(transactions, id, changes) {
+  const list = Array.isArray(transactions) ? transactions : [];
+  const tx = list.find((row) => row && row.id === id && row.kind === "out");
+  if (!tx) return { transactions: list, updated: false, reason: "not_found" };
+  const c = changes || {};
+  const locked = isBankTx(tx) || !!tx.bankId || !!tx.mileage;
+  const next = Object.assign({}, tx);
+  if (typeof c.name === "string" && c.name.trim()) next.name = c.name.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 80);
+  if (!locked && Number.isSafeInteger(c.amountMinor) && c.amountMinor > 0 && c.amountMinor < 1e12) next.amountMinor = c.amountMinor;
+  if (typeof c.category === "string") {
+    next.category = c.category.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 40);
+    if (next.category !== tx.category) delete next.autoFiled;
+  }
+  if (Array.isArray(c.items)) {
+    const items = cleanItems(c.items);
+    if (items.length) next.items = items; else delete next.items;
+  }
+  if (typeof c.jobId === "string") {
+    if (c.jobId) next.jobId = c.jobId.slice(0, 60); else delete next.jobId;
+  }
+  if (typeof c.memo === "string") {
+    const memo = c.memo.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 200);
+    if (memo) next.memo = memo; else delete next.memo;
+  }
+  if (next.taxMinor && next.taxMinor >= next.amountMinor) delete next.taxMinor;
+  const same = JSON.stringify(next) === JSON.stringify(tx);
+  return { transactions: same ? list : list.map((row) => (row === tx ? next : row)), updated: !same, locked };
+}
+
+// Items as editable lines ("2 x Coffee 7.00"), and back again.
+function itemsToText(items, currency) {
+  const exponent = CURRENCIES[currency] ? CURRENCIES[currency].exponent : 2;
+  return (Array.isArray(items) ? items : []).map((it) => (it.qty > 1 ? it.qty + " x " : "") + it.name + "  " + (it.amountMinor / Math.pow(10, exponent)).toFixed(exponent)).join("\n");
+}
+
+function itemsFromText(text, currency) {
+  const exponent = CURRENCIES[currency] ? CURRENCIES[currency].exponent : 2;
+  return String(text || "").split(/\n+/).map((line) => line.trim()).filter(Boolean).slice(0, 60).map((line) => {
+    const m = /^(?:(\d{1,3})\s*[x×]\s+)?(.*?)\s+\$?(\d[\d,]*(?:\.\d+)?)$/i.exec(line);
+    if (!m) return { name: line.slice(0, 60), qty: 1, amountMinor: 0 };
+    const typed = /^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(m[3]) ? m[3].replace(/,/g, "") : m[3].replace(",", ".");
+    const value = parseDecimalToScale(typed, exponent);
+    return { name: m[2].trim().slice(0, 60) || "Item", qty: m[1] ? Math.max(1, Number(m[1])) : 1, amountMinor: value.ok ? value.value : 0 };
+  });
+}
+
 function readReceiptText(text, today, dayFirst) {
   const lines = cleanLines(text);
   const found = { merchant: "", totalMinor: 0, date: "", category: "", fields: 0 };
@@ -3330,7 +3521,20 @@ function readReceiptText(text, today, dayFirst) {
       });
     });
   }
+  // Cash handed over minus the change given is what was spent. Two labelled amounts that agree
+  // beat one misread TOTAL line: $50.00 cash and $31.30 change is an $18.70 receipt.
+  const till = cashAndChange(lines);
+  if (till.cash > 0 && till.change > 0 && till.cash > till.change) {
+    const spent = till.cash - till.change;
+    // Keep a total that subtotal plus tax already proves (the change was the misread); otherwise the till wins.
+    const proven = sub && tax > 0 && sub + tax === totalMinor && spent !== sub + tax && spent !== sub;
+    if (totalMinor + till.change !== till.cash && !proven) totalMinor = spent;
+    found.tenderedMinor = till.cash;
+    found.changeMinor = till.change;
+  }
   if (totalMinor > 0) { found.totalMinor = totalMinor; found.fields += 1; }
+  found.payment = receiptPayment(lines, till.cash);
+  found.items = receiptItems(lines);
   // The tax on the receipt (for VAT/GST claims and the books), only when it fits the total.
   if (tax > 0 && totalMinor > 0 && tax < totalMinor) {
     found.taxMinor = tax;
@@ -3518,20 +3722,85 @@ function bankTransactions(events, currency, today) {
     });
 }
 
+// ---- One purchase, counted once: a receipt and the bank's record of it ----
+function daysApart(a, b) {
+  const x = Date.parse(String(a || "") + "T00:00:00Z");
+  const y = Date.parse(String(b || "") + "T00:00:00Z");
+  return Number.isFinite(x) && Number.isFinite(y) ? Math.abs(x - y) / 86400000 : Infinity;
+}
+
+function isBankTx(tx) { return !!tx && (tx.accountId === "bank" || /^bank-/.test(String(tx.id || ""))); }
+
+// The same shop, even when the bank writes it "POS DEBIT DOLLAR GENERAL #1234".
+function sameShop(a, b) {
+  const x = shopKey(a);
+  const y = shopKey(b);
+  if (!x || !y) return false;
+  const first = (k) => k.split(" ")[0];
+  return x === y || (first(x) === first(y) && first(x).length >= 4);
+}
+
+// The bank charge a card receipt belongs to: the same amount and shop, within five days.
+// A cash receipt never matches: cash does not show up on the bank.
+function receiptBankMatch(transactions, expense) {
+  const e = expense || {};
+  if (!(e.amountMinor > 0) || (e.payment && e.payment.method === "Cash") || e.reimburse) return null;
+  let best = null;
+  (Array.isArray(transactions) ? transactions : []).forEach((tx) => {
+    if (!isBankTx(tx) || tx.kind !== "out" || tx.receiptPhoto || tx.currency !== e.currency || tx.amountMinor !== e.amountMinor) return;
+    const gap = daysApart(tx.date, e.date);
+    if (gap > 5 || !sameShop(tx.name, e.name)) return;
+    if (!best || gap < best.gap) best = { tx, gap };
+  });
+  return best ? best.tx : null;
+}
+
+// A receipt joins the bank's record of the purchase: the photo, items, and details go on it,
+// the receipt's shop name replaces the bank's code, and the amount stays the bank's.
+function attachReceipt(transactions, bankId, expense) {
+  const e = expense || {};
+  let attached = false;
+  const next = (Array.isArray(transactions) ? transactions : []).map((tx) => {
+    if (!tx || tx.id !== bankId || attached) return tx;
+    attached = true;
+    const copy = Object.assign({}, tx);
+    ["receiptPhoto", "items", "memo", "subtotalMinor", "payment", "tenderedMinor", "changeMinor", "jobId"].forEach((key) => {
+      if (e[key] !== undefined && e[key] !== null && e[key] !== "") copy[key] = e[key];
+    });
+    if (Number.isSafeInteger(e.taxMinor) && e.taxMinor > 0 && e.taxMinor < tx.amountMinor) copy.taxMinor = e.taxMinor;
+    if (e.category) { copy.category = String(e.category).slice(0, 40); delete copy.autoFiled; }
+    if (e.name && e.name !== tx.name) { copy.bankName = tx.name; copy.name = String(e.name).slice(0, 80); }
+    return copy;
+  });
+  return { transactions: next, attached };
+}
+
 function addBankTransactions(transactions, added, deleted) {
   const gone = deleted && typeof deleted === "object" ? deleted : {};
   const have = {};
   const list = Array.isArray(transactions) ? transactions.slice() : [];
-  list.forEach((tx) => { if (tx && tx.id) have[tx.id] = true; });
+  list.forEach((tx) => { if (tx && tx.id) have[tx.id] = true; if (tx && tx.bankId) have[tx.bankId] = true; });
   let count = 0;
+  let matched = 0;
   (Array.isArray(added) ? added : []).forEach((tx) => {
     if (!tx || have[tx.id] || Object.prototype.hasOwnProperty.call(gone, tx.id)) return;
     have[tx.id] = true;
+    // A card receipt you already filed for this purchase: the bank's record joins it instead of counting twice.
+    if (tx.kind === "out") {
+      const at = list.findIndex((row) => row && row.kind === "out" && !isBankTx(row) && !row.bankId && !row.mileage && !row.reimburse
+        && !(row.payment && row.payment.method === "Cash") && row.currency === tx.currency && row.amountMinor === tx.amountMinor
+        && daysApart(row.date, tx.date) <= 5 && sameShop(row.name, tx.name));
+      if (at !== -1) {
+        list[at] = Object.assign({}, list[at], { bankId: tx.id, bankName: tx.name, bank: tx.bank });
+        matched += 1;
+        return;
+      }
+    }
     list.push(tx);
     count += 1;
   });
   list.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-  return { transactions: list, added: count };
+  return { transactions: list, added: count, matched };
 }
 
 // The total balance of the linked bank accounts that belong to one set of books.
@@ -3571,6 +3840,7 @@ function switchAccountBooks(books, fromKind, toKind, current) {
 const AUTO_CATEGORY_RULES = [
   [/lumber|hardware|home depot|lowe'?s|tile|concrete/i, "Materials"],
   [/fuel|gas station|shell|chevron|exxon|parking|toll|uber|lyft/i, "Travel"],
+  [/restaurant|caf[eé]|coffee|starbucks|dunkin|mc\s*donald|burger|pizza|taco|chipotle|subway|panera|wendy|chick-fil-a|domino|grill|diner|bistro|bakery/i, "Meals"],
   [/paint|supplies|supply|office|staples/i, "Supplies"],
   [/market|grocer|whole foods|trader joe/i, "Groceries"],
   [/rent|mortgage|landlord/i, "Housing"],
@@ -3639,7 +3909,7 @@ function autopilot(docs, transactions, today, options) {
   nextTx = nextTx.map((tx) => {
     const unfiled = !tx.category || tx.category === "Uncategorized";
     if (tx.kind !== "out" || !unfiled || skip.indexOf("sort:" + tx.id) !== -1) return tx;
-    const category = guessCategory(tx.name);
+    const category = learnedCategory(transactions, tx.name, tx.id) || guessCategory(tx.name);
     if (!category) return tx;
     done.push({
       key: "sort",
@@ -4620,7 +4890,7 @@ function categorizeExpenses(transactions, kind) {
   let changed = 0;
   const next = (Array.isArray(transactions) ? transactions : []).map((tx) => {
     if (tx.kind !== "out" || tx.category || tx.mileage) return tx;
-    const category = (kind === "personal" ? guessPersonalCategory(tx.name) : guessCategory(tx.name)) || "Other";
+    const category = learnedCategory(transactions, tx.name, tx.id) || (kind === "personal" ? guessPersonalCategory(tx.name) : guessCategory(tx.name)) || "Other";
     changed += 1;
     return Object.assign({}, tx, { category });
   });
@@ -5559,7 +5829,11 @@ function searchBooks(query, data) {
   });
   (d.transactions || []).forEach((t) => {
     if (!t || t.kind !== "out") return;
-    if (hit(t.name, t.category) || money(t.amountMinor)) out.push({ kind: "receipt", id: t.id, title: t.name || "Expense", amountMinor: Math.abs(t.amountMinor), currency: t.currency, sub: (t.date || "") + (t.category ? " \u00b7 " + t.category : "") });
+    const items = Array.isArray(t.items) ? t.items.map((it) => it && it.name) : [];
+    if (hit(t.name, t.category, t.memo, ...items) || money(t.amountMinor)) {
+      const item = items.find((n) => String(n || "").toLowerCase().indexOf(q) !== -1);
+      out.push({ kind: "receipt", id: t.id, title: t.name || "Expense", amountMinor: Math.abs(t.amountMinor), currency: t.currency, sub: (t.date || "") + (t.category ? " \u00b7 " + t.category : "") + (item ? " \u00b7 " + item : "") });
+    }
   });
   (d.clients || []).forEach((c) => { if (hit(c.name, c.email, c.phone)) out.push({ kind: "client", id: c.key || c.name, title: c.name, sub: c.email || c.phone || "Client" }); });
   (d.jobs || []).forEach((j) => { if (hit(j.name, j.client)) out.push({ kind: "job", id: j.id, title: j.name, sub: j.client || "" }); });
@@ -6521,7 +6795,7 @@ const SA = {
   PLAN_ORDER, PLAN_NAMES, PLAN_LIMITS, ADDONS, planLimits, planGate, annualSaving, trialDaysLeft, upgradeCopy,
   PERSONAL_CATEGORIES, BUSINESS_CATEGORIES, FLEXIBLE_CATEGORIES, budgetCategories, guessPersonalCategory, categoryOf, cleanBudget, cleanBudgets, budgetStatus, suggestBudget, findRecurring, goalProgress, budgetCoach, canAfford, mergeBudgets,
   textLooksReadable, mergeScans, scanIsComplete, fixLabelWords, consistentTotal,
-  checkDetails, mapWorld, mapLatLon, fitMap, mapLinks, periodBreakdown, previousBounds, auditBooks, setTextLocale, DIGEST_WORDS, digestWords, cleanNotifyPrefs, DOC_WORDS, docWords, docDate, pdfCanEncode, pdfTextPen, imagePdf, PAY_FREQUENCIES, PAY_FREQUENCY_NAMES, payrollRules, cleanPayPerson, cleanPayPeople, newPayPerson, cleanPayRuns, cleanPaySettings, federalWithholding, payYearToDate, payLine, payRunTotals, createPayRun, payRunTransactions, ptoBalanceCenti, payrollQuarter, payrollDeadlines, payrollYearEnd, payStubPdf, payStubView, payStubName, securityWatch, securityCheckup, scamCheck, merchantKey, categorizeExpenses, answerReport, reportIntent, askPeriod,
+  checkDetails, mapWorld, mapLatLon, fitMap, mapLinks, periodBreakdown, previousBounds, auditBooks, setTextLocale, receiptItems, paymentLabel, receiptExtras, cleanItems, itemsCheck, shopKey, learnedCategory, updateExpense, itemsToText, itemsFromText, cashAndChange, DIGEST_WORDS, digestWords, cleanNotifyPrefs, DOC_WORDS, docWords, printWords, paperFor, docDate, receiptBankMatch, attachReceipt, sameShop, daysApart, pdfCanEncode, pdfTextPen, imagePdf, PAY_FREQUENCIES, PAY_FREQUENCY_NAMES, payrollRules, cleanPayPerson, cleanPayPeople, newPayPerson, cleanPayRuns, cleanPaySettings, federalWithholding, payYearToDate, payLine, payRunTotals, createPayRun, payRunTransactions, ptoBalanceCenti, payrollQuarter, payrollDeadlines, payrollYearEnd, payStubPdf, payStubView, payStubName, securityWatch, securityCheckup, scamCheck, merchantKey, categorizeExpenses, answerReport, reportIntent, askPeriod,
   padQuad,
   repairAmounts,
   placeText,

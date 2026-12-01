@@ -1168,7 +1168,29 @@ null,
 "Les nouvelles sont activées. Votre assistant vous tiendra informé.",
 "Il n’y a encore rien à imprimer sur cet écran.",
 "Imprimer",
-"Tous les comptes"
+"Tous les comptes",
+"Sur le ticket",
+"Articles achetés",
+"Un par ligne, par exemple : 2 x Café 7.00",
+"Note (facultatif)",
+"À quoi cela a servi, ou qui était là",
+"Modifier cette dépense",
+"Payé par",
+"Espèces données",
+"Monnaie rendue",
+"Espèces",
+"Carte de débit",
+"Carte de crédit",
+"Rempli à partir de la photo. Vérifiez avant d’enregistrer.",
+"Rempli à partir de la photo, avec 1 article. Vérifiez chaque ligne avant d’enregistrer.",
+"Modifiez le nom, la catégorie, les articles ou la note. Le montant vient de votre banque, il ne change donc pas.",
+"Modifiez le nom, la catégorie ou la note. Le montant vient du trajet, il ne change donc pas.",
+"Corrigez ce qui doit l’être, puis enregistrez.",
+"Enregistrer les modifications",
+"Rien n’a changé.",
+"Dépense mise à jour.",
+"Déjà classée. Touchez Modifier cette dépense pour la changer.",
+"Aperçu avant impression"
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
@@ -1267,5 +1289,14 @@ window.SA_I18N.fr_p = [
 "{1} de dépenses",
 "{1} au {2}",
 "{1} d’entrées",
-"{1} de sorties"
+"{1} de sorties",
+"Rempli à partir de la photo, avec {1} articles. Vérifiez chaque ligne avant d’enregistrer.",
+"Les articles font {1} au total, comme le ticket.",
+"Les articles font {1} au total, {2} de moins que le total. Le reste peut être la taxe ou une ligne manquée par la photo.",
+"Les articles font {1} au total, {2} de moins que le ticket. Une ligne manque peut-être.",
+"Les articles font {1} au total, {2} de plus que le ticket. Vérifiez s’il y a une ligne mal lue.",
+"Les articles font {1} au total.",
+"Ajouté au débit de {1} de votre banque, pour qu’il ne compte qu’une fois.",
+"Carte de débit •••• {1}",
+"Carte de crédit •••• {1}"
 ];
