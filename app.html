@@ -899,6 +899,7 @@
   .check-row { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid rgba(127,127,127,.2); }
   .check-row i { flex: none; width: 10px; height: 10px; border-radius: 50%; margin-top: 6px; background: #2fa36b; }
   .check-row.check i { background: #e0a100; }
+  .check-row.warn i { background: #e5484d; }
   .check-row b { display: block; }
   .check-row span { font-size: 13px; opacity: .8; }
   .cam-type { display: block; margin: 0 auto 10px; padding: 8px 16px; border: 0; border-radius: 999px; background: rgba(0,0,0,.45); color: #fff; font: inherit; font-size: 14px; }
@@ -2455,7 +2456,7 @@
         <div id="ai-action"></div>
         <div class="section-label">Ask about your books</div>
         <form class="ask-box" onsubmit="event.preventDefault(); askBooks(document.getElementById('ask-input').value)">
-          <input id="ask-input" maxlength="200" placeholder="Ask, or say: I spent $12 on lunch" aria-label="Ask about your books">
+          <input id="ask-input" maxlength="2000" placeholder="Ask, or say: I spent $12 on lunch" aria-label="Ask about your books">
           <button type="button" class="ask-mic" id="ask-mic" onclick="speakToAssistant()" aria-label="Speak your question" title="Speak"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>
           <button class="pill small" type="submit">Ask</button>
         </form>
@@ -2465,6 +2466,8 @@
         <button class="suggest" onclick="askBooks('Who are my top clients this year?')">Top clients</button>
         <button class="suggest" onclick="askBooks('Check my account balances')">Account balances</button>
         <button class="suggest" onclick="askBooks('Mileage this year')">Miles this year</button>
+        <button class="suggest" onclick="askBooks('Security checkup')">Security checkup</button>
+        <button class="suggest" onclick="startScamCheck()">Is this a scam?</button>
         <div class="section-label">What I checked for you</div>
         <div id="ai-checks"></div>
       </section>
@@ -5487,6 +5490,7 @@
     else if (action.op === "setLimit") { setLimit(action.arg, action.amount); openBudget("assistant"); }
     else if (action.op === "addExpense") addSpokenExpense(action.expense);
     else if (action.op === "openCashFlow") openCashFlow("assistant");
+    else if (action.op === "openSecurity") show("security");
     else if (action.op === "newGoal") { openBudget("assistant"); const field = document.getElementById("bg-goal-name"); if (field) field.focus(); }
   }
 
@@ -5646,7 +5650,13 @@
 
   // ---- Ask about your books, and the assistant's own checks ----
   function bookState() {
-    return { transactions, docs, today: SA.LEDGER_TODAY, currency: businessCurrency, bankItems: (bankState && bankState.items) || [], kind: accountKind, budget: budgetNow() };
+    return { transactions, docs, today: SA.LEDGER_TODAY, currency: businessCurrency, bankItems: (bankState && bankState.items) || [], kind: accountKind, budget: budgetNow(),
+      account: { signedIn: !!sync.signedIn, totpEnabled: !!sync.totpEnabled, recoverySaved: recoverySaved() } };
+  }
+
+  // Whether the person has saved their recovery QR on this device (remembered once they open it).
+  function recoverySaved() {
+    try { return localStorage.getItem("simpleaccountz.recoverysaved.v1") === "1"; } catch (error) { return false; }
   }
 
   // ---- Talk to the assistant ----
@@ -5771,18 +5781,31 @@
       const chip = document.createElement("button");
       chip.className = "suggest";
       chip.textContent = text;
-      chip.onclick = () => (text === "Set budgets for me" ? runAiAction({ op: "autoBudget" }) : text === "Set a savings goal" ? runAiAction({ op: "newGoal" }) : askBooks(text));
+      chip.onclick = () => (text === "Set budgets for me" ? runAiAction({ op: "autoBudget" }) : text === "Set a savings goal" ? runAiAction({ op: "newGoal" }) : text === "Is this a scam?" ? startScamCheck() : askBooks(text));
       slot.appendChild(chip);
     });
     const input = document.getElementById("ask-input");
     if (input) input.value = "";
   }
 
+  // Paste a message after the words, and the assistant checks it for the usual signs of a scam.
+  function startScamCheck() {
+    show("assistant");
+    const box = document.getElementById("ask-input");
+    if (!box) return;
+    box.value = "Is this a scam: ";
+    box.focus();
+    try { box.setSelectionRange(box.value.length, box.value.length); } catch (error) { /* some inputs refuse */ }
+    showPull("Paste the email or text after the words, then tap Ask. It is checked on this device only.");
+  }
+
   function renderChecks() {
     const host = document.getElementById("ai-checks");
     if (!host) return;
     host.innerHTML = "";
-    SA.auditBooks(bookState()).forEach((row) => {
+    // Unusual activity comes first: it is the one thing worth acting on today.
+    const state = bookState();
+    SA.securityWatch(state).concat(SA.auditBooks(state)).forEach((row) => {
       const item = document.createElement("div");
       item.className = "check-row " + row.level;
       item.innerHTML = "<i></i><div><b></b><span></span></div>";
@@ -10626,6 +10649,7 @@
   function saveRecoveryQr() {
     if (!shownRecoveryQr) return;
     saveFile("simple-accountz-lockout-qr.svg", "image/svg+xml", shownRecoveryQr, false);
+    try { localStorage.setItem("simpleaccountz.recoverysaved.v1", "1"); } catch (error) { /* a private window keeps nothing */ }
   }
 
 

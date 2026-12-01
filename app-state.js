@@ -4374,8 +4374,162 @@ function categorizeExpenses(transactions, kind) {
   return { transactions: next, changed };
 }
 
+// ---- Security: watching for unusual activity, a checkup, and a scam check ----
+// Everything here reads the books on the device. Nothing is sent anywhere, and nothing is changed:
+// each finding says what was seen and what to do, and the person decides.
+
+function merchantKey(name) {
+  return String(name || "").toLowerCase()
+    .replace(/[^a-z]+/g, " ")
+    .replace(/\b(pos|debit|purchase|card|ach|online|payment|pmt|inc|llc|ltd|co|the)\b/g, " ")
+    .replace(/\s+/g, " ").trim().slice(0, 24);
+}
+
+function medianMinor(list) {
+  if (!list.length) return 0;
+  const sorted = list.slice().sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+}
+
+function unitMinor(currency) {
+  const exponent = CURRENCIES[currency] ? CURRENCIES[currency].exponent : 2;
+  return Math.pow(10, exponent);
+}
+
+// Charges and invoices that deserve a second look: far bigger than usual at the same place, a large
+// first payment to somewhere new, a burst of tiny "test" charges (how stolen cards are often tried
+// out), and the same invoice made twice. Plain double expenses are already in auditBooks.
+function securityWatch(state) {
+  const s = state || {};
+  const txs = Array.isArray(s.transactions) ? s.transactions : [];
+  const docs = Array.isArray(s.docs) ? s.docs : [];
+  const today = s.today || LEDGER_TODAY;
+  const now = Date.parse(today);
+  const DAY = 86400000;
+  const out = [];
+  if (!Number.isFinite(now)) return out;
+  const when = (tx) => Date.parse(tx.date);
+  const recent = (tx, days) => now - when(tx) <= days * DAY && when(tx) <= now + DAY;
+  const outs = txs.filter((tx) => tx && tx.kind === "out" && !tx.mileage && Number(tx.amountMinor) > 0 && Number.isFinite(when(tx)))
+    .slice().sort((a, b) => when(a) - when(b));
+  const flagged = {};
+  // 1. Far bigger than usual at the same merchant (three or more earlier charges to compare with).
+  const history = {};
+  outs.forEach((tx) => {
+    const key = merchantKey(tx.name) + "|" + tx.currency;
+    const prior = history[key] || (history[key] = []);
+    if (merchantKey(tx.name) && recent(tx, 30) && prior.length >= 3) {
+      const usual = medianMinor(prior);
+      if (usual > 0 && tx.amountMinor >= usual * 3 && tx.amountMinor - usual >= 50 * unitMinor(tx.currency)) {
+        flagged[tx.id] = true;
+        out.push({ id: "sec-big-" + tx.id, level: "warn", kind: "unusual", txId: tx.id,
+          title: "Unusually large charge at " + tx.name,
+          detail: formatMoney(tx.amountMinor, tx.currency) + " on " + tx.date + ", about " + Math.round(tx.amountMinor / usual) + " times your usual " + formatMoney(usual, tx.currency) + " there. If it is not yours, call your bank or card company." });
+      }
+    }
+    prior.push(tx.amountMinor);
+  });
+  // 2. A large first payment to a merchant never paid before.
+  const typical = {};
+  outs.filter((tx) => recent(tx, 120)).forEach((tx) => { (typical[tx.currency] = typical[tx.currency] || []).push(tx.amountMinor); });
+  const seen = {};
+  outs.forEach((tx) => {
+    const key = merchantKey(tx.name);
+    if (!key) return;
+    const first = !seen[key];
+    seen[key] = true;
+    const list = typical[tx.currency] || [];
+    const usual = medianMinor(list);
+    if (first && !flagged[tx.id] && recent(tx, 14) && list.length >= 5 && usual > 0
+      && tx.amountMinor >= Math.max(usual * 5, 250 * unitMinor(tx.currency))) {
+      flagged[tx.id] = true;
+      out.push({ id: "sec-new-" + tx.id, level: "warn", kind: "new", txId: tx.id,
+        title: "Large first payment to " + tx.name,
+        detail: formatMoney(tx.amountMinor, tx.currency) + " on " + tx.date + " is the first charge from them, and much bigger than your usual spending. If you do not recognize it, call your bank or card company." });
+    }
+  });
+  // 3. Several tiny charges in a week.
+  const tiny = outs.filter((tx) => recent(tx, 7) && tx.amountMinor < 2 * unitMinor(tx.currency));
+  if (tiny.length >= 3) {
+    out.push({ id: "sec-tiny", level: "warn", kind: "tiny",
+      title: tiny.length + " tiny charges this week",
+      detail: "Charges under " + formatMoney(2 * unitMinor(tiny[0].currency), tiny[0].currency) + " (" + tiny.slice(0, 3).map((tx) => tx.name).join(", ") + (tiny.length > 3 ? ", and more" : "") + ") are sometimes how a stolen card is tested. If they are not yours, call your card company." });
+  }
+  // 4. The same invoice made twice: same client and total within a week, both still open.
+  const invoices = docs.filter((doc) => doc && doc.type === "invoice" && !doc.closed && Number(doc.totalMinor) > 0 && doc.created)
+    .slice().sort((a, b) => (a.created < b.created ? -1 : 1));
+  const byKey = {};
+  invoices.forEach((doc) => {
+    const key = String(doc.name || "").trim().toLowerCase() + "|" + doc.totalMinor + "|" + doc.currency;
+    const before = byKey[key];
+    if (before && Math.abs(Date.parse(doc.created) - Date.parse(before.created)) <= 7 * DAY) {
+      out.push({ id: "sec-dupinv-" + doc.id, level: "check", kind: "dupinvoice", docId: doc.id,
+        title: "Two invoices look the same: " + (before.number || "") + " and " + (doc.number || ""),
+        detail: doc.name + ", " + formatMoney(doc.totalMinor, doc.currency) + ", made within a week of each other. Delete one if it is a copy, so the client is not billed twice." });
+    }
+    byKey[key] = doc;
+  });
+  return out;
+}
+
+// The account's protections, as steps: what is on, what is missing, and what to do next.
+function securityCheckup(account) {
+  const a = account || {};
+  const steps = [];
+  if (!a.signedIn) {
+    steps.push({ id: "backup", level: "warn", title: "Your books are only on this device", detail: "Create a free account to back them up and sync them. A lost or broken phone then loses nothing.", op: "openSecurity" });
+  } else {
+    steps.push({ id: "backup", level: "ok", title: "Backed up and synced", detail: "Your books are saved to your account." });
+    steps.push(a.totpEnabled
+      ? { id: "2fa", level: "ok", title: "Two-factor sign-in is on", detail: "A stolen password alone cannot get into your account." }
+      : { id: "2fa", level: "warn", title: "Two-factor sign-in is off", detail: "Turn it on so a stolen password alone cannot get into your account. It takes a minute with any authenticator app.", op: "openSecurity" });
+    steps.push({ id: "recovery", level: a.recoverySaved ? "ok" : "check", title: a.recoverySaved ? "Recovery code saved" : "Save your recovery code", detail: a.recoverySaved ? "You can get back in if you lose your phone." : "Keep the recovery QR somewhere safe, so losing your phone never locks you out.", op: a.recoverySaved ? "" : "openSecurity" });
+  }
+  steps.push({ id: "phish", level: "ok", title: "How Simple Accountz contacts you", detail: "It never asks for your password, a sign-in code, or bank details by email, text, or phone. Anyone who does is not Simple Accountz." });
+  return steps;
+}
+
+const SCAM_SIGNS = [
+  ["pressure", /\b(urgent|immediately|right away|within \d+ (?:hours?|minutes?)|act now|final notice|last warning|suspend\w*|deactivat\w*|locked out|will be closed)\b/i, "It rushes you or threatens to close something."],
+  ["payment", /\b(gift ?cards?|itunes|google play card|steam card|wire (?:it|the money|transfer)|western union|moneygram|bitcoin|crypto\w*|usdt|cash app me|zelle me)\b/i, "It asks for payment in a way that cannot be undone or traced (gift cards, wires, crypto)."],
+  ["bank", /\b(new (?:bank|account|banking) (?:details|info\w*)|changed? (?:our|my|the) bank|update (?:your|the|our) (?:payment|bank\w*) (?:details|info\w*)|routing number|send (?:it|payment) to (?:this|a new) account)\b/i, "It changes where money should be sent: call the person on a number you already know before paying."],
+  ["secrets", /\b(verify your (?:account|identity)|confirm your (?:password|login|details)|enter your (?:password|pin|ssn|social security)|(?:one[- ]time|verification|security|sign[- ]in) code|send (?:me|us) the code|log ?in to (?:avoid|keep|restore))\b/i, "It asks for a password, a sign-in code, or private details."],
+  ["prize", /\b(you(?:'ve| have) won|winner|lottery|prize|inheritance|refund (?:is )?(?:pending|waiting)|you (?:were|have been) overpaid|claim your)\b/i, "It promises money you were not expecting."],
+  ["threat", /\b(arrest|warrant|lawsuit|legal action|police|irs agent|deport\w*)\b/i, "It threatens legal trouble. Real agencies write by post first."]
+];
+
+// Reads a pasted email or text for the usual signs of a scam, including links that pretend to be
+// someone else. Says what it found and why; it never says a message is safe for certain.
+function scamCheck(text) {
+  const t = String(text || "").slice(0, 4000);
+  const reasons = [];
+  SCAM_SIGNS.forEach(([id, re, why]) => { if (re.test(t)) reasons.push({ id, why }); });
+  const links = t.match(/\b(?:https?:\/\/|www\.)[^\s<>"')]+/gi) || [];
+  let badLink = "";
+  links.forEach((link) => {
+    const host = link.replace(/^https?:\/\//i, "").split(/[\/?#:]/)[0].toLowerCase();
+    if (!host || badLink) return;
+    const official = /(^|\.)simpleaccountz\.com$/.test(host);
+    if (!official && /simple.?accoun/.test(host)) badLink = host + " pretends to be Simple Accountz. The only real site is simpleaccountz.com.";
+    else if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) badLink = host + " is a bare number, not a real company address.";
+    else if (/(^|\.)xn--/.test(host)) badLink = host + " uses look-alike letters to copy a real address.";
+    else if (/^(bit\.ly|tinyurl\.com|t\.co|is\.gd|cutt\.ly|rb\.gy|ow\.ly|shorturl\.at)$/.test(host)) badLink = host + " hides where the link really goes.";
+    else if (/(paypa1|amaz0n|app1e|g00gle|micros0ft|-secure-|-verify|-login|account-update)/.test(host)) badLink = host + " looks like a copy of a well-known company's address.";
+  });
+  if (badLink) reasons.push({ id: "link", why: badLink });
+  const n = reasons.length;
+  const verdict = n >= 3 ? "Very likely a scam" : n === 2 ? "This looks suspicious" : n === 1 ? "One warning sign" : "No common scam signs found";
+  const advice = n
+    ? "Do not tap its links, pay, or reply with any code. Contact the sender on a phone number or website you already know."
+    : "That does not prove it is safe. If it asks for money or private details, check with the sender another way first.";
+  return { score: n, verdict, reasons, advice };
+}
+
 // ---- Reports in plain words: ask a question, get the numbers ----
 const REPORT_INTENTS = [
+  ["scam", /\b(scam|phishing|is this (?:real|legit\w*|safe|genuine)|suspicious (?:email|text|message|call|link))\b/i],
+  ["security", /\b(security|secure|fraud\w*|unusual|suspicious|hack\w*|stolen|two[- ]?factor|2fa|password|unauthori[sz]ed|not mine|didn'?t make|double[- ]?charged|charged twice)\b/i],
   ["setlimit", /\b(?:set|make|change|raise|lower)\b.*\bbudget\b.*\b(?:to|at)\b\s*\$?\s*\d/i],
   ["afford", /\b(afford|can i buy|can i spend|should i buy|splurge)\b/i],
   ["forecast", /\b(forecast|cash ?flow|runway|projection|projected|coming weeks|next (?:30|60|90) days|next (?:few )?(?:weeks|months))\b/i],
@@ -4439,6 +4593,26 @@ function answerReport(question, state) {
   if (spoken.ok) {
     const e = spoken.expense;
     return { intent: "logexpense", period, title: "Add this expense?", lines: [money(e.amountMinor) + " \u00b7 " + e.name + " \u00b7 " + e.date, "Tap Add it and it goes in your books."], breakdown: b, actions: [{ op: "addExpense", label: "Add it", expense: e }], followUps: ["How is my budget?", "What did I spend this month?"] };
+  }
+  if (intent === "scam") {
+    const pasted = String(question || "").replace(/^[\s\S]*?\b(?:scam|phishing|real|legit\w*|safe|genuine|message|email|text)\b\??\s*[:\-]?\s*/i, "");
+    if (pasted.trim().length < 20) {
+      return { intent, period, title: "Paste the message to check", lines: ["Type \u201cIs this a scam:\u201d and paste the email or text after it. I will look for the usual warning signs, right here on your device."], breakdown: b, actions: [], followUps: ["Security checkup"] };
+    }
+    const c = scamCheck(pasted);
+    return { intent, period, title: c.verdict, lines: c.reasons.map((r) => "\u2022 " + r.why).concat([c.advice]), breakdown: b, actions: [], followUps: ["Security checkup", "Any unusual charges?"] };
+  }
+  if (intent === "security") {
+    const watch = securityWatch(s);
+    const steps = securityCheckup(s.account);
+    title = watch.length ? watch.length + " thing" + (watch.length === 1 ? "" : "s") + " to look at" : "Security checkup";
+    if (!watch.length) lines.push("No unusual charges, test charges, or copied invoices found.");
+    watch.slice(0, 5).forEach((row) => lines.push("\u26a0 " + row.title + ". " + row.detail));
+    steps.forEach((row) => lines.push((row.level === "ok" ? "\u2713 " : "\u2022 ") + row.title + ". " + row.detail));
+    if (steps.some((row) => row.op === "openSecurity")) actions.push({ op: "openSecurity", label: "Open sign-in and security" });
+    follow = ["Is this a scam?", "Check my books", "How is my budget?"];
+    const seenA = {};
+    return { intent, period, title, lines, breakdown: b, actions: actions.filter((a) => { if (seenA[a.op]) return false; seenA[a.op] = true; return true; }), followUps: follow };
   }
   if (intent === "forecast") {
     const f = cashFlowWeeks(s.docs || [], s.transactions || [], today, 13, currency, kind);
@@ -5618,7 +5792,7 @@ const SA = {
   PLAN_ORDER, PLAN_NAMES, PLAN_LIMITS, ADDONS, planLimits, planGate, annualSaving, trialDaysLeft, upgradeCopy,
   PERSONAL_CATEGORIES, BUSINESS_CATEGORIES, FLEXIBLE_CATEGORIES, budgetCategories, guessPersonalCategory, categoryOf, cleanBudget, cleanBudgets, budgetStatus, suggestBudget, findRecurring, goalProgress, budgetCoach, canAfford, mergeBudgets,
   textLooksReadable, mergeScans, scanIsComplete, fixLabelWords, consistentTotal,
-  checkDetails, mapWorld, mapLatLon, fitMap, mapLinks, periodBreakdown, previousBounds, auditBooks, categorizeExpenses, answerReport, reportIntent, askPeriod,
+  checkDetails, mapWorld, mapLatLon, fitMap, mapLinks, periodBreakdown, previousBounds, auditBooks, securityWatch, securityCheckup, scamCheck, merchantKey, categorizeExpenses, answerReport, reportIntent, askPeriod,
   padQuad,
   repairAmounts,
   placeText,
