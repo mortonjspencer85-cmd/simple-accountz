@@ -1805,7 +1805,7 @@ function refreshStatuses(docs, today) {
   });
 }
 
-function invoiceText(doc, businessName) {
+function invoiceText(doc, businessName, payUrl) {
   if (!doc) return "";
   const calc = calculateDocument(doc);
   const total = calc.ok ? calc.totalMinor : (doc.totalMinor || 0);
@@ -1822,6 +1822,7 @@ function invoiceText(doc, businessName) {
   if (calc.ok && calc.taxMinor) lines.push("Tax: " + formatMoney(calc.taxMinor, doc.currency));
   lines.push("Total: " + formatMoney(total, doc.currency));
   lines.push("Balance due: " + formatMoney(balanceOf(doc), doc.currency) + (doc.due ? " by " + prettyDate(doc.due) : ""));
+  if (/^https:\/\/\S+$/.test(String(payUrl || ""))) lines.push("", "Pay by card: " + payUrl);
   return lines.join("\n");
 }
 
@@ -1861,12 +1862,13 @@ function smsLink(phone, body) {
   return "sms:" + cleanPhone(phone) + "?&body=" + encodeURIComponent(body || "");
 }
 
-function invoiceSms(doc, businessName, today) {
+function invoiceSms(doc, businessName, today, payUrl) {
   if (!doc) return "";
   const day = today || todayIso();
   const owed = formatMoney(balanceOf(doc), doc.currency);
   const when = doc.due ? (doc.due < day ? ", was due " : ", due ") + prettyDate(doc.due) : "";
-  return (businessName || "Simple Accountz") + ": invoice " + (doc.number || "") + " for " + owed + when + ". Thank you!";
+  const pay = /^https:\/\/\S+$/.test(String(payUrl || "")) ? " Pay by card: " + payUrl : "";
+  return (businessName || "Simple Accountz") + ": invoice " + (doc.number || "") + " for " + owed + when + "." + pay + " Thank you!";
 }
 
 // ---- Invoice layout shared by the PDF and the print page ----
@@ -2285,7 +2287,8 @@ function emptyBooks() {
     payPeople: [],
     payRuns: [],
     paySettings: cleanPaySettings(null),
-    notifyPrefs: cleanNotifyPrefs(null)
+    notifyPrefs: cleanNotifyPrefs(null),
+    stripe: cleanStripe(null)
   };
 }
 
@@ -2311,7 +2314,8 @@ function serializeBooks(state) {
     payPeople: cleanPayPeople(s.payPeople),
     payRuns: cleanPayRuns(s.payRuns),
     paySettings: cleanPaySettings(s.paySettings),
-    notifyPrefs: cleanNotifyPrefs(s.notifyPrefs)
+    notifyPrefs: cleanNotifyPrefs(s.notifyPrefs),
+    stripe: cleanStripe(s.stripe)
   });
 }
 
@@ -2341,8 +2345,107 @@ function restoreBooks(text) {
     payPeople: cleanPayPeople(raw.payPeople),
     payRuns: cleanPayRuns(raw.payRuns),
     paySettings: cleanPaySettings(raw.paySettings),
-    notifyPrefs: cleanNotifyPrefs(raw.notifyPrefs)
+    notifyPrefs: cleanNotifyPrefs(raw.notifyPrefs),
+    stripe: cleanStripe(raw.stripe)
   };
+}
+
+// ---- Stripe: the business's own Stripe account, linked with Stripe Connect ----
+// Kept with the books, so every device knows: the key that proves this person to the helper
+// service (server/helpers.ts), whether invoices carry a Pay by card link, and what was brought in.
+const STRIPE_KEY_RE = /^[0-9a-f]{64}$/;
+function cleanStripe(raw) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const key = STRIPE_KEY_RE.test(String(r.stripeKey || "")) ? String(r.stripeKey) : "";
+  const num = (v) => (Number.isSafeInteger(v) && v > 0 ? v : 0);
+  const seen = {};
+  const payouts = [];
+  (Array.isArray(r.payouts) ? r.payouts : []).forEach((p) => {
+    if (!p || payouts.length >= 60 || !/^txn_[A-Za-z0-9]+$/.test(String(p.id)) || seen[p.id]) return;
+    if (!Number.isSafeInteger(p.amountMinor) || p.amountMinor <= 0 || !/^[A-Z]{3}$/.test(String(p.currency)) || !/^\d{4}-\d{2}-\d{2}$/.test(String(p.date))) return;
+    seen[p.id] = true;
+    payouts.push({ id: p.id, amountMinor: p.amountMinor, currency: p.currency, date: p.date });
+  });
+  return {
+    stripeKey: key,
+    connected: r.connected === true && !!key,
+    name: String(r.name || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 80),
+    payLinks: r.payLinks !== false,
+    importedAt: num(r.importedAt),
+    updated: num(r.updated),
+    payouts
+  };
+}
+
+// The newer choice wins, and payouts seen on either device are kept.
+function mergeStripe(mine, theirs) {
+  const a = cleanStripe(mine);
+  const b = cleanStripe(theirs);
+  const newer = b.updated > a.updated ? b : a;
+  return cleanStripe(Object.assign({}, newer, { payouts: newer.payouts.concat(a.payouts, b.payouts) }));
+}
+
+// Stripe's activity as entries in the books: a card payment is income (and Stripe's fee on it an
+// expense under Fees), a refund is a refund, and Stripe's own fees are expenses. Each keeps Stripe's
+// id, so nothing comes in twice and a deleted entry stays deleted.
+function stripeBookEntries(events) {
+  const out = [];
+  (Array.isArray(events) ? events : []).forEach((e) => {
+    if (!e || !/^txn_[A-Za-z0-9]+$/.test(String(e.id)) || !/^[A-Z]{3}$/.test(String(e.currency)) || !/^\d{4}-\d{2}-\d{2}$/.test(String(e.date))) return;
+    const amount = Number(e.amountMinor);
+    if (!Number.isSafeInteger(amount) || amount <= 0 || amount >= 1e12) return;
+    const name = String(e.name || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 80);
+    const base = { date: e.date, currency: e.currency, accountId: "stripe", bank: "Stripe" };
+    if (e.kind === "payment") {
+      const pay = Object.assign({ id: "stripe-" + e.id, kind: "in", amountMinor: amount, name: name || "Stripe payment" }, base);
+      if (e.doc) pay.stripeDoc = String(e.doc).slice(0, 80);
+      if (e.number) pay.stripeNumber = String(e.number).slice(0, 40);
+      out.push(pay);
+      const fee = Number(e.feeMinor);
+      if (Number.isSafeInteger(fee) && fee > 0 && fee < amount) out.push(Object.assign({ id: "stripe-fee-" + e.id, kind: "out", amountMinor: fee, name: "Stripe fees", category: "Fees" }, base));
+    } else if (e.kind === "refund") {
+      out.push(Object.assign({ id: "stripe-" + e.id, kind: "refund", amountMinor: amount, name: name || "Stripe refund" }, base));
+    } else if (e.kind === "fee") {
+      out.push(Object.assign({ id: "stripe-" + e.id, kind: "out", amountMinor: amount, name: name || "Stripe fees", category: "Fees" }, base));
+    }
+  });
+  return out;
+}
+
+// A card payment made through an invoice's Pay by card link marks that invoice paid (or partly).
+function linkStripePayments(docs, transactions, today) {
+  let nextDocs = Array.isArray(docs) ? docs.slice() : [];
+  let nextTx = Array.isArray(transactions) ? transactions.slice() : [];
+  const matched = [];
+  nextTx.filter((tx) => tx && tx.kind === "in" && tx.accountId === "stripe" && !tx.invoiceId && (tx.stripeDoc || tx.stripeNumber)).forEach((tx) => {
+    const invoices = nextDocs.filter((d) => d && d.type === "invoice" && d.currency === tx.currency);
+    const doc = (tx.stripeDoc && invoices.find((d) => d.id === tx.stripeDoc)) || (tx.stripeNumber && invoices.find((d) => d.number === tx.stripeNumber));
+    if (!doc || !isOpenInvoice(doc) || tx.amountMinor > balanceOf(doc)) return;
+    const calc = calculateDocument(doc);
+    nextDocs = applyDepositMatch(nextDocs, doc.id, tx.amountMinor, today);
+    nextTx = linkDeposit(nextTx, tx.id, doc.id, calc.ok ? calc : null);
+    matched.push({ txId: tx.id, invoiceId: doc.id, number: doc.number || "", amountMinor: tx.amountMinor, currency: tx.currency });
+  });
+  return { docs: nextDocs, transactions: nextTx, matched };
+}
+
+// Stripe paying out to the bank is money moving between your own accounts, not new income:
+// the bank's "STRIPE" deposit for that payout becomes a transfer, so the sale is counted once.
+function markPayouts(transactions, payouts) {
+  const list = Array.isArray(transactions) ? transactions : [];
+  const all = Array.isArray(payouts) ? payouts : [];
+  const used = {};
+  list.forEach((tx) => { if (tx && tx.payoutId) used[tx.payoutId] = true; });
+  let changed = 0;
+  const next = list.map((tx) => {
+    if (!tx || tx.kind !== "in" || !isBankTx(tx) || tx.invoiceId || !/stripe/i.test(String(tx.name || ""))) return tx;
+    const p = all.find((po) => po && !used[po.id] && po.amountMinor === tx.amountMinor && po.currency === tx.currency && daysApart(po.date, tx.date) <= 4);
+    if (!p) return tx;
+    used[p.id] = true;
+    changed += 1;
+    return Object.assign({}, tx, { kind: "transfer", payoutId: p.id, transferFrom: "Stripe" });
+  });
+  return { transactions: changed ? next : list, changed };
 }
 
 // ---- Cloud sync rules ----
@@ -2431,7 +2534,8 @@ function mergeBooks(local, server) {
     payRuns: withoutDeleted(cleanPayRuns(unionById(mine.payRuns, theirs.payRuns)), deleted),
     paySettings: cleanPaySettings(mine.paySettings),
     // The newer choice wins, whichever device made it.
-    notifyPrefs: cleanNotifyPrefs((theirs.notifyPrefs && theirs.notifyPrefs.updated > ((mine.notifyPrefs && mine.notifyPrefs.updated) || 0)) ? theirs.notifyPrefs : mine.notifyPrefs)
+    notifyPrefs: cleanNotifyPrefs((theirs.notifyPrefs && theirs.notifyPrefs.updated > ((mine.notifyPrefs && mine.notifyPrefs.updated) || 0)) ? theirs.notifyPrefs : mine.notifyPrefs),
+    stripe: mergeStripe(mine.stripe, theirs.stripe)
   };
 }
 
@@ -6795,7 +6899,7 @@ const SA = {
   PLAN_ORDER, PLAN_NAMES, PLAN_LIMITS, ADDONS, planLimits, planGate, annualSaving, trialDaysLeft, upgradeCopy,
   PERSONAL_CATEGORIES, BUSINESS_CATEGORIES, FLEXIBLE_CATEGORIES, budgetCategories, guessPersonalCategory, categoryOf, cleanBudget, cleanBudgets, budgetStatus, suggestBudget, findRecurring, goalProgress, budgetCoach, canAfford, mergeBudgets,
   textLooksReadable, mergeScans, scanIsComplete, fixLabelWords, consistentTotal,
-  checkDetails, mapWorld, mapLatLon, fitMap, mapLinks, periodBreakdown, previousBounds, auditBooks, setTextLocale, receiptItems, paymentLabel, receiptExtras, cleanItems, itemsCheck, shopKey, learnedCategory, updateExpense, itemsToText, itemsFromText, cashAndChange, DIGEST_WORDS, digestWords, cleanNotifyPrefs, DOC_WORDS, docWords, printWords, paperFor, docDate, receiptBankMatch, attachReceipt, sameShop, daysApart, pdfCanEncode, pdfTextPen, imagePdf, PAY_FREQUENCIES, PAY_FREQUENCY_NAMES, payrollRules, cleanPayPerson, cleanPayPeople, newPayPerson, cleanPayRuns, cleanPaySettings, federalWithholding, payYearToDate, payLine, payRunTotals, createPayRun, payRunTransactions, ptoBalanceCenti, payrollQuarter, payrollDeadlines, payrollYearEnd, payStubPdf, payStubView, payStubName, securityWatch, securityCheckup, scamCheck, merchantKey, categorizeExpenses, answerReport, reportIntent, askPeriod,
+  checkDetails, mapWorld, mapLatLon, fitMap, mapLinks, periodBreakdown, previousBounds, auditBooks, setTextLocale, receiptItems, paymentLabel, receiptExtras, cleanItems, itemsCheck, shopKey, learnedCategory, updateExpense, itemsToText, itemsFromText, cashAndChange, DIGEST_WORDS, digestWords, cleanNotifyPrefs, DOC_WORDS, docWords, printWords, paperFor, docDate, receiptBankMatch, attachReceipt, sameShop, daysApart, cleanStripe, mergeStripe, stripeBookEntries, linkStripePayments, markPayouts, pdfCanEncode, pdfTextPen, imagePdf, PAY_FREQUENCIES, PAY_FREQUENCY_NAMES, payrollRules, cleanPayPerson, cleanPayPeople, newPayPerson, cleanPayRuns, cleanPaySettings, federalWithholding, payYearToDate, payLine, payRunTotals, createPayRun, payRunTransactions, ptoBalanceCenti, payrollQuarter, payrollDeadlines, payrollYearEnd, payStubPdf, payStubView, payStubName, securityWatch, securityCheckup, scamCheck, merchantKey, categorizeExpenses, answerReport, reportIntent, askPeriod,
   padQuad,
   repairAmounts,
   placeText,

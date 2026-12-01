@@ -2008,6 +2008,7 @@
         <div class="field biz-only" id="set-region-field" hidden><label id="set-region-label">State</label><select id="set-region" onchange="setTaxRegion(this.value)"></select></div>
         <button class="set-row" onclick="show('region')"><span class="name">Country and currency</span><span class="sub" id="region-sub">United States · USD</span></button>
         <button class="set-row" onclick="show('banks')"><span class="name">Banks and cards</span><span class="sub" id="banks-sub">Business checking and credit</span></button>
+        <button class="set-row live-only biz-only" id="stripe-row" onclick="openStripe()"><span class="name">Get paid by card (Stripe)</span><span class="sub" id="stripe-sub">Not connected · tap to connect your Stripe</span></button>
         <button class="preview-only set-row biz-only" onclick="show('payments')"><span class="name">Get paid</span><span class="sub">Stripe connected · PayPal off</span></button>
         <button class="preview-only set-row biz-only" onclick="show('paywall')"><span class="name">Plan</span><span class="sub">Plus · 10 invoices a month</span></button>
         <button class="set-row biz-only" onclick="show('taxes')"><span class="name">Tax packet</span><span class="sub">Export for your preparer</span></button>
@@ -2021,6 +2022,21 @@
         <p class="note" id="app-lang-note">Automatic follows your phone or computer. Invoices keep the language you choose for each customer.</p>
         <button class="preview-only set-row"><span class="name">Support</span><span class="sub">Chat and email</span></button>
         <p class="note company-note" id="company-note">Simple Accountz is made by SJM Enterprises · 1800 Market St, Philadelphia, PA 19103 · <a href="tel:+12156642407">(215) 664-2407</a> · <a href="support.html" target="_blank" rel="noopener">Support</a></p>
+      </section>
+
+      <section class="screen no-tabs" id="stripe">
+        <button class="back" onclick="show('settings')">Back</button>
+        <h2 class="title">Stripe</h2>
+        <div class="card"><h3>Get paid by card</h3><p>Link your own Stripe account. Customers can pay your invoices by card, Apple Pay, or Google Pay, and the money goes straight to your Stripe. Your Stripe payments, fees, refunds, and payouts come into your books on their own.</p></div>
+        <p class="note" id="stripe-status">Not connected.</p>
+        <p class="note" id="stripe-last" hidden></p>
+        <button class="pill" id="stripe-connect" onclick="connectStripe()">Connect Stripe</button>
+        <div id="stripe-on" hidden>
+          <button class="pill-outline" id="stripe-import" onclick="importStripe(true)">Bring in Stripe activity now</button>
+          <label class="check-row"><input type="checkbox" id="stripe-paylinks" onchange="setStripePayLinks(this.checked)"> Add a Pay by card link to invoices I send</label>
+          <button class="textlink danger-link" id="stripe-disconnect" onclick="disconnectStripe()">Disconnect Stripe</button>
+        </div>
+        <p class="note">You sign in on Stripe&rsquo;s own page. Simple Accountz never sees your Stripe password or your customers&rsquo; card numbers, and never holds your money. A payout from Stripe to your bank is a transfer, so it is not counted as income twice.</p>
       </section>
 
       <section class="screen no-tabs" id="payments">
@@ -4841,6 +4857,7 @@
   // ---- Payroll: people, pay runs, pay stubs, tax dates, and year-end forms ----
   let payPeople = [];
   let notifyPrefs = null;
+  let stripeState = SA.cleanStripe(null);
   let payRuns = [];
   let paySettings = SA.cleanPaySettings(null);
   let editingPayPerson = "";
@@ -8982,10 +8999,13 @@
       else syncBanks(false);
       checkIdentity();
       reportDevice(false);
+      // Back from Stripe's page in the phone app, or a while away: look again.
+      if (stripePending || Date.now() - stripeCheckedAt > 30 * 60000) refreshStripe(stripePending);
     });
     // Coming back from the bank opens the app fresh (often in a new tab), so a waiting link is
     // finished here on load, not only when an already-open page becomes visible again.
     if (sync.signedIn) setTimeout(() => { refreshProfile(); syncNow(false); loadBanks().then(() => (bankPending() ? finishBank(false) : syncBanks(false))); loadNotifyPrefs().then(maybeAskUpdates); registerPush(); reportDevice(false); }, 0);
+    loadStripeConfig().then(() => { if (/^#stripe=/.test(location.hash || "")) handleStripeReturn(); else refreshStripe(false); });
   }
 
   function applyBooksState(saved) {
@@ -9001,6 +9021,7 @@
     payRuns = SA.cleanPayRuns(saved.payRuns);
     paySettings = SA.cleanPaySettings(saved.paySettings);
     notifyPrefs = SA.cleanNotifyPrefs(saved.notifyPrefs);
+    stripeState = SA.cleanStripe(saved.stripe);
     pendingKind = accountKind;
     transactions = accountKind === "personal" ? personalTransactions : businessTransactions;
     businessLinks = [];
@@ -9016,13 +9037,18 @@
     if (nameInput) nameInput.value = businessName;
   }
 
-  function saveBooks() {
-    if (!LIVE || DEMO) return;
+  // Everything the books hold, in one place: what is saved on this device and what is synced.
+  function booksSnapshot() {
     const business = accountKind === "business" ? transactions : businessTransactions;
     const personal = accountKind === "personal" ? transactions : personalTransactions;
-    const text = SA.serializeBooks({
-      businessName, accountKind, docs, business, personal, uploads, autoMode, autoHandled, autoSkip, deleted: deletedIds, activity: activityLog, budgets, itinerary, jobs, payPeople, payRuns, paySettings, notifyPrefs
-    });
+    return {
+      businessName, accountKind, docs, business, personal, uploads, autoMode, autoHandled, autoSkip, deleted: deletedIds, activity: activityLog, budgets, itinerary, jobs, payPeople, payRuns, paySettings, notifyPrefs, stripe: stripeState
+    };
+  }
+
+  function saveBooks() {
+    if (!LIVE || DEMO) return;
+    const text = SA.serializeBooks(booksSnapshot());
     try {
       localStorage.setItem(SA.BOOKS_KEY, text);
     } catch (error) {
@@ -9710,12 +9736,188 @@
         posted += got.added;
       }
     });
+    if (stripeState.payouts.length) {
+      if (accountKind === "business") transactions = SA.markPayouts(transactions, stripeState.payouts).transactions;
+      else businessTransactions = SA.markPayouts(businessTransactions, stripeState.payouts).transactions;
+    }
     const before = SA.cleanActivity(activityLog).length;
     activityLog = SA.applyBankEvents(activityLog, list.slice(0, 10));
     renderAll();
     notifyUnseen();
     return Math.max(posted, SA.cleanActivity(activityLog).length - before);
   };
+
+  // ---- Stripe: the business's own Stripe account (server/helpers.ts, Stripe Connect) ----
+  // The person signs in on Stripe's own page. A random key in their synced books proves who is
+  // asking, so the books must reach the sync server before Stripe opens.
+  let stripeConfig = null;
+  let stripeBusy = false;
+  let stripePending = false;
+  let stripeCheckedAt = 0;
+  const payLinkCache = new Map();
+  function stripeReady() { return !!(stripeConfig && stripeConfig.ready); }
+
+  function loadStripeConfig() {
+    if (!LIVE) return Promise.resolve();
+    return fetch(HELPERS_URL + "stripe/config", { signal: AbortSignal.timeout(8000) })
+      .then((r) => r.json()).then((c) => { stripeConfig = c || {}; renderStripe(); }).catch(() => { renderStripe(); });
+  }
+
+  function stripeAsk(path, extra) {
+    return fetch(HELPERS_URL + "stripe/" + path, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.assign({ email: sync.email, key: stripeState.stripeKey }, extra || {})),
+      signal: AbortSignal.timeout(30000)
+    }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) })).catch(() => ({ status: 0, body: null }));
+  }
+
+  function renderStripe() {
+    const sub = document.getElementById("stripe-sub");
+    const status = document.getElementById("stripe-status");
+    if (!sub || !status) return;
+    const on = stripeState.connected;
+    const name = stripeState.name;
+    const off = stripeConfig && !stripeConfig.ready;
+    sub.textContent = on ? (name ? "Connected \u00b7 " + name : "Connected") : (off ? "Coming soon" : "Not connected \u00b7 tap to connect your Stripe");
+    status.textContent = !sync.signedIn ? "Sign in first, so Stripe links to your Simple Accountz account."
+      : (on ? (name ? "Connected to " + name + "." : "Connected.") : (off ? "Linking Stripe is being switched on. It will be ready here soon." : "Not connected."));
+    const last = document.getElementById("stripe-last");
+    last.hidden = !(on && stripeState.importedAt);
+    if (!last.hidden) last.textContent = "Last brought in " + new Date(stripeState.importedAt * 1000).toLocaleString(appLocale(), { dateStyle: "medium", timeStyle: "short" }) + ".";
+    const connect = document.getElementById("stripe-connect");
+    connect.hidden = on;
+    connect.disabled = stripeBusy;
+    document.getElementById("stripe-on").hidden = !on;
+    document.getElementById("stripe-paylinks").checked = stripeState.payLinks;
+    document.getElementById("stripe-import").disabled = stripeBusy;
+  }
+
+  function openStripe() {
+    renderStripe();
+    show("stripe");
+    if (!stripeConfig) loadStripeConfig();
+    refreshStripe(false);
+  }
+
+  function setStripeState(changes) {
+    stripeState = SA.cleanStripe(Object.assign({}, stripeState, changes, { updated: Date.now() }));
+    saveBooks();
+    renderStripe();
+  }
+
+  async function connectStripe() {
+    if (!LIVE) { showPull("This is the design preview. The live app opens Stripe's own sign-in."); return; }
+    if (!sync.signedIn || !sync.email) { showPull("Sign in first, so Stripe links to your Simple Accountz account."); return; }
+    if (!stripeReady()) { await loadStripeConfig(); if (!stripeReady()) { showPull("Linking Stripe is being switched on. It will be ready here soon."); return; } }
+    if (stripeBusy) return;
+    stripeBusy = true;
+    renderStripe();
+    try {
+      if (!stripeState.stripeKey) {
+        const bytes = crypto.getRandomValues(new Uint8Array(32));
+        setStripeState({ stripeKey: Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(""), connected: false });
+      }
+      await syncNow(true);
+      if (sync.dirty) { showPull("Your books could not sync, so Stripe cannot be linked yet. Check your connection and try again."); return; }
+      const got = await stripeAsk("start", { back: window.SA_NATIVE ? "app" : "web" });
+      const url = got.status === 200 && got.body ? String(got.body.url || "") : "";
+      if (!/^https:\/\/\S+$/.test(url)) { showPull("Stripe could not be opened. Try again in a minute."); return; }
+      stripePending = true;
+      const plugins = window.Capacitor && window.Capacitor.Plugins;
+      if (window.SA_NATIVE && plugins && plugins.Browser) plugins.Browser.open({ url }).catch(() => { window.location.href = url; });
+      else window.location.href = url;
+    } finally {
+      stripeBusy = false;
+      renderStripe();
+    }
+  }
+
+  async function refreshStripe(fromReturn) {
+    if (!LIVE || !sync.signedIn || !sync.email || !stripeState.stripeKey) return;
+    if (!stripeReady()) await loadStripeConfig();
+    if (!stripeReady()) return;
+    const got = await stripeAsk("status");
+    stripeCheckedAt = Date.now();
+    if (got.status !== 200 || !got.body) return;
+    const was = stripeState.connected;
+    const now = !!got.body.connected;
+    if (now !== was || (got.body.name && got.body.name !== stripeState.name)) setStripeState({ connected: now, name: got.body.name || stripeState.name });
+    if (now && !was) { stripePending = false; showPull("Stripe is connected. Your Stripe payments will come into your books."); }
+    if (now && (fromReturn || !was || Date.now() / 1000 - stripeState.importedAt > 3600)) importStripe(false);
+  }
+
+  // Back from Stripe's page on the website: #stripe=connected, cancelled, or failed.
+  function handleStripeReturn() {
+    const m = /^#stripe=(connected|cancelled|failed)$/.exec(location.hash || "");
+    if (!m) return;
+    try { history.replaceState(null, "", location.pathname + location.search); } catch (error) { /* the address keeps it, which is harmless */ }
+    renderStripe();
+    show("stripe");
+    if (m[1] === "connected") refreshStripe(true);
+    else showPull(m[1] === "cancelled" ? "Stripe was not connected. Nothing was changed." : "Stripe could not be connected. Try again, and finish on Stripe's page in the same browser.");
+  }
+
+  async function importStripe(manual) {
+    if (stripeBusy) return;
+    if (!stripeState.connected) return;
+    if (accountKind !== "business") { if (manual) showPull("Switch to your business account to bring in Stripe activity."); return; }
+    stripeBusy = true;
+    renderStripe();
+    try {
+      const got = await stripeAsk("activity", { since: stripeState.importedAt ? stripeState.importedAt - 3 * 86400 : 0 });
+      if (got.status === 409) { setStripeState({ connected: false }); if (manual) showPull("Stripe is no longer connected. Connect it again to keep your books up to date."); return; }
+      if (got.status !== 200 || !got.body) { if (manual) showPull("Stripe could not be reached. Try again in a minute."); return; }
+      const added = SA.addBankTransactions(transactions, SA.stripeBookEntries(got.body.events), deletedIds);
+      const linked = SA.linkStripePayments(docs, added.transactions, SA.LEDGER_TODAY);
+      const payouts = (Array.isArray(got.body.payouts) ? got.body.payouts : []).concat(stripeState.payouts);
+      docs = linked.docs;
+      transactions = SA.markPayouts(linked.transactions, payouts).transactions;
+      stripeState = SA.cleanStripe(Object.assign({}, stripeState, { name: got.body.name || stripeState.name, importedAt: Math.floor(Date.now() / 1000), payouts, updated: Date.now() }));
+      renderAll();
+      saveBooks();
+      if (linked.matched.length) showPull(linked.matched.length === 1 ? "A card payment was recorded on " + (linked.matched[0].number || "an invoice") + "." : linked.matched.length + " card payments were recorded on invoices.");
+      else if (manual) showPull(added.added ? "Brought in " + added.added + (added.added === 1 ? " entry" : " entries") + " from Stripe." : "Your Stripe activity is up to date.");
+    } finally {
+      stripeBusy = false;
+      renderStripe();
+    }
+  }
+
+  function setStripePayLinks(on) {
+    setStripeState({ payLinks: !!on });
+    payLinkCache.clear();
+  }
+
+  async function disconnectStripe() {
+    if (!window.confirm("Disconnect Stripe? New Stripe activity stops coming in and Pay by card links stop working. What is already in your books stays.")) return;
+    const got = await stripeAsk("disconnect");
+    if (got.status !== 200 && got.status !== 409) { showPull("Stripe could not be reached. Try again in a minute."); return; }
+    stripeState = SA.cleanStripe({ payLinks: stripeState.payLinks, payouts: stripeState.payouts, updated: Date.now() });
+    payLinkCache.clear();
+    saveBooks();
+    renderStripe();
+    showPull("Stripe is disconnected. What it already brought in stays in your books.");
+  }
+
+  // A Pay by card link for what is still owed, made when the invoice opens so sending stays instant.
+  function payLinkFor(doc) {
+    if (!doc || doc.type !== "invoice" || !LIVE || !sync.signedIn || !stripeState.connected || !stripeState.payLinks || !stripeReady()) return Promise.resolve("");
+    const owed = SA.balanceOf(doc);
+    if (!(owed > 0)) return Promise.resolve("");
+    const key = doc.id + ":" + owed + ":" + doc.currency + ":" + (doc.number || "");
+    if (!payLinkCache.has(key)) {
+      payLinkCache.set(key, stripeAsk("paylink", { doc: { id: doc.id, number: doc.number || "", amountMinor: owed, currency: doc.currency } }).then((got) => {
+        const url = got.status === 200 && got.body ? String(got.body.url || "") : "";
+        if (!/^https:\/\/\S+$/.test(url)) { payLinkCache.delete(key); return ""; }
+        return url;
+      }));
+    }
+    return payLinkCache.get(key);
+  }
+
+  function payLinkSoon(doc) {
+    return Promise.race([payLinkFor(doc), new Promise((resolve) => setTimeout(() => resolve(""), 1500))]);
+  }
 
   // ---- Accounts and cloud sync ----
   // The session lives in an HttpOnly cookie on api.simpleaccountz.com, so this
@@ -9782,12 +9984,9 @@
     sync.recoveryLeft = profile.recoveryLeft || 0;
   }
 
+  // What is synced is exactly what is saved: payroll, your updates choice, and Stripe included.
   function currentBooks() {
-    const business = accountKind === "business" ? transactions : businessTransactions;
-    const personal = accountKind === "personal" ? transactions : personalTransactions;
-    return JSON.parse(SA.serializeBooks({
-      businessName, accountKind, docs, business, personal, uploads, autoMode, autoHandled, autoSkip, deleted: deletedIds, activity: activityLog, budgets, itinerary, jobs
-    }));
+    return JSON.parse(SA.serializeBooks(booksSnapshot()));
   }
 
   function applyRemoteBooks(books) {
@@ -11003,6 +11202,7 @@
   let viewingDocId = null;
   function openDoc(id) {
     const doc = docs.find(item => item.id === id);
+    payLinkFor(doc);
     if (!doc) { show("documents"); return; }
     viewingDocId = id;
     document.getElementById("dv-title").textContent = doc.number || "Invoice";
@@ -11122,7 +11322,8 @@
     const doc = sendingDoc();
     if (!doc) return;
     const { name, pdf } = docPdfFile(doc);
-    const text = (doc.email ? "To: " + doc.email + "\n\n" : "") + SA.invoiceText(doc, bizName());
+    const pay = await payLinkSoon(doc);
+    const text = (doc.email ? "To: " + doc.email + "\n\n" : "") + SA.invoiceText(doc, bizName(), pay);
     const attached = await shareOrDownloadPdf(name, pdf, invoiceSubject(doc), text);
     if (!attached) showPull("Saved " + name + "." + (doc.email ? " Attach it to an email to " + doc.email + "." : " Attach it to an email."));
   }
@@ -11133,7 +11334,8 @@
     if (!doc) return;
     if (!doc.phone) showPull("No mobile number on this invoice, so choose the contact yourself when you send it.");
     const { name, pdf } = docPdfFile(doc);
-    const text = (doc.phone ? "To: " + SA.formatPhone(doc.phone) + "\n\n" : "") + SA.invoiceSms(doc, bizName(), SA.LEDGER_TODAY);
+    const pay = await payLinkSoon(doc);
+    const text = (doc.phone ? "To: " + SA.formatPhone(doc.phone) + "\n\n" : "") + SA.invoiceSms(doc, bizName(), SA.LEDGER_TODAY, pay);
     const attached = await shareOrDownloadPdf(name, pdf, invoiceSubject(doc), text);
     if (!attached) showPull("Saved " + name + "." + (doc.phone ? " Text it to " + SA.formatPhone(doc.phone) + "." : " Text it over."));
   }
@@ -12748,6 +12950,7 @@
   function renderAll() {
     runAutopilot();
     try { renderSharingRow(); } catch (error) {}
+    try { renderStripe(); } catch (error) {}
     try { renderPlanRow(); renderUpsellCard(); renderPaywall(); renderAdminEntry(); } catch (error) {}
     try { renderCategoryChoices(); } catch (error) {}
     try { renderChecks(); } catch (error) {}
