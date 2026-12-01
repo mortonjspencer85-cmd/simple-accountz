@@ -2033,8 +2033,12 @@ function invoicePdf(view) {
   text(M, 56, "Thank you for your business.", 11, false, slate);
   text(W - M, 56, "Made with Simple Accountz", 9, false, slate, "right");
   pages.push(ops);
+  return assemblePdf(pages, W, H);
+}
 
-  // Assemble the file. Objects: 1 catalog, 2 pages, 3 F1, 4 F2, then a page + content per page.
+// Assembles pages of drawing commands into a PDF file. Objects: 1 catalog, 2 pages, 3 F1, 4 F2,
+// then a page and its content for each page.
+function assemblePdf(pages, W, H) {
   const objects = [];
   const kids = pages.map((_, i) => (5 + i * 2) + " 0 R").join(" ");
   objects.push("<< /Type /Catalog /Pages 2 0 R >>");
@@ -2094,7 +2098,10 @@ function emptyBooks() {
     activity: [],
     budgets: cleanBudgets(null),
     itinerary: [],
-    jobs: []
+    jobs: [],
+    payPeople: [],
+    payRuns: [],
+    paySettings: cleanPaySettings(null)
   };
 }
 
@@ -2116,7 +2123,10 @@ function serializeBooks(state) {
     activity: cleanActivity(s.activity),
     budgets: cleanBudgets(s.budgets),
     itinerary: cleanItinerary(s.itinerary),
-    jobs: cleanJobs(s.jobs)
+    jobs: cleanJobs(s.jobs),
+    payPeople: cleanPayPeople(s.payPeople),
+    payRuns: cleanPayRuns(s.payRuns),
+    paySettings: cleanPaySettings(s.paySettings)
   });
 }
 
@@ -2142,7 +2152,10 @@ function restoreBooks(text) {
     activity: cleanActivity(raw.activity),
     budgets: cleanBudgets(raw.budgets),
     itinerary: cleanItinerary(raw.itinerary),
-    jobs: cleanJobs(raw.jobs)
+    jobs: cleanJobs(raw.jobs),
+    payPeople: cleanPayPeople(raw.payPeople),
+    payRuns: cleanPayRuns(raw.payRuns),
+    paySettings: cleanPaySettings(raw.paySettings)
   };
 }
 
@@ -2227,7 +2240,10 @@ function mergeBooks(local, server) {
     activity: unionById(mine.activity, theirs.activity).sort((a, b) => (a.at < b.at ? 1 : (a.at > b.at ? -1 : 0))).slice(0, ACTIVITY_MAX),
     budgets: mergeBudgets(mine.budgets, theirs.budgets),
     itinerary: withoutDeleted(mergeItinerary(mine.itinerary, theirs.itinerary), deleted),
-    jobs: withoutDeleted(mergeJobs(mine.jobs, theirs.jobs), deleted)
+    jobs: withoutDeleted(mergeJobs(mine.jobs, theirs.jobs), deleted),
+    payPeople: withoutDeleted(mergePayPeople(mine.payPeople, theirs.payPeople), deleted),
+    payRuns: withoutDeleted(cleanPayRuns(unionById(mine.payRuns, theirs.payRuns)), deleted),
+    paySettings: cleanPaySettings(mine.paySettings)
   };
 }
 
@@ -4374,6 +4390,454 @@ function categorizeExpenses(transactions, kind) {
   return { transactions: next, changed };
 }
 
+// ---- Payroll: the people you pay, pay runs, withholding estimates, pay stubs, and year-end forms ----
+// Simple Accountz works out the numbers and keeps the records; it never holds or moves money and
+// never files with a tax agency. Every tax figure is an estimate from the rules below, to be checked
+// against IRS Publication 15-T and your state's own rules before you pay or file.
+const PAY_FREQUENCIES = { weekly: 52, biweekly: 26, semimonthly: 24, monthly: 12 };
+const PAY_FREQUENCY_NAMES = { weekly: "Every week", biweekly: "Every two weeks", semimonthly: "Twice a month", monthly: "Once a month" };
+const FILING_STATUSES = ["single", "married", "head"];
+// Rates are basis points (620 = 6.2%). Money is in cents. Brackets are [top of bracket, rate].
+const PAYROLL_RULES = {
+  2026: {
+    ssBps: 620, ssBaseMinor: 18450000,
+    medicareBps: 145, addlMedicareBps: 90, addlMedicareOverMinor: 20000000,
+    futaBps: 60, futaBaseMinor: 700000,
+    contractorFormMinor: 200000,
+    standard: { single: 1610000, married: 3220000, head: 2415000 },
+    brackets: {
+      single: [[1240000, 1000], [5040000, 1200], [10570000, 2200], [20177500, 2400], [25622500, 3200], [64060000, 3500], [Infinity, 3700]],
+      married: [[2480000, 1000], [10080000, 1200], [21140000, 2200], [40355000, 2400], [51245000, 3200], [76870000, 3500], [Infinity, 3700]],
+      head: [[1770000, 1000], [6745000, 1200], [10570000, 2200], [20175000, 2400], [25620000, 3200], [64060000, 3500], [Infinity, 3700]]
+    }
+  }
+};
+
+function payrollRules(year) {
+  const y = Number(year);
+  if (PAYROLL_RULES[y]) return PAYROLL_RULES[y];
+  const known = Object.keys(PAYROLL_RULES).map(Number).sort((a, b) => a - b);
+  return PAYROLL_RULES[known.filter((k) => k <= y).pop() || known[0]];
+}
+
+const centsOf = (value, max) => {
+  const n = Math.round(Number(value));
+  return Number.isFinite(n) && n > 0 ? Math.min(n, max || 1e12) : 0;
+};
+const bpsOf = (value, max) => {
+  const n = Math.round(Number(value));
+  return Number.isFinite(n) && n > 0 ? Math.min(n, max) : 0;
+};
+const isIso = (value) => /^\d{4}-\d{2}-\d{2}$/.test(String(value || "")) && Number.isFinite(Date.parse(value));
+
+function cleanPayPerson(raw) {
+  if (!raw || typeof raw !== "object" || typeof raw.id !== "string") return null;
+  const name = String(raw.name || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 80);
+  if (!name) return null;
+  const w = raw.w4 && typeof raw.w4 === "object" ? raw.w4 : {};
+  return {
+    id: raw.id.slice(0, 60),
+    name,
+    email: String(raw.email || "").trim().slice(0, 120),
+    title: String(raw.title || "").trim().slice(0, 80),
+    address: cleanAddress(raw.address),
+    kind: raw.kind === "contractor" ? "contractor" : "employee",
+    payType: raw.payType === "salary" ? "salary" : "hourly",
+    rateMinor: centsOf(raw.rateMinor, 1e10),
+    frequency: PAY_FREQUENCIES[raw.frequency] ? raw.frequency : "biweekly",
+    w4: {
+      filing: FILING_STATUSES.indexOf(w.filing) !== -1 ? w.filing : "single",
+      step2: !!w.step2,
+      dependentsMinor: centsOf(w.dependentsMinor, 1e9),
+      otherIncomeMinor: centsOf(w.otherIncomeMinor, 1e10),
+      deductionsMinor: centsOf(w.deductionsMinor, 1e10),
+      extraMinor: centsOf(w.extraMinor, 1e9)
+    },
+    stateBps: bpsOf(raw.stateBps, 6000),
+    socialBps: bpsOf(raw.socialBps, 5000),
+    retirementBps: bpsOf(raw.retirementBps, 10000),
+    healthMinor: centsOf(raw.healthMinor, 1e9),
+    ptoPer40Centi: centsOf(raw.ptoPer40Centi, 4000),
+    ptoStartCenti: centsOf(raw.ptoStartCenti, 1e6),
+    start: isIso(raw.start) ? raw.start : "",
+    active: raw.active !== false,
+    updated: Number(raw.updated) || 0
+  };
+}
+
+function cleanPayPeople(list) {
+  const seen = {};
+  return (Array.isArray(list) ? list : []).map(cleanPayPerson).filter((p) => p && !seen[p.id] && (seen[p.id] = true)).slice(0, 500);
+}
+
+function newPayPerson(fields) {
+  return cleanPayPerson(Object.assign({}, fields || {}, { id: uniqueId("person"), updated: Date.now() }));
+}
+
+function cleanPayRun(raw) {
+  if (!raw || typeof raw !== "object" || typeof raw.id !== "string" || !isIso(raw.payDate) || !Array.isArray(raw.lines)) return null;
+  const lines = raw.lines.filter((l) => l && typeof l.personId === "string").slice(0, 500).map((l) => {
+    const out = { personId: l.personId, name: String(l.name || "").slice(0, 80), kind: l.kind === "contractor" ? "contractor" : "employee" };
+    ["hoursCenti", "overtimeCenti", "ptoCenti", "ptoAccruedCenti", "regularMinor", "overtimeMinor", "ptoMinor", "bonusMinor", "reimburseMinor", "grossMinor",
+      "retirementMinor", "healthMinor", "ssMinor", "medicareMinor", "fitMinor", "stateMinor", "netMinor", "employerSsMinor", "employerMedicareMinor",
+      "futaMinor", "sutaMinor", "ssWagesMinor", "medicareWagesMinor", "futaWagesMinor", "sutaWagesMinor", "fitWagesMinor"].forEach((key) => { out[key] = centsOf(l[key], 1e12); });
+    return out;
+  });
+  if (!lines.length) return null;
+  return {
+    id: raw.id.slice(0, 60),
+    payDate: raw.payDate,
+    periodStart: isIso(raw.periodStart) ? raw.periodStart : raw.payDate,
+    periodEnd: isIso(raw.periodEnd) ? raw.periodEnd : raw.payDate,
+    currency: typeof raw.currency === "string" ? raw.currency.slice(0, 3) : "USD",
+    country: /^[A-Z]{2}$/.test(String(raw.country || "")) ? raw.country : "US",
+    sutaBps: bpsOf(raw.sutaBps, 2000),
+    created: Number(raw.created) || 0,
+    lines
+  };
+}
+
+function cleanPayRuns(list) {
+  const seen = {};
+  return (Array.isArray(list) ? list : []).map(cleanPayRun).filter((r) => r && !seen[r.id] && (seen[r.id] = true))
+    .sort((a, b) => (a.payDate < b.payDate ? 1 : a.payDate > b.payDate ? -1 : 0)).slice(0, 2000);
+}
+
+function cleanPaySettings(raw) {
+  const s = raw && typeof raw === "object" ? raw : {};
+  return { sutaBps: bpsOf(s.sutaBps, 2000), sutaBaseMinor: centsOf(s.sutaBaseMinor, 1e9) || 700000, depositor: s.depositor === "semiweekly" ? "semiweekly" : "monthly",
+    country: /^[A-Z]{2}$/.test(String(s.country || "")) ? s.country : "US", employerSocialBps: bpsOf(s.employerSocialBps, 6000) };
+}
+
+// The person with the newer edit wins; runs are kept from both devices.
+function mergePayPeople(mine, theirs) {
+  const byId = {};
+  cleanPayPeople(theirs).concat(cleanPayPeople(mine)).forEach((p) => { if (!byId[p.id] || p.updated >= byId[p.id].updated) byId[p.id] = p; });
+  return Object.keys(byId).map((id) => byId[id]);
+}
+
+function bracketTax(taxable, brackets) {
+  let tax = 0;
+  let floor = 0;
+  for (let i = 0; i < brackets.length && taxable > floor; i++) {
+    const [top, bps] = brackets[i];
+    tax += (Math.min(taxable, top) - floor) * bps / 10000;
+    floor = top;
+  }
+  return tax;
+}
+
+// Federal income tax for one paycheck, by the 2020-and-later W-4 (annualized percentage method).
+function federalWithholding(person, wagesMinor, periods, year) {
+  const r = payrollRules(year);
+  const w = (person && person.w4) || {};
+  const status = FILING_STATUSES.indexOf(w.filing) !== -1 ? w.filing : "single";
+  let standard = r.standard[status];
+  let brackets = r.brackets[status];
+  if (w.step2) {
+    standard = Math.round(standard / 2);
+    brackets = brackets.map(([top, bps]) => [top === Infinity ? Infinity : Math.round(top / 2), bps]);
+  }
+  const annual = wagesMinor * periods + (w.otherIncomeMinor || 0) - (w.deductionsMinor || 0);
+  const tax = Math.max(0, bracketTax(Math.max(0, annual - standard), brackets) - (w.dependentsMinor || 0));
+  return Math.max(0, Math.round(tax / periods) + (w.extraMinor || 0));
+}
+
+// What each person has been paid so far this year, from earlier pay runs.
+function payYearToDate(runs, personId, year, beforeDate) {
+  const out = { grossMinor: 0, netMinor: 0, fitMinor: 0, ssMinor: 0, medicareMinor: 0, stateMinor: 0, retirementMinor: 0, healthMinor: 0,
+    ssWagesMinor: 0, medicareWagesMinor: 0, futaWagesMinor: 0, sutaWagesMinor: 0, fitWagesMinor: 0, ptoAccruedCenti: 0, ptoCenti: 0, reimburseMinor: 0 };
+  cleanPayRuns(runs).forEach((run) => {
+    if (run.payDate.slice(0, 4) !== String(year) || (beforeDate && run.payDate >= beforeDate)) return;
+    run.lines.forEach((l) => { if (l.personId === personId) Object.keys(out).forEach((k) => { out[k] += l[k] || 0; }); });
+  });
+  return out;
+}
+
+// One person's pay for one run. entry: { hoursCenti, overtimeCenti, ptoCenti, bonusMinor, reimburseMinor, amountMinor }.
+function payLine(person, entry, ytd, year, settings) {
+  const p = cleanPayPerson(person);
+  const e = entry || {};
+  const r = payrollRules(year);
+  const s = cleanPaySettings(settings);
+  const y = ytd || payYearToDate([], "", year);
+  if (!p) return { ok: false, error: "person" };
+  const line = { personId: p.id, name: p.name, kind: p.kind, hoursCenti: centsOf(e.hoursCenti, 1e6), overtimeCenti: centsOf(e.overtimeCenti, 1e6), ptoCenti: centsOf(e.ptoCenti, 1e6),
+    bonusMinor: centsOf(e.bonusMinor), reimburseMinor: centsOf(e.reimburseMinor) };
+  if (p.kind === "contractor") {
+    const amount = centsOf(e.amountMinor) || (p.payType === "hourly" ? Math.round(p.rateMinor * line.hoursCenti / 100) : 0);
+    Object.assign(line, { grossMinor: amount + line.bonusMinor, netMinor: amount + line.bonusMinor + line.reimburseMinor });
+    return { ok: true, line };
+  }
+  const periods = PAY_FREQUENCIES[p.frequency];
+  if (p.payType === "salary") line.regularMinor = Math.round(p.rateMinor / periods);
+  else {
+    line.regularMinor = Math.round(p.rateMinor * line.hoursCenti / 100);
+    line.overtimeMinor = Math.round(p.rateMinor * 1.5 * line.overtimeCenti / 100);
+    line.ptoMinor = Math.round(p.rateMinor * line.ptoCenti / 100);
+  }
+  const gross = (line.regularMinor || 0) + (line.overtimeMinor || 0) + (line.ptoMinor || 0) + line.bonusMinor;
+  line.grossMinor = gross;
+  line.healthMinor = Math.min(gross, p.healthMinor);
+  line.retirementMinor = Math.min(gross - line.healthMinor, Math.round(gross * p.retirementBps / 10000));
+  const ficaWages = gross - line.healthMinor;
+  line.ptoAccruedCenti = Math.floor((line.hoursCenti + line.overtimeCenti) * p.ptoPer40Centi / 4000);
+  if (s.country !== "US") {
+    // Outside the United States no country's rules are built in, so nothing is guessed: only the
+    // income tax and social contribution percentages the owner enters from their own rules are used.
+    line.fitWagesMinor = gross - line.healthMinor - line.retirementMinor;
+    line.ssWagesMinor = ficaWages;
+    line.ssMinor = Math.round(ficaWages * p.socialBps / 10000);
+    line.stateMinor = Math.round(line.fitWagesMinor * p.stateBps / 10000);
+    line.employerSsMinor = Math.round(ficaWages * s.employerSocialBps / 10000);
+    const netAbroad = gross - line.healthMinor - line.retirementMinor - line.ssMinor - line.stateMinor;
+    if (netAbroad < 0) return { ok: false, error: "negative", line };
+    line.netMinor = netAbroad + line.reimburseMinor;
+    return { ok: true, line };
+  }
+  line.ssWagesMinor = Math.min(ficaWages, Math.max(0, r.ssBaseMinor - y.ssWagesMinor));
+  line.ssMinor = Math.round(line.ssWagesMinor * r.ssBps / 10000);
+  line.medicareWagesMinor = ficaWages;
+  const overBefore = Math.max(0, y.medicareWagesMinor - r.addlMedicareOverMinor);
+  const overAfter = Math.max(0, y.medicareWagesMinor + ficaWages - r.addlMedicareOverMinor);
+  line.medicareMinor = Math.round(ficaWages * r.medicareBps / 10000) + Math.round((overAfter - overBefore) * r.addlMedicareBps / 10000);
+  line.fitWagesMinor = gross - line.healthMinor - line.retirementMinor;
+  line.fitMinor = federalWithholding(p, line.fitWagesMinor, periods, year);
+  line.stateMinor = Math.round(line.fitWagesMinor * p.stateBps / 10000);
+  line.employerSsMinor = line.ssMinor;
+  line.employerMedicareMinor = Math.round(ficaWages * r.medicareBps / 10000);
+  line.futaWagesMinor = Math.min(ficaWages, Math.max(0, r.futaBaseMinor - y.futaWagesMinor));
+  line.futaMinor = Math.round(line.futaWagesMinor * r.futaBps / 10000);
+  line.sutaWagesMinor = Math.min(ficaWages, Math.max(0, s.sutaBaseMinor - y.sutaWagesMinor));
+  line.sutaMinor = Math.round(line.sutaWagesMinor * s.sutaBps / 10000);
+  const net = gross - line.healthMinor - line.retirementMinor - line.ssMinor - line.medicareMinor - line.fitMinor - line.stateMinor;
+  if (net < 0) return { ok: false, error: "negative", line };
+  line.netMinor = net + line.reimburseMinor;
+  return { ok: true, line };
+}
+
+function payRunTotals(run) {
+  const t = { grossMinor: 0, netMinor: 0, employeeTaxMinor: 0, employerTaxMinor: 0, benefitsMinor: 0, contractorMinor: 0, reimburseMinor: 0, costMinor: 0, people: 0 };
+  ((run && run.lines) || []).forEach((l) => {
+    t.people += 1;
+    t.netMinor += l.netMinor || 0;
+    t.reimburseMinor += l.reimburseMinor || 0;
+    if (l.kind === "contractor") { t.contractorMinor += l.grossMinor || 0; return; }
+    t.grossMinor += l.grossMinor || 0;
+    t.employeeTaxMinor += (l.ssMinor || 0) + (l.medicareMinor || 0) + (l.fitMinor || 0) + (l.stateMinor || 0);
+    t.employerTaxMinor += (l.employerSsMinor || 0) + (l.employerMedicareMinor || 0) + (l.futaMinor || 0) + (l.sutaMinor || 0);
+    t.benefitsMinor += (l.retirementMinor || 0) + (l.healthMinor || 0);
+  });
+  t.costMinor = t.grossMinor + t.employerTaxMinor + t.contractorMinor + t.reimburseMinor;
+  return t;
+}
+
+// Builds a pay run from what was entered for each person. Nobody is paid by this: it is the record.
+function createPayRun(people, runs, input, currency, settings) {
+  const i = input || {};
+  if (!isIso(i.payDate)) return { ok: false, error: "date" };
+  const year = i.payDate.slice(0, 4);
+  const entries = i.entries && typeof i.entries === "object" ? i.entries : {};
+  const lines = [];
+  const problems = [];
+  cleanPayPeople(people).filter((p) => p.active && entries[p.id]).forEach((p) => {
+    const got = payLine(p, entries[p.id], payYearToDate(runs, p.id, year, i.payDate), year, settings);
+    if (!got.ok) { problems.push(p.name); return; }
+    if (got.line.grossMinor > 0 || got.line.reimburseMinor > 0) lines.push(got.line);
+  });
+  if (problems.length) return { ok: false, error: "negative", names: problems };
+  if (!lines.length) return { ok: false, error: "empty" };
+  const run = cleanPayRun({ id: uniqueId("payrun"), payDate: i.payDate, periodStart: i.periodStart, periodEnd: i.periodEnd, currency: currency || "USD",
+    country: cleanPaySettings(settings).country, sutaBps: cleanPaySettings(settings).sutaBps, created: Date.now(), lines });
+  return { ok: true, run, runs: cleanPayRuns([run].concat(runs || [])) };
+}
+
+// The pay run as expenses in the books: wages, the employer's share of taxes, contractors, and reimbursements.
+function payRunTransactions(run) {
+  const r = cleanPayRun(run);
+  if (!r) return [];
+  const out = [];
+  const add = (key, name, amountMinor, category) => {
+    if (amountMinor > 0) out.push({ id: "pay-" + r.id + "-" + key, kind: "out", name, amountMinor, currency: r.currency, date: r.payDate, category, payrollRunId: r.id });
+  };
+  r.lines.forEach((l) => {
+    if (l.kind === "contractor") add(l.personId, "Contractor: " + l.name, l.grossMinor, "Contractors");
+    else add(l.personId, "Wages: " + l.name, l.grossMinor, "Payroll");
+    add(l.personId + "-re", "Reimbursed: " + l.name, l.reimburseMinor, "Reimbursed expenses");
+  });
+  add("tax", "Payroll taxes (employer share)", payRunTotals(r).employerTaxMinor, "Payroll taxes");
+  return out;
+}
+
+// Paid-time-off hours left for a person.
+function ptoBalanceCenti(person, runs) {
+  const p = cleanPayPerson(person);
+  if (!p) return 0;
+  let balance = p.ptoStartCenti;
+  cleanPayRuns(runs).forEach((run) => run.lines.forEach((l) => { if (l.personId === p.id) balance += (l.ptoAccruedCenti || 0) - (l.ptoCenti || 0); }));
+  return balance;
+}
+
+// What the quarter's Form 941 would show, as an estimate.
+function payrollQuarter(runs, year, quarter) {
+  const months = [(quarter - 1) * 3 + 1, (quarter - 1) * 3 + 3];
+  const out = { wagesMinor: 0, fitMinor: 0, ssMinor: 0, medicareMinor: 0, depositMinor: 0, futaMinor: 0, stateMinor: 0, sutaMinor: 0 };
+  cleanPayRuns(runs).forEach((run) => {
+    const m = Number(run.payDate.slice(5, 7));
+    if (run.payDate.slice(0, 4) !== String(year) || m < months[0] || m > months[1]) return;
+    run.lines.forEach((l) => {
+      if (l.kind === "contractor") return;
+      out.wagesMinor += l.grossMinor;
+      out.fitMinor += l.fitMinor;
+      out.ssMinor += l.ssMinor + l.employerSsMinor;
+      out.medicareMinor += l.medicareMinor + l.employerMedicareMinor;
+      out.futaMinor += l.futaMinor;
+      out.stateMinor += l.stateMinor;
+      out.sutaMinor += l.sutaMinor;
+    });
+  });
+  out.depositMinor = out.fitMinor + out.ssMinor + out.medicareMinor;
+  return out;
+}
+
+const payMonthShift = (iso, n) => {
+  const [y, m] = iso.split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + n, 1));
+  return d.toISOString().slice(0, 7);
+};
+
+// The payroll tax dates coming up, with what is owed where the books know it.
+function payrollDeadlines(runs, today) {
+  const t = isIso(today) ? today : todayIso();
+  const year = Number(t.slice(0, 4));
+  const list = [];
+  // The dates below are the IRS's: they apply only to pay runs made under United States rules.
+  const runsNow = cleanPayRuns(runs).filter((run) => run.country === "US");
+  if (!runsNow.length) return list;
+  if (runsNow.length) {
+    // Monthly depositors pay each month's withholding and FICA by the 15th of the next month.
+    for (let back = 1; back >= 0; back--) {
+      const month = payMonthShift(t, -back);
+      let owed = 0;
+      runsNow.forEach((run) => {
+        if (run.payDate.slice(0, 7) !== month) return;
+        run.lines.forEach((l) => { if (l.kind !== "contractor") owed += l.fitMinor + l.ssMinor + l.employerSsMinor + l.medicareMinor + l.employerMedicareMinor; });
+      });
+      const due = payMonthShift(month + "-01", 1) + "-15";
+      if (owed > 0 && due >= t) list.push({ date: due, title: "Federal tax deposit for " + month, detail: "Withheld income tax, Social Security, and Medicare (EFTPS)", amountMinor: owed });
+    }
+  }
+  [[year, "01-31", "Form 941 for October to December, Form 940, W-2s, and 1099-NECs", year - 1, 4],
+    [year, "04-30", "Form 941 for January to March", year, 1], [year, "07-31", "Form 941 for April to June", year, 2],
+    [year, "10-31", "Form 941 for July to September", year, 3], [year + 1, "01-31", "Form 941 for October to December, Form 940, W-2s, and 1099-NECs", year, 4]]
+    .forEach(([y, md, title, qy, q]) => {
+      const date = y + "-" + md;
+      if (date < t) return;
+      const qt = payrollQuarter(runsNow, qy, q);
+      list.push({ date, title, detail: "Filing is done with the IRS, by you or your accountant", amountMinor: qt.depositMinor || 0 });
+    });
+  return list.sort((a, b) => (a.date < b.date ? -1 : 1)).slice(0, 5);
+}
+
+// Year-end figures for each W-2 and 1099-NEC. They are worksheets to fill the real forms from.
+function payrollYearEnd(people, runs, year, country) {
+  if (country && country !== "US") return [];
+  const r = payrollRules(year);
+  return cleanPayPeople(people).map((p) => {
+    const y = payYearToDate(runs, p.id, year);
+    if (!y.grossMinor && !y.reimburseMinor) return null;
+    if (p.kind === "contractor") {
+      return { personId: p.id, name: p.name, form: "1099-NEC", box1Minor: y.grossMinor, needed: y.grossMinor >= r.contractorFormMinor };
+    }
+    return { personId: p.id, name: p.name, form: "W-2", box1Minor: y.fitWagesMinor, box2Minor: y.fitMinor, box3Minor: y.ssWagesMinor, box4Minor: y.ssMinor,
+      box5Minor: y.medicareWagesMinor, box6Minor: y.medicareMinor, box12dMinor: y.retirementMinor, box17Minor: y.stateMinor, needed: true };
+  }).filter(Boolean);
+}
+
+// A one-page pay stub as a PDF.
+function payStubPdf(view) {
+  const v = view || {};
+  const W = 612, H = 792, M = 48;
+  const ops = [];
+  const money = (minor) => formatMoney(minor || 0, v.currency || "USD");
+  const rgb = (c) => (c[0] / 255).toFixed(3) + " " + (c[1] / 255).toFixed(3) + " " + (c[2] / 255).toFixed(3);
+  const text = (x, y, value, size, bold, c, align) => {
+    const t = String(value == null ? "" : value);
+    const tx = align === "right" ? x - pdfTextWidth(t, size, bold) : x;
+    ops.push("BT " + rgb(c || [14, 15, 12]) + " rg /" + (bold ? "F2" : "F1") + " " + size + " Tf " + tx.toFixed(1) + " " + y.toFixed(1) + " Td (" + pdfString(t) + ") Tj ET");
+  };
+  const rule = (y) => ops.push("0.890 0.902 0.878 RG 0.8 w " + M + " " + y + " m " + (W - M) + " " + y + " l S");
+  const slate = [90, 98, 92];
+  ops.push(rgb([22, 51, 0]) + " rg 0 " + (H - 96) + " " + W + " 96 re f");
+  text(M, H - 52, pdfClip(v.business || "Pay stub", 20, true, 340), 20, true, [255, 255, 255]);
+  text(M, H - 74, v.kind === "contractor" ? "Payment statement" : "Earnings statement", 11, false, [180, 255, 106]);
+  text(W - M, H - 52, "Paid " + (v.payDate || ""), 12, true, [255, 255, 255], "right");
+  text(W - M, H - 74, "Period " + (v.periodStart || "") + " to " + (v.periodEnd || ""), 10, false, [255, 255, 255], "right");
+  let y = H - 130;
+  text(M, y, pdfClip(v.name || "", 14, true, 300), 14, true);
+  if (v.title) text(M, y - 16, pdfClip(v.title, 10, false, 300), 10, false, slate);
+  y -= 46;
+  const head = (label) => { text(M, y, label, 11, true); text(W - M - 120, y, "This period", 9, true, slate, "right"); text(W - M, y, "Year to date", 9, true, slate, "right"); y -= 8; rule(y); y -= 16; };
+  const row = (label, now, ytd) => { text(M, y, label, 10, false); text(W - M - 120, y, money(now), 10, false, null, "right"); text(W - M, y, ytd == null ? "" : money(ytd), 10, false, slate, "right"); y -= 16; };
+  head("Earnings");
+  (v.earnings || []).forEach((e) => row(e.label, e.minor, e.ytdMinor));
+  row("Gross pay", v.grossMinor, v.ytd && v.ytd.grossMinor);
+  y -= 10;
+  if ((v.deductions || []).length) {
+    head("Taxes and deductions");
+    v.deductions.forEach((d) => row(d.label, d.minor, d.ytdMinor));
+    y -= 10;
+  }
+  if (v.reimburseMinor) { row("Reimbursements (not taxed)", v.reimburseMinor, v.ytd && v.ytd.reimburseMinor); y -= 6; }
+  rule(y + 6);
+  y -= 14;
+  text(M, y, "Net pay", 14, true);
+  text(W - M, y, money(v.netMinor), 16, true, [0, 107, 58], "right");
+  y -= 30;
+  if (v.ptoBalance != null) { text(M, y, "Paid time off left: " + v.ptoBalance + " hours", 10, false, slate); y -= 16; }
+  text(M, 72, v.kind === "contractor" ? "No taxes were withheld. Contractors pay their own taxes." : "Tax amounts are estimates from the information on file. Check them with your payroll adviser.", 9, false, slate);
+  text(W - M, 56, "Made with Simple Accountz", 9, false, slate, "right");
+  return assemblePdf([ops], W, H);
+}
+
+// What a pay stub shows for one person in one run, with year-to-date figures through that run.
+function payStubView(run, personId, people, runs, business) {
+  const r = cleanPayRun(run);
+  if (!r) return null;
+  const l = r.lines.find((x) => x.personId === personId);
+  if (!l) return null;
+  const person = cleanPayPeople(people).find((p) => p.id === personId) || null;
+  const before = payYearToDate(runs, personId, r.payDate.slice(0, 4), r.payDate);
+  const ytd = {};
+  Object.keys(before).forEach((k) => { ytd[k] = before[k] + (l[k] || 0); });
+  const earnings = [];
+  const deductions = [];
+  if (l.kind === "contractor") earnings.push({ label: "Payment", minor: l.grossMinor - l.bonusMinor, ytdMinor: null });
+  else {
+    if (l.regularMinor) earnings.push({ label: person && person.payType === "salary" ? "Salary" : "Regular (" + (l.hoursCenti / 100) + " hours)", minor: l.regularMinor });
+    if (l.overtimeMinor) earnings.push({ label: "Overtime (" + (l.overtimeCenti / 100) + " hours at 1.5x)", minor: l.overtimeMinor });
+    if (l.ptoMinor) earnings.push({ label: "Paid time off (" + (l.ptoCenti / 100) + " hours)", minor: l.ptoMinor });
+  }
+  if (l.bonusMinor) earnings.push({ label: "Bonus", minor: l.bonusMinor });
+  const us = r.country === "US";
+  [["Federal income tax", "fitMinor"], [us ? "Social Security" : "Social contributions", "ssMinor"], ["Medicare", "medicareMinor"], [us ? "State income tax" : "Income tax", "stateMinor"],
+    ["Retirement (pre-tax)", "retirementMinor"], ["Health benefits (pre-tax)", "healthMinor"]].forEach(([label, key]) => {
+    if (l[key]) deductions.push({ label, minor: l[key], ytdMinor: ytd[key] });
+  });
+  return {
+    business: business || "", name: l.name, title: person ? person.title : "", kind: l.kind, currency: r.currency,
+    payDate: r.payDate, periodStart: r.periodStart, periodEnd: r.periodEnd, earnings, deductions,
+    grossMinor: l.grossMinor, netMinor: l.netMinor, reimburseMinor: l.reimburseMinor, ytd,
+    ptoBalance: person && l.kind !== "contractor" && (person.ptoPer40Centi || person.ptoStartCenti) ? ptoBalanceCenti(person, runs) / 100 : null
+  };
+}
+
+function payStubName(view) {
+  const who = String((view && view.name) || "person").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "person";
+  return "Pay-stub-" + who + "-" + ((view && view.payDate) || "") + ".pdf";
+}
+
+
 // ---- Security: watching for unusual activity, a checkup, and a scam check ----
 // Everything here reads the books on the device. Nothing is sent anywhere, and nothing is changed:
 // each finding says what was seen and what to do, and the person decides.
@@ -4528,6 +4992,7 @@ function scamCheck(text) {
 
 // ---- Reports in plain words: ask a question, get the numbers ----
 const REPORT_INTENTS = [
+  ["payroll", /\b(payroll|pay ?run|paychecks?|pay stubs?|wages|employees?|staff|contractors?|withholding|w-?2s?|w-?4|1099s?|941|940|time off|pto)\b/i],
   ["scam", /\b(scam|phishing|is this (?:real|legit\w*|safe|genuine)|suspicious (?:email|text|message|call|link))\b/i],
   ["security", /\b(security|secure|fraud\w*|unusual|suspicious|hack\w*|stolen|two[- ]?factor|2fa|password|unauthori[sz]ed|not mine|didn'?t make|double[- ]?charged|charged twice)\b/i],
   ["setlimit", /\b(?:set|make|change|raise|lower)\b.*\bbudget\b.*\b(?:to|at)\b\s*\$?\s*\d/i],
@@ -4593,6 +5058,27 @@ function answerReport(question, state) {
   if (spoken.ok) {
     const e = spoken.expense;
     return { intent: "logexpense", period, title: "Add this expense?", lines: [money(e.amountMinor) + " \u00b7 " + e.name + " \u00b7 " + e.date, "Tap Add it and it goes in your books."], breakdown: b, actions: [{ op: "addExpense", label: "Add it", expense: e }], followUps: ["How is my budget?", "What did I spend this month?"] };
+  }
+  if (intent === "payroll") {
+    const pay = s.payroll || {};
+    const people = cleanPayPeople(pay.people).filter((p) => p.active);
+    const runs = cleanPayRuns(pay.runs);
+    const year = today.slice(0, 4);
+    const thisYear = runs.filter((r) => r.payDate.slice(0, 4) === year);
+    if (!people.length) {
+      return { intent, period, title: "Payroll is ready when you are", lines: ["Add the people you pay (employees or contractors) and I will work out each paycheck: federal and state tax, Social Security, Medicare, retirement and health deductions, overtime, and time off.", "Every pay run makes PDF pay stubs, adds the costs to your books, and puts the tax dates on your calendar."], breakdown: b, actions: [{ op: "openPayroll", label: "Set up payroll" }], followUps: ["Security checkup", "How's business?"] };
+    }
+    let wages = 0, taxes = 0;
+    thisYear.forEach((r) => { const t = payRunTotals(r); wages += t.grossMinor + t.contractorMinor; taxes += t.employeeTaxMinor + t.employerTaxMinor; });
+    title = "Payroll in " + year;
+    lines.push(people.length + " " + (people.length === 1 ? "person" : "people") + " on payroll \u00b7 " + money(wages) + " paid this year, " + money(taxes) + " in payroll taxes.");
+    if (runs[0]) lines.push("Last pay run: " + runs[0].payDate + ", " + money(payRunTotals(runs[0]).costMinor) + " total cost.");
+    const next = payrollDeadlines(runs, today)[0];
+    if (next) lines.push("Next tax date: " + next.date + ", " + next.title + (next.amountMinor ? " (" + money(next.amountMinor) + ")" : "") + ".");
+    const forms = payrollYearEnd(pay.people, runs, year).filter((f) => f.needed);
+    if (forms.length) lines.push("Year-end: " + forms.filter((f) => f.form === "W-2").length + " W-2 and " + forms.filter((f) => f.form === "1099-NEC").length + " 1099-NEC figures are ready on the Payroll screen.");
+    lines.push("Tax amounts are estimates. Check them with IRS Publication 15-T or your accountant.");
+    return { intent, period, title, lines, breakdown: b, actions: [{ op: "runPayroll", label: "Run payroll" }, { op: "openPayroll", label: "Open payroll" }], followUps: ["Security checkup", "How's business?"] };
   }
   if (intent === "scam") {
     const pasted = String(question || "").replace(/^[\s\S]*?\b(?:scam|phishing|real|legit\w*|safe|genuine|message|email|text)\b\??\s*[:\-]?\s*/i, "");
@@ -5148,7 +5634,7 @@ function parseBookingText(raw, today) {
 }
 
 // Open invoices past due, open invoices due soon, and trips, as one sorted list for the Calendar screen.
-function calendarEntries(docs, itinerary, today, country) {
+function calendarEntries(docs, itinerary, today, country, payRuns) {
   const day = today || todayIso();
   const out = [];
   (Array.isArray(docs) ? docs : []).forEach((doc) => {
@@ -5160,6 +5646,10 @@ function calendarEntries(docs, itinerary, today, country) {
     out.push({ id: "trip-" + entry.id, date: entry.startDate, days, title: "Trip: " + entry.destination, notes: entry.notes, kind: "trip" });
   });
   if (country) taxDueEntries(country, day, 2).forEach((entry) => out.push(entry));
+  if (Array.isArray(payRuns) && payRuns.length) {
+    payrollDeadlines(payRuns, day).forEach((d) => out.push({ id: "payroll-" + d.date + "-" + d.title.slice(0, 12).replace(/\W+/g, ""), date: d.date, days: 1, title: "Payroll: " + d.title,
+      notes: (d.amountMinor ? formatMoney(d.amountMinor, "USD") + ". " : "") + d.detail, kind: "payroll" }));
+  }
   return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 }
 
@@ -5792,7 +6282,7 @@ const SA = {
   PLAN_ORDER, PLAN_NAMES, PLAN_LIMITS, ADDONS, planLimits, planGate, annualSaving, trialDaysLeft, upgradeCopy,
   PERSONAL_CATEGORIES, BUSINESS_CATEGORIES, FLEXIBLE_CATEGORIES, budgetCategories, guessPersonalCategory, categoryOf, cleanBudget, cleanBudgets, budgetStatus, suggestBudget, findRecurring, goalProgress, budgetCoach, canAfford, mergeBudgets,
   textLooksReadable, mergeScans, scanIsComplete, fixLabelWords, consistentTotal,
-  checkDetails, mapWorld, mapLatLon, fitMap, mapLinks, periodBreakdown, previousBounds, auditBooks, securityWatch, securityCheckup, scamCheck, merchantKey, categorizeExpenses, answerReport, reportIntent, askPeriod,
+  checkDetails, mapWorld, mapLatLon, fitMap, mapLinks, periodBreakdown, previousBounds, auditBooks, PAY_FREQUENCIES, PAY_FREQUENCY_NAMES, payrollRules, cleanPayPerson, cleanPayPeople, newPayPerson, cleanPayRuns, cleanPaySettings, federalWithholding, payYearToDate, payLine, payRunTotals, createPayRun, payRunTransactions, ptoBalanceCenti, payrollQuarter, payrollDeadlines, payrollYearEnd, payStubPdf, payStubView, payStubName, securityWatch, securityCheckup, scamCheck, merchantKey, categorizeExpenses, answerReport, reportIntent, askPeriod,
   padQuad,
   repairAmounts,
   placeText,

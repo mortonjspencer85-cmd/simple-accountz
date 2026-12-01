@@ -900,6 +900,37 @@
   .check-row i { flex: none; width: 10px; height: 10px; border-radius: 50%; margin-top: 6px; background: #2fa36b; }
   .check-row.check i { background: #e0a100; }
   .check-row.warn i { background: #e5484d; }
+  .clock-hero { display: flex; align-items: center; gap: 18px; padding: 18px; margin: 4px 0 14px; border-radius: 26px; color: #fff;
+    background: radial-gradient(120% 140% at 0% 0%, rgba(180,255,106,.35), transparent 55%), linear-gradient(150deg, #0f2a00, #163300 45%, #006b3a); box-shadow: 0 18px 40px -18px rgba(0,60,20,.6); }
+  .clock-face { width: clamp(88px, 28vw, 120px); height: clamp(88px, 28vw, 120px); flex: none; }
+  .clock-face .rim { fill: rgba(255,255,255,.08); stroke: rgba(255,255,255,.35); stroke-width: 2; }
+  .clock-face .tk { stroke: rgba(255,255,255,.35); stroke-width: 1.5; }
+  .clock-face .tk.big { stroke: #fff; stroke-width: 3; stroke-linecap: round; }
+  .clock-face .hand { stroke-linecap: round; }
+  .clock-face .hand.h { stroke: #fff; stroke-width: 7; }
+  .clock-face .hand.m { stroke: #fff; stroke-width: 4.5; }
+  .clock-face .hand.s { stroke: #b4ff6a; stroke-width: 2; }
+  .clock-face .pin { fill: #b4ff6a; }
+  .clock-time { font-size: clamp(26px, 8.5vw, 40px); white-space: nowrap; font-weight: 900; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+  .clock-date { margin-top: 6px; font-size: 15px; font-weight: 700; color: #b4ff6a; }
+  .clock-zone { margin-top: 2px; font-size: 12px; opacity: .8; }
+  .cal-month { padding: 14px; }
+  .cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .cal-head h3 { margin: 0; font-size: 18px; }
+  .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .cal-grid .wd { text-align: center; font-size: 11px; font-weight: 700; color: var(--slate); padding: 4px 0; }
+  .cal-grid button.day { position: relative; aspect-ratio: 1; border: 0; border-radius: 12px; background: transparent; font: inherit; font-weight: 700; font-size: 14px; color: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
+  .cal-grid button.day.out { opacity: .35; }
+  .cal-grid button.day:hover { background: rgba(127,127,127,.12); }
+  .cal-grid button.day.today { background: linear-gradient(150deg, #163300, #006b3a); color: #fff; }
+  .cal-grid button.day.sel { box-shadow: 0 0 0 2px #2ee6a6 inset; }
+  .cal-grid .dots { display: flex; gap: 2px; height: 5px; }
+  .cal-grid .dots i, .cal-legend i { width: 5px; height: 5px; border-radius: 50%; display: inline-block; }
+  .k-invoice { background: #0057ff; } .k-trip { background: #7b3fe4; } .k-payroll { background: #2ee6a6; } .k-tax { background: #ff5a4e; }
+  .cal-legend { display: flex; flex-wrap: wrap; gap: 12px; margin: 10px 2px 4px; font-size: 12px; color: var(--slate); }
+  .cal-legend i { margin-right: 5px; vertical-align: middle; }
+  #cal-day-list .card { margin-top: 8px; }
+  .clock-card strong { font-variant-numeric: tabular-nums; }
   .check-row b { display: block; }
   .check-row span { font-size: 13px; opacity: .8; }
   .cam-type { display: block; margin: 0 auto 10px; padding: 8px 16px; border: 0; border-radius: 999px; background: rgba(0,0,0,.45); color: #fff; font: inherit; font-size: 14px; }
@@ -1146,6 +1177,7 @@
         <button class="go biz-only" data-go="clients" onclick="goFromDrawer('clients')">Clients</button>
         <button class="go" data-go="hours" onclick="goFromDrawer('hours')">Job timer</button>
         <button class="go" data-go="mileage" onclick="goFromDrawer('mileage')">Drives</button>
+        <button class="go biz-only" data-go="payroll" onclick="goFromDrawer('payroll')">Payroll</button>
         <button class="go biz-only" data-go="jobs" onclick="goFromDrawer('jobs')">Jobs and matters</button>
         <button class="go biz-only" data-go="reimburse" onclick="goFromDrawer('reimburse')">Paying people back</button>
         <button class="go" data-go="camera" onclick="goFromDrawer('camera')">Scan a receipt</button>
@@ -1229,6 +1261,8 @@
           <button class="card" onclick="openBudget('home')"><span class="note">Budget</span><strong>Plan</strong><p>Limits, goals, and tips</p></button>
           <button class="card" onclick="show('banks')"><span class="note">Linked</span><strong id="card-linked">2</strong><p>Bank and card</p></button>
           <button class="card" onclick="show('jobs')"><span class="note">Jobs</span><strong id="card-jobs">0</strong><p id="card-jobs-sub">Profit by job</p></button>
+          <button class="card biz-only" onclick="show('payroll')"><span class="note">Payroll</span><strong id="card-payroll">0</strong><p>People you pay</p></button>
+          <button class="card clock-card" onclick="show('calendar')"><span class="note">Calendar</span><strong id="card-clock"></strong><p id="card-clock-sub">Today</p></button>
           <button class="card" onclick="openCashFlow('home')"><span class="note">Cash forecast</span><strong id="card-forecast">$0.00</strong><p id="card-forecast-sub">Net, next 13 weeks</p></button>
           <button class="card" onclick="show('jobs')"><span class="note">Set aside for tax</span><strong id="card-setaside">$0.00</strong><p id="card-setaside-sub">This quarter</p></button>
         </div>
@@ -2113,7 +2147,18 @@
       <section class="screen no-tabs" id="calendar">
         <button class="back" onclick="show('home')">Back</button>
         <div class="top"><h2 class="title">Calendar</h2></div>
-        <p class="note">Invoice due dates and trips, soonest first. Tap Add to calendar and your phone&rsquo;s or computer&rsquo;s own calendar offers to add it. Nothing stays connected; your calendar keeps its own copy.</p>
+        <p class="note">Invoice due dates, trips, payroll and tax dates. Tap a day to see what is on it, or Add to calendar and your phone&rsquo;s or computer&rsquo;s own calendar offers to add it. Nothing stays connected; your calendar keeps its own copy.</p>
+        <div class="clock-hero" id="clock-hero">
+          <svg class="clock-face" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="94" class="rim"/><line x1="100" y1="14" x2="100" y2="22" transform="rotate(0 100 100)" class="tk big"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(6 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(12 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(18 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(24 100 100)" class="tk"/><line x1="100" y1="14" x2="100" y2="22" transform="rotate(30 100 100)" class="tk big"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(36 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(42 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(48 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(54 100 100)" class="tk"/><line x1="100" y1="14" x2="100" y2="22" transform="rotate(60 100 100)" class="tk big"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(66 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(72 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(78 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(84 100 100)" class="tk"/><line x1="100" y1="14" x2="100" y2="22" transform="rotate(90 100 100)" class="tk big"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(96 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(102 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(108 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(114 100 100)" class="tk"/><line x1="100" y1="14" x2="100" y2="22" transform="rotate(120 100 100)" class="tk big"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(126 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(132 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(138 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(144 100 100)" class="tk"/><line x1="100" y1="14" x2="100" y2="22" transform="rotate(150 100 100)" class="tk big"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(156 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(162 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(168 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(174 100 100)" class="tk"/><line x1="100" y1="14" x2="100" y2="22" transform="rotate(180 100 100)" class="tk big"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(186 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(192 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(198 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(204 100 100)" class="tk"/><line x1="100" y1="14" x2="100" y2="22" transform="rotate(210 100 100)" class="tk big"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(216 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(222 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(228 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(234 100 100)" class="tk"/><line x1="100" y1="14" x2="100" y2="22" transform="rotate(240 100 100)" class="tk big"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(246 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(252 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(258 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(264 100 100)" class="tk"/><line x1="100" y1="14" x2="100" y2="22" transform="rotate(270 100 100)" class="tk big"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(276 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(282 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(288 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(294 100 100)" class="tk"/><line x1="100" y1="14" x2="100" y2="22" transform="rotate(300 100 100)" class="tk big"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(306 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(312 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(318 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(324 100 100)" class="tk"/><line x1="100" y1="14" x2="100" y2="22" transform="rotate(330 100 100)" class="tk big"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(336 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(342 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(348 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(354 100 100)" class="tk"/><line id="clock-h" x1="100" y1="100" x2="100" y2="55" class="hand h"/><line id="clock-m" x1="100" y1="100" x2="100" y2="32" class="hand m"/><line id="clock-s" x1="100" y1="112" x2="100" y2="26" class="hand s"/><circle cx="100" cy="100" r="5" class="pin"/></svg>
+          <div class="clock-read"><div class="clock-time" id="clock-time"></div><div class="clock-date" id="clock-date"></div><div class="clock-zone" id="clock-zone"></div></div>
+        </div>
+        <div class="card cal-month">
+          <div class="cal-head"><button class="pill-outline small" onclick="shiftCalMonth(-1)" aria-label="Previous month">&#8249;</button><h3 id="cal-month-title"></h3><button class="pill-outline small" onclick="shiftCalMonth(1)" aria-label="Next month">&#8250;</button></div>
+          <div class="cal-grid" id="cal-grid" role="grid" aria-label="Month"></div>
+          <div class="cal-legend"><span><i class="k-invoice"></i>Invoices</span><span><i class="k-trip"></i>Trips</span><span><i class="k-payroll"></i>Payroll</span><span><i class="k-tax"></i>Tax</span></div>
+          <div id="cal-day-list"></div>
+        </div>
+        <div class="section-label">Coming up</div>
         <div id="cal-list"></div>
         <p class="note" id="cal-empty" hidden>Nothing coming up. Open invoices and trips with dates will show here.</p>
         <div style="height:88px"></div>
@@ -2164,6 +2209,84 @@
         <div class="top"><h2 class="title">Your line of work</h2></div>
         <p class="note">Simple Accountz works for any business. This only changes the words (job, matter, project), the expense categories offered, and the hints on invoices. Your books and the math stay the same.</p>
         <div id="industry-list"></div>
+      </section>
+
+      <section class="screen no-tabs" id="payroll">
+        <button class="back" onclick="show('home')">Back</button>
+        <div class="top"><h2 class="title">Payroll</h2><button class="pill small" onclick="openPayRun()">Run payroll</button></div>
+        <p class="note">Pay employees and contractors with taxes, deductions, and time off worked out for you. Simple Accountz keeps the records and makes the pay stubs; you pay people and the tax agencies from your bank, or hand the figures to your accountant. Tax amounts are estimates from the 2026 federal rules: check them against IRS Publication 15-T and your state.</p>
+        <div class="card" id="pay-summary"><h3 id="pay-ytd">$0.00</h3><p id="pay-ytd-sub">paid in wages this year</p></div>
+        <div class="section-label">People</div>
+        <div id="pay-people"></div>
+        <button class="pill-outline small" onclick="openPayPerson('')">Add a person</button>
+        <div class="section-label">Coming up</div>
+        <div id="pay-deadlines"></div>
+        <div class="section-label">Pay runs</div>
+        <div id="pay-runs"></div>
+        <div class="section-label">Year-end forms (W-2 and 1099-NEC)</div>
+        <div id="pay-yearend"></div>
+        <div class="section-label">Payroll settings</div>
+        <div class="field" id="pay-employer-social-row"><label for="pay-employer-social">Employer social contributions (%)</label><input id="pay-employer-social" inputmode="decimal" placeholder="0" onchange="savePaySettings()"></div>
+        <div class="field"><label for="pay-suta">State unemployment tax rate (%)</label><input id="pay-suta" inputmode="decimal" placeholder="2.7" onchange="savePaySettings()"></div>
+        <div class="field"><label for="pay-suta-base">State unemployment wage base</label><input id="pay-suta-base" inputmode="decimal" placeholder="7,000.00" onchange="savePaySettings()"></div>
+        <p class="note" id="pay-settings-note">Your state tells you both when you register as an employer.</p>
+      </section>
+
+      <section class="screen no-tabs" id="pay-person">
+        <button class="back" onclick="show('payroll')">Back</button>
+        <h2 class="title" id="pp-title">Add a person</h2>
+        <div class="field"><label for="pp-name">Name</label><input id="pp-name" maxlength="80" autocomplete="off"></div>
+        <div class="field"><label for="pp-kind">Works as</label><select id="pp-kind" onchange="renderPayPersonForm()"><option value="employee">Employee (W-2)</option><option value="contractor">Contractor (1099)</option></select></div>
+        <div class="field"><label for="pp-job">Job title (optional)</label><input id="pp-job" maxlength="80"></div>
+        <div class="field"><label for="pp-email">Email (optional)</label><input id="pp-email" type="email" maxlength="120"></div>
+        <div class="field"><label for="pp-address">Home address (for year-end forms)</label><input id="pp-address" maxlength="200"></div>
+        <div class="field"><label for="pp-paytype">Paid</label><select id="pp-paytype" onchange="renderPayPersonForm()"><option value="hourly">By the hour</option><option value="salary">A yearly salary</option></select></div>
+        <div class="field"><label for="pp-rate" id="pp-rate-label">Hourly rate</label><input id="pp-rate" inputmode="decimal" placeholder="0.00"></div>
+        <div class="field"><label for="pp-start">Start date</label><input id="pp-start" type="date"></div>
+        <div id="pp-employee">
+          <div class="field"><label for="pp-freq">Pay schedule</label><select id="pp-freq"><option value="weekly">Every week</option><option value="biweekly">Every two weeks</option><option value="semimonthly">Twice a month</option><option value="monthly">Once a month</option></select></div>
+          <div id="pp-us">
+          <div class="section-label">From their W-4</div>
+          <div class="field"><label for="pp-filing">Filing status (Step 1c)</label><select id="pp-filing"><option value="single">Single or married filing separately</option><option value="married">Married filing jointly</option><option value="head">Head of household</option></select></div>
+          <label class="check-row"><input type="checkbox" id="pp-step2"> <span>Step 2 box is checked (two jobs)</span></label>
+          <div class="field"><label for="pp-dependents">Step 3: dependents amount</label><input id="pp-dependents" inputmode="decimal" placeholder="0.00"></div>
+          <div class="field"><label for="pp-other">Step 4a: other income</label><input id="pp-other" inputmode="decimal" placeholder="0.00"></div>
+          <div class="field"><label for="pp-deduct">Step 4b: deductions</label><input id="pp-deduct" inputmode="decimal" placeholder="0.00"></div>
+          <div class="field"><label for="pp-extra">Step 4c: extra withholding each paycheck</label><input id="pp-extra" inputmode="decimal" placeholder="0.00"></div>
+          </div>
+          <div class="section-label">Taxes, benefits, and time off</div>
+          <div class="field"><label for="pp-state" id="pp-state-label">State income tax withheld (%)</label><input id="pp-state" inputmode="decimal" placeholder="0"></div>
+          <div class="field" id="pp-social-row"><label for="pp-social">Employee social contributions (%)</label><input id="pp-social" inputmode="decimal" placeholder="0"></div>
+          <div class="field"><label for="pp-retire">Retirement plan, pre-tax (% of pay)</label><input id="pp-retire" inputmode="decimal" placeholder="0"></div>
+          <div class="field"><label for="pp-health">Health benefits, pre-tax, each paycheck</label><input id="pp-health" inputmode="decimal" placeholder="0.00"></div>
+          <div class="field"><label for="pp-pto">Paid time off earned per 40 hours worked (hours)</label><input id="pp-pto" inputmode="decimal" placeholder="0"></div>
+          <div class="field"><label for="pp-pto-start">Paid time off they start with (hours)</label><input id="pp-pto-start" inputmode="decimal" placeholder="0"></div>
+        </div>
+        <p class="note" id="pp-note">Never store anyone's Social Security number here. Keep their signed W-4 or W-9 with your records.</p>
+        <div class="stack-btns">
+          <button class="pill" onclick="savePayPerson()">Save</button>
+          <button class="textlink" id="pp-end" onclick="endPayPerson()" hidden>No longer works here</button>
+        </div>
+      </section>
+
+      <section class="screen no-tabs" id="pay-run">
+        <button class="back" onclick="show('payroll')">Back</button>
+        <h2 class="title">Run payroll</h2>
+        <div class="field"><label for="pr-date">Pay date</label><input id="pr-date" type="date" onchange="previewPayRun()"></div>
+        <div class="field"><label for="pr-start">Pay period starts</label><input id="pr-start" type="date"></div>
+        <div class="field"><label for="pr-end">Pay period ends</label><input id="pr-end" type="date"></div>
+        <div id="pr-people"></div>
+        <div class="card" id="pr-totals"><h3 id="pr-cost">$0.00</h3><p id="pr-cost-sub">Enter hours or amounts above.</p></div>
+        <p class="note">Recording the pay run adds the wages, the employer's share of taxes, and contractor payments to your expenses, and makes a pay stub for each person. No money is moved.</p>
+        <div class="sticky"><button class="pill" onclick="recordPayRun()">Record pay run</button></div>
+      </section>
+
+      <section class="screen no-tabs" id="pay-run-view">
+        <button class="back" onclick="show('payroll')">Back</button>
+        <h2 class="title" id="prv-title">Pay run</h2>
+        <div class="card"><h3 id="prv-cost"></h3><p id="prv-sub"></p></div>
+        <div id="prv-lines"></div>
+        <button class="textlink" onclick="deletePayRun()">Delete this pay run</button>
       </section>
 
       <section class="screen no-tabs" id="jobs">
@@ -2466,6 +2589,7 @@
         <button class="suggest" onclick="askBooks('Who are my top clients this year?')">Top clients</button>
         <button class="suggest" onclick="askBooks('Check my account balances')">Account balances</button>
         <button class="suggest" onclick="askBooks('Mileage this year')">Miles this year</button>
+        <button class="suggest biz-only" onclick="askBooks('How is payroll?')">Payroll</button>
         <button class="suggest" onclick="askBooks('Security checkup')">Security checkup</button>
         <button class="suggest" onclick="startScamCheck()">Is this a scam?</button>
         <div class="section-label">What I checked for you</div>
@@ -4492,6 +4616,343 @@
   }
 
   // ---- Jobs and matters ----
+  // ---- Payroll: people, pay runs, pay stubs, tax dates, and year-end forms ----
+  let payPeople = [];
+  let payRuns = [];
+  let paySettings = SA.cleanPaySettings(null);
+  let editingPayPerson = "";
+  let viewingPayRun = "";
+  const payMoney = (minor) => SA.formatMoney(minor || 0, businessCurrency);
+  const payVal = (id) => ((document.getElementById(id) || {}).value || "").trim();
+  // A decimal entry (hours, percents) as hundredths: "7.5" -> 750.
+  function payHundredths(id) {
+    const raw = payVal(id).replace(/[^\d.]/g, "");
+    if (!raw) return { ok: true, value: 0 };
+    return SA.parseDecimalToScale(raw, 2);
+  }
+
+  // Payroll follows the business's country: United States rules are built in; anywhere else only
+  // the percentages the owner enters are used, so no country's tax is ever guessed.
+  const payUS = () => countryCode === "US";
+  const paySettingsNow = () => Object.assign({}, paySettings, { country: payUS() ? "US" : (/^[A-Z]{2}$/.test(countryCode || "") ? countryCode : "ZZ") });
+
+  function renderPayroll() {
+    const year = SA.LEDGER_TODAY.slice(0, 4);
+    const us = payUS();
+    ["pay-suta", "pay-suta-base"].forEach((id) => { const n = document.getElementById(id); if (n && n.parentNode) n.parentNode.hidden = !us; });
+    const esRow = document.getElementById("pay-employer-social-row");
+    if (esRow) esRow.hidden = us;
+    const setNote = document.getElementById("pay-settings-note");
+    if (setNote) setNote.textContent = us ? "Your state tells you both when you register as an employer."
+      : "Payroll tax rules for your country are not built in. Enter the income tax and social contribution rates from your tax authority, for each person and here; nothing else is withheld.";
+    const es = document.getElementById("pay-employer-social");
+    if (es && document.activeElement !== es) es.value = paySettings.employerSocialBps ? String(paySettings.employerSocialBps / 100) : "";
+    const people = SA.cleanPayPeople(payPeople);
+    const runs = SA.cleanPayRuns(payRuns);
+    const card = document.getElementById("card-payroll");
+    if (card) card.textContent = String(people.filter((p) => p.active).length);
+    const host = document.getElementById("pay-people");
+    if (!host) return;
+    let wages = 0;
+    runs.filter((r) => r.payDate.slice(0, 4) === year).forEach((r) => { wages += SA.payRunTotals(r).grossMinor; });
+    document.getElementById("pay-ytd").textContent = payMoney(wages);
+    document.getElementById("pay-ytd-sub").textContent = "paid in wages in " + year + " \u00b7 " + runs.length + " pay run" + (runs.length === 1 ? "" : "s");
+    host.innerHTML = "";
+    if (!people.length) { const p = document.createElement("p"); p.className = "note"; p.textContent = "Add the people you pay: employees and contractors."; host.appendChild(p); }
+    people.forEach((p) => {
+      const row = document.createElement("button");
+      row.className = "card";
+      row.style.textAlign = "left";
+      row.innerHTML = "<h3></h3><p></p>";
+      row.querySelector("h3").textContent = p.name + (p.active ? "" : " (no longer works here)");
+      const pto = p.kind === "employee" && (p.ptoPer40Centi || p.ptoStartCenti) ? " \u00b7 " + (SA.ptoBalanceCenti(p, runs) / 100) + " h time off" : "";
+      row.querySelector("p").textContent = (p.kind === "contractor" ? "Contractor" : "Employee") + " \u00b7 " + (p.payType === "salary" ? payMoney(p.rateMinor) + " a year" : payMoney(p.rateMinor) + " an hour") + pto;
+      row.onclick = () => openPayPerson(p.id);
+      host.appendChild(row);
+    });
+    const dl = document.getElementById("pay-deadlines");
+    dl.innerHTML = "";
+    if (!us) { const p = document.createElement("p"); p.className = "note"; p.textContent = "Check your tax authority's payroll filing dates. The dates built in are for the United States."; dl.appendChild(p); }
+    SA.payrollDeadlines(runs, SA.LEDGER_TODAY).forEach((d) => {
+      const item = document.createElement("div");
+      item.className = "card";
+      item.innerHTML = "<h3></h3><p></p>";
+      item.querySelector("h3").textContent = shortDate(d.date) + ": " + d.title;
+      item.querySelector("p").textContent = (d.amountMinor ? payMoney(d.amountMinor) + " \u00b7 " : "") + d.detail;
+      dl.appendChild(item);
+    });
+    const rl = document.getElementById("pay-runs");
+    rl.innerHTML = "";
+    if (!runs.length) { const p = document.createElement("p"); p.className = "note"; p.textContent = "No pay runs yet. Tap Run payroll."; rl.appendChild(p); }
+    runs.slice(0, 24).forEach((r) => {
+      const t = SA.payRunTotals(r);
+      const row = document.createElement("button");
+      row.className = "card";
+      row.style.textAlign = "left";
+      row.innerHTML = "<h3></h3><p></p>";
+      row.querySelector("h3").textContent = "Paid " + shortDate(r.payDate) + " \u00b7 " + payMoney(t.costMinor);
+      row.querySelector("p").textContent = t.people + " " + (t.people === 1 ? "person" : "people") + " \u00b7 " + payMoney(t.netMinor) + " take-home";
+      row.onclick = () => openPayRunView(r.id);
+      rl.appendChild(row);
+    });
+    const ye = document.getElementById("pay-yearend");
+    ye.innerHTML = "";
+    const forms = SA.payrollYearEnd(people, runs, year, us ? "US" : countryCode);
+    if (!forms.length) { const p = document.createElement("p"); p.className = "note"; p.textContent = "Year-end figures appear here once you run payroll."; ye.appendChild(p); }
+    forms.forEach((f) => {
+      const item = document.createElement("div");
+      item.className = "card";
+      item.innerHTML = "<h3></h3><p></p>";
+      item.querySelector("h3").textContent = f.form + ": " + f.name;
+      item.querySelector("p").textContent = f.form === "W-2"
+        ? "Box 1 wages " + payMoney(f.box1Minor) + " \u00b7 Box 2 federal tax " + payMoney(f.box2Minor) + " \u00b7 Box 3/5 Social Security and Medicare wages " + payMoney(f.box3Minor) + " / " + payMoney(f.box5Minor) + " \u00b7 Box 4/6 " + payMoney(f.box4Minor) + " / " + payMoney(f.box6Minor) + (f.box12dMinor ? " \u00b7 Box 12 D " + payMoney(f.box12dMinor) : "") + (f.box17Minor ? " \u00b7 Box 17 state " + payMoney(f.box17Minor) : "")
+        : "Box 1 nonemployee pay " + payMoney(f.box1Minor) + (f.needed ? " \u00b7 a 1099-NEC is needed" : " \u00b7 under the 1099-NEC threshold so far");
+      ye.appendChild(item);
+    });
+    const suta = document.getElementById("pay-suta");
+    if (suta && document.activeElement !== suta) suta.value = paySettings.sutaBps ? String(paySettings.sutaBps / 100) : "";
+    const base = document.getElementById("pay-suta-base");
+    if (base && document.activeElement !== base) base.value = SA.formatMoney(paySettings.sutaBaseMinor, businessCurrency).replace(/[^\d.,]/g, "");
+  }
+
+  function savePaySettings() {
+    const rate = payHundredths("pay-suta");
+    const base = moneyInput("pay-suta-base");
+    if (!rate.ok || !base.ok) { showPull("Use numbers only for the unemployment rate and wage base."); return; }
+    const employerSocial = payHundredths("pay-employer-social");
+    if (!employerSocial.ok) { showPull("Use numbers only for the contribution rate."); return; }
+    paySettings = SA.cleanPaySettings({ sutaBps: rate.value, sutaBaseMinor: base.value || 700000, depositor: paySettings.depositor, employerSocialBps: employerSocial.value });
+    saveBooks();
+    renderPayroll();
+    showPull("Payroll settings saved.");
+  }
+
+  function openPayPerson(id) {
+    editingPayPerson = id || "";
+    const p = SA.cleanPayPeople(payPeople).find((x) => x.id === id) || SA.cleanPayPerson({ id: "new", name: "New" });
+    const put = (fid, v) => { const n = document.getElementById(fid); if (n) n.value = v; };
+    const money = (minor) => (minor ? (minor / 100).toFixed(2) : "");
+    const hund = (v) => (v ? String(v / 100) : "");
+    document.getElementById("pp-title").textContent = id ? p.name : "Add a person";
+    put("pp-name", id ? p.name : "");
+    put("pp-kind", p.kind); put("pp-job", p.title); put("pp-email", p.email); put("pp-address", p.address);
+    put("pp-paytype", p.payType); put("pp-rate", money(p.rateMinor)); put("pp-start", p.start || SA.LEDGER_TODAY); put("pp-freq", p.frequency);
+    put("pp-filing", p.w4.filing); document.getElementById("pp-step2").checked = p.w4.step2;
+    put("pp-dependents", money(p.w4.dependentsMinor)); put("pp-other", money(p.w4.otherIncomeMinor)); put("pp-deduct", money(p.w4.deductionsMinor)); put("pp-extra", money(p.w4.extraMinor));
+    put("pp-state", hund(p.stateBps)); put("pp-social", hund(p.socialBps)); put("pp-retire", hund(p.retirementBps)); put("pp-health", money(p.healthMinor)); put("pp-pto", hund(p.ptoPer40Centi)); put("pp-pto-start", hund(p.ptoStartCenti));
+    document.getElementById("pp-end").hidden = !id || !p.active;
+    renderPayPersonForm();
+    show("pay-person");
+  }
+
+  function renderPayPersonForm() {
+    const contractor = payVal("pp-kind") === "contractor";
+    document.getElementById("pp-employee").hidden = contractor;
+    document.getElementById("pp-us").hidden = !payUS();
+    document.getElementById("pp-social-row").hidden = payUS();
+    document.getElementById("pp-state-label").textContent = payUS() ? "State income tax withheld (%)" : "Income tax withheld (%)";
+    document.getElementById("pp-rate-label").textContent = payVal("pp-paytype") === "salary" ? (contractor ? "Yearly fee" : "Yearly salary") : "Hourly rate";
+    document.getElementById("pp-note").textContent = contractor
+      ? "Contractors get no tax withheld. Keep their signed W-9 with your records, and never store a Social Security number here."
+      : "Never store anyone's Social Security number here. Keep their signed W-4 with your records.";
+  }
+
+  function savePayPerson() {
+    const name = payVal("pp-name");
+    if (!name) { showPull("Add the person's name."); return; }
+    const money = ["pp-rate", "pp-dependents", "pp-other", "pp-deduct", "pp-extra", "pp-health"].map(moneyInput);
+    const hund = ["pp-state", "pp-retire", "pp-pto", "pp-pto-start", "pp-social"].map(payHundredths);
+    if (money.concat(hund).some((m) => !m.ok)) { showPull("Use numbers only in the pay and W-4 boxes."); return; }
+    const existing = SA.cleanPayPeople(payPeople).find((x) => x.id === editingPayPerson);
+    const fields = {
+      name, kind: payVal("pp-kind"), title: payVal("pp-job"), email: payVal("pp-email"), address: payVal("pp-address"), payType: payVal("pp-paytype"),
+      rateMinor: money[0].value, start: payVal("pp-start"), frequency: payVal("pp-freq"),
+      w4: { filing: payVal("pp-filing"), step2: document.getElementById("pp-step2").checked, dependentsMinor: money[1].value, otherIncomeMinor: money[2].value, deductionsMinor: money[3].value, extraMinor: money[4].value },
+      healthMinor: money[5].value, stateBps: hund[0].value, retirementBps: hund[1].value, ptoPer40Centi: hund[2].value, ptoStartCenti: hund[3].value, socialBps: hund[4].value
+    };
+    if (existing) {
+      const updated = SA.cleanPayPerson(Object.assign({}, existing, fields, { id: existing.id, active: existing.active, updated: Date.now() }));
+      payPeople = SA.cleanPayPeople(payPeople).map((x) => (x.id === existing.id ? updated : x));
+    } else {
+      const made = SA.newPayPerson(fields);
+      if (!made) { showPull("Check the details and try again."); return; }
+      payPeople = SA.cleanPayPeople(payPeople).concat([made]);
+    }
+    saveBooks();
+    renderPayroll();
+    show("payroll");
+    showPull(name + (existing ? " updated." : " added. Tap Run payroll to pay them."));
+  }
+
+  function endPayPerson() {
+    const p = SA.cleanPayPeople(payPeople).find((x) => x.id === editingPayPerson);
+    if (!p) return;
+    payPeople = SA.cleanPayPeople(payPeople).map((x) => (x.id === p.id ? SA.cleanPayPerson(Object.assign({}, x, { active: false, updated: Date.now() })) : x));
+    saveBooks();
+    renderPayroll();
+    show("payroll");
+    showPull(p.name + " is marked as no longer working here. Their pay history is kept for year-end forms.");
+  }
+
+  function openPayRun() {
+    const people = SA.cleanPayPeople(payPeople).filter((p) => p.active);
+    if (!people.length) { openPayPerson(""); showPull("Add the first person you pay, then run payroll."); return; }
+    const today = SA.LEDGER_TODAY;
+    document.getElementById("pr-date").value = today;
+    document.getElementById("pr-end").value = today;
+    document.getElementById("pr-start").value = SA.shiftDate(today, -13);
+    const host = document.getElementById("pr-people");
+    host.innerHTML = "";
+    people.forEach((p) => {
+      const box = document.createElement("div");
+      box.className = "card";
+      box.dataset.person = p.id;
+      const head = document.createElement("h3");
+      head.textContent = p.name;
+      box.appendChild(head);
+      const fields = p.kind === "contractor"
+        ? [["amount", "Amount to pay"], ["hours", "Or hours worked"], ["reimburse", "Expenses to pay back"]]
+        : p.payType === "salary"
+          ? [["pto", "Paid time off taken (hours)"], ["bonus", "Bonus"], ["reimburse", "Expenses to pay back"]]
+          : [["hours", "Regular hours"], ["overtime", "Overtime hours"], ["pto", "Paid time off taken (hours)"], ["bonus", "Bonus"], ["reimburse", "Expenses to pay back"]];
+      fields.forEach(([key, label]) => {
+        const wrap = document.createElement("div");
+        wrap.className = "field";
+        const lab = document.createElement("label");
+        lab.textContent = label;
+        const input = document.createElement("input");
+        input.inputMode = "decimal";
+        input.dataset.key = key;
+        input.placeholder = key === "hours" && p.kind !== "contractor" ? (p.frequency === "weekly" ? "40" : "80") : "0";
+        input.oninput = previewPayRun;
+        lab.appendChild(input);
+        wrap.appendChild(lab);
+        box.appendChild(wrap);
+      });
+      const sum = document.createElement("p");
+      sum.className = "note";
+      sum.dataset.sum = "1";
+      box.appendChild(sum);
+      host.appendChild(box);
+    });
+    show("pay-run");
+    previewPayRun();
+  }
+
+  // Reads what was typed for each person into pay-run entries.
+  function payRunEntries() {
+    const entries = {};
+    let bad = false;
+    document.querySelectorAll("#pr-people [data-person]").forEach((box) => {
+      const e = {};
+      box.querySelectorAll("input[data-key]").forEach((input) => {
+        const raw = input.value.trim().replace(/[^\d.,]/g, "");
+        if (!raw) return;
+        const parsed = SA.parseDecimalToScale(raw.replace(/,/g, ""), 2);
+        if (!parsed.ok) { bad = true; return; }
+        const key = input.dataset.key;
+        if (key === "hours") e.hoursCenti = parsed.value;
+        else if (key === "overtime") e.overtimeCenti = parsed.value;
+        else if (key === "pto") e.ptoCenti = parsed.value;
+        else e[key + "Minor"] = parsed.value;
+      });
+      const person = SA.cleanPayPeople(payPeople).find((p) => p.id === box.dataset.person);
+      // A salaried person is paid for the period even when nothing extra is typed.
+      if (person && (Object.keys(e).length || (person.kind === "employee" && person.payType === "salary"))) entries[box.dataset.person] = e;
+    });
+    return { entries, bad };
+  }
+
+  function previewPayRun() {
+    const got = payRunEntries();
+    const date = payVal("pr-date") || SA.LEDGER_TODAY;
+    const run = SA.createPayRun(payPeople, payRuns, { payDate: date, periodStart: payVal("pr-start"), periodEnd: payVal("pr-end"), entries: got.entries }, businessCurrency, paySettingsNow());
+    document.querySelectorAll("#pr-people [data-person]").forEach((box) => {
+      const line = run.ok ? run.run.lines.find((l) => l.personId === box.dataset.person) : null;
+      box.querySelector("[data-sum]").textContent = line
+        ? "Gross " + payMoney(line.grossMinor) + (line.kind === "contractor" ? "" : " \u00b7 taxes " + payMoney(line.fitMinor + line.ssMinor + line.medicareMinor + line.stateMinor)) + " \u00b7 take-home " + payMoney(line.netMinor)
+        : "";
+    });
+    if (got.bad) { document.getElementById("pr-cost").textContent = "Check the numbers"; document.getElementById("pr-cost-sub").textContent = "Use numbers only, like 38.5 or 250.00."; return; }
+    if (!run.ok) {
+      document.getElementById("pr-cost").textContent = payMoney(0);
+      document.getElementById("pr-cost-sub").textContent = run.error === "negative" ? "Deductions are more than the pay for " + run.names.join(", ") + "." : "Enter hours or amounts above.";
+      return;
+    }
+    const t = SA.payRunTotals(run.run);
+    document.getElementById("pr-cost").textContent = payMoney(t.costMinor) + " total cost";
+    document.getElementById("pr-cost-sub").textContent = payMoney(t.netMinor) + " to pay people \u00b7 " + payMoney(t.employeeTaxMinor + t.employerTaxMinor) + " in payroll taxes to deposit (your share " + payMoney(t.employerTaxMinor) + ")";
+  }
+
+  function recordPayRun() {
+    const got = payRunEntries();
+    if (got.bad) { showPull("Use numbers only, like 38.5 or 250.00."); return; }
+    const made = SA.createPayRun(payPeople, payRuns, { payDate: payVal("pr-date"), periodStart: payVal("pr-start"), periodEnd: payVal("pr-end"), entries: got.entries }, businessCurrency, paySettingsNow());
+    if (!made.ok) { showPull(made.error === "date" ? "Choose the pay date." : made.error === "negative" ? "Deductions are more than the pay for " + made.names.join(", ") + "." : "Enter hours or an amount for at least one person."); return; }
+    payRuns = made.runs;
+    const added = SA.payRunTransactions(made.run);
+    if (accountKind === "business") transactions = added.concat(transactions);
+    else businessTransactions = added.concat(businessTransactions || []);
+    saveBooks();
+    renderAll();
+    openPayRunView(made.run.id);
+    showPull("Pay run recorded. Share each pay stub, then pay people from your bank.");
+  }
+
+  function openPayRunView(id) {
+    viewingPayRun = id;
+    const run = SA.cleanPayRuns(payRuns).find((r) => r.id === id);
+    if (!run) { show("payroll"); return; }
+    const t = SA.payRunTotals(run);
+    document.getElementById("prv-title").textContent = "Paid " + shortDate(run.payDate);
+    document.getElementById("prv-cost").textContent = payMoney(t.costMinor) + " total cost";
+    document.getElementById("prv-sub").textContent = "Period " + shortDate(run.periodStart) + " to " + shortDate(run.periodEnd) + " \u00b7 " + payMoney(t.netMinor) + " take-home \u00b7 " + payMoney(t.employeeTaxMinor + t.employerTaxMinor) + " payroll taxes";
+    const host = document.getElementById("prv-lines");
+    host.innerHTML = "";
+    run.lines.forEach((l) => {
+      const row = document.createElement("div");
+      row.className = "card";
+      row.innerHTML = "<h3></h3><p></p>";
+      row.querySelector("h3").textContent = l.name + " \u00b7 " + payMoney(l.netMinor);
+      row.querySelector("p").textContent = l.kind === "contractor" ? "Contractor payment, no tax withheld"
+        : "Gross " + payMoney(l.grossMinor) + " \u00b7 federal " + payMoney(l.fitMinor) + " \u00b7 Social Security " + payMoney(l.ssMinor) + " \u00b7 Medicare " + payMoney(l.medicareMinor) + (l.stateMinor ? " \u00b7 state " + payMoney(l.stateMinor) : "");
+      const btn = document.createElement("button");
+      btn.className = "pill-outline small";
+      btn.textContent = "Share pay stub (PDF)";
+      btn.onclick = () => sharePayStub(run.id, l.personId);
+      row.appendChild(btn);
+      host.appendChild(row);
+    });
+    show("pay-run-view");
+  }
+
+  async function sharePayStub(runId, personId) {
+    const run = SA.cleanPayRuns(payRuns).find((r) => r.id === runId);
+    const view = run && SA.payStubView(run, personId, payPeople, payRuns, businessName);
+    if (!view) return;
+    const sent = await shareOrDownloadPdf(SA.payStubName(view), SA.payStubPdf(view), "Pay stub " + view.payDate, "Your pay stub for " + view.payDate + ".");
+    if (!sent) showPull("The pay stub PDF was saved to this device. Attach it to an email or message.");
+  }
+
+  function deletePayRun() {
+    const id = viewingPayRun;
+    if (!id) return;
+    payRuns = SA.cleanPayRuns(payRuns).filter((r) => r.id !== id);
+    tombstone(id);
+    const drop = (list) => (list || []).filter((tx) => {
+      if (tx.payrollRunId !== id) return true;
+      tombstone(tx.id);
+      return false;
+    });
+    transactions = drop(transactions);
+    businessTransactions = drop(businessTransactions);
+    viewingPayRun = "";
+    saveBooks();
+    renderAll();
+    show("payroll");
+    showPull("Pay run deleted, with its expenses.");
+  }
+
   let jobs = [];
   let viewingJobId = "";
   let editorJobId = "";
@@ -4849,12 +5310,108 @@
   }
 
   // ---- Calendar: invoice due dates and trips, exported as .ics for the phone's own calendar ----
+  // ---- Clock and month view ----
+  let calMonthOffset = 0;
+  let calSelected = "";
+  const calKind = (item) => (item.kind === "invoice" || item.kind === "trip" || item.kind === "payroll" ? item.kind : "tax");
+
+  function tickClock() {
+    const now = new Date();
+    const time = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const card = document.getElementById("card-clock");
+    if (card && card.textContent !== time) card.textContent = time;
+    const sub = document.getElementById("card-clock-sub");
+    const day = now.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+    if (sub && sub.textContent !== day) sub.textContent = day;
+    if (!document.getElementById("calendar").classList.contains("on")) return;
+    const h = now.getHours() % 12, m = now.getMinutes(), s = now.getSeconds();
+    const turn = (id, deg) => { const hand = document.getElementById(id); if (hand) hand.setAttribute("transform", "rotate(" + deg.toFixed(2) + " 100 100)"); };
+    turn("clock-h", (h + m / 60) * 30);
+    turn("clock-m", (m + s / 60) * 6);
+    turn("clock-s", s * 6);
+    document.getElementById("clock-time").textContent = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+    document.getElementById("clock-date").textContent = now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+    let zone = "";
+    try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (error) { /* older browsers */ }
+    document.getElementById("clock-zone").textContent = zone.replace(/_/g, " ");
+  }
+
+  function shiftCalMonth(step) {
+    calMonthOffset += step;
+    calSelected = "";
+    renderCalMonth();
+  }
+
+  function renderCalMonth() {
+    const grid = document.getElementById("cal-grid");
+    if (!grid) return;
+    const today = SA.todayIso();
+    const base = new Date(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1 + calMonthOffset, 1);
+    const year = base.getFullYear(), month = base.getMonth();
+    document.getElementById("cal-month-title").textContent = base.toLocaleDateString([], { month: "long", year: "numeric" });
+    const iso = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    const byDay = {};
+    SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY, countryCode, payRuns).forEach((item) => {
+      for (let i = 0; i < Math.min(31, Math.max(1, item.days || 1)); i++) {
+        const key = SA.shiftDate(item.date, i);
+        (byDay[key] = byDay[key] || []).push(item);
+      }
+    });
+    grid.innerHTML = "";
+    const start = new Date(year, month, 1 - new Date(year, month, 1).getDay());
+    for (let i = 0; i < 7; i++) {
+      const wd = document.createElement("div");
+      wd.className = "wd";
+      wd.textContent = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i).toLocaleDateString([], { weekday: "narrow" });
+      grid.appendChild(wd);
+    }
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+      if (i >= 35 && d.getMonth() !== month) break;
+      const key = iso(d);
+      const btn = document.createElement("button");
+      btn.className = "day" + (d.getMonth() !== month ? " out" : "") + (key === today ? " today" : "") + (key === calSelected ? " sel" : "");
+      btn.setAttribute("aria-label", d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" }) + ((byDay[key] || []).length ? ", " + byDay[key].length + " event" + (byDay[key].length === 1 ? "" : "s") : ""));
+      const num = document.createElement("span");
+      num.textContent = String(d.getDate());
+      const dots = document.createElement("span");
+      dots.className = "dots";
+      const kinds = {};
+      (byDay[key] || []).forEach((item) => { kinds[calKind(item)] = true; });
+      Object.keys(kinds).slice(0, 4).forEach((k) => { const dot = document.createElement("i"); dot.className = "k-" + k; dots.appendChild(dot); });
+      btn.appendChild(num);
+      btn.appendChild(dots);
+      btn.onclick = () => { calSelected = key; renderCalMonth(); };
+      grid.appendChild(btn);
+    }
+    const list = document.getElementById("cal-day-list");
+    list.innerHTML = "";
+    if (!calSelected) return;
+    const items = byDay[calSelected] || [];
+    const head = document.createElement("p");
+    head.className = "note";
+    head.textContent = shortDate(calSelected) + (items.length ? "" : ": nothing scheduled.");
+    list.appendChild(head);
+    items.forEach((item) => {
+      const row = document.createElement("div");
+      row.className = "card";
+      row.innerHTML = "<h3></h3><p></p>";
+      row.querySelector("h3").textContent = item.title;
+      row.querySelector("p").textContent = item.notes || "";
+      list.appendChild(row);
+    });
+  }
+
+  setInterval(tickClock, 1000);
+
   function renderCalendar() {
+    renderCalMonth();
+    tickClock();
     const list = document.getElementById("cal-list");
     const empty = document.getElementById("cal-empty");
     const count = document.getElementById("cal-count");
     if (!list) return;
-    const entries = SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY, countryCode);
+    const entries = SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY, countryCode, payRuns);
     list.innerHTML = "";
     if (empty) empty.hidden = !!entries.length;
     if (count) count.textContent = entries.length + (entries.length === 1 ? " upcoming" : " upcoming");
@@ -4881,13 +5438,13 @@
   // is honored by every phone, computer, and store app; an automatic hand-off is not.
   let calPage = { entries: [], all: false, editingId: "" };
   function downloadCalendarEntry(id) {
-    const entries = SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY, countryCode);
+    const entries = SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY, countryCode, payRuns);
     const item = entries.find((entry) => entry.id === id);
     openCalendarPage(item ? [item] : [], false);
   }
 
   function downloadCalendar() {
-    openCalendarPage(SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY, countryCode), true);
+    openCalendarPage(SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY, countryCode, payRuns), true);
   }
 
   function newCalendarEvent() {
@@ -5491,6 +6048,8 @@
     else if (action.op === "addExpense") addSpokenExpense(action.expense);
     else if (action.op === "openCashFlow") openCashFlow("assistant");
     else if (action.op === "openSecurity") show("security");
+    else if (action.op === "openPayroll") show("payroll");
+    else if (action.op === "runPayroll") openPayRun();
     else if (action.op === "newGoal") { openBudget("assistant"); const field = document.getElementById("bg-goal-name"); if (field) field.focus(); }
   }
 
@@ -5651,7 +6210,7 @@
   // ---- Ask about your books, and the assistant's own checks ----
   function bookState() {
     return { transactions, docs, today: SA.LEDGER_TODAY, currency: businessCurrency, bankItems: (bankState && bankState.items) || [], kind: accountKind, budget: budgetNow(),
-      account: { signedIn: !!sync.signedIn, totpEnabled: !!sync.totpEnabled, recoverySaved: recoverySaved() } };
+      account: { signedIn: !!sync.signedIn, totpEnabled: !!sync.totpEnabled, recoverySaved: recoverySaved() }, payroll: { people: payPeople, runs: payRuns } };
   }
 
   // Whether the person has saved their recovery QR on this device (remembered once they open it).
@@ -7846,6 +8405,9 @@
     budgets = SA.cleanBudgets(saved.budgets);
     itinerary = SA.cleanItinerary(saved.itinerary);
     jobs = SA.cleanJobs(saved.jobs);
+    payPeople = SA.cleanPayPeople(saved.payPeople);
+    payRuns = SA.cleanPayRuns(saved.payRuns);
+    paySettings = SA.cleanPaySettings(saved.paySettings);
     pendingKind = accountKind;
     transactions = accountKind === "personal" ? personalTransactions : businessTransactions;
     businessLinks = [];
@@ -7866,7 +8428,7 @@
     const business = accountKind === "business" ? transactions : businessTransactions;
     const personal = accountKind === "personal" ? transactions : personalTransactions;
     const text = SA.serializeBooks({
-      businessName, accountKind, docs, business, personal, uploads, autoMode, autoHandled, autoSkip, deleted: deletedIds, activity: activityLog, budgets, itinerary, jobs
+      businessName, accountKind, docs, business, personal, uploads, autoMode, autoHandled, autoSkip, deleted: deletedIds, activity: activityLog, budgets, itinerary, jobs, payPeople, payRuns, paySettings
     });
     try {
       localStorage.setItem(SA.BOOKS_KEY, text);
@@ -11428,6 +11990,7 @@
     renderItinerary();
     renderCalendar();
     renderJobs();
+    try { renderPayroll(); } catch (error) {}
     renderReimburse();
     renderIndustry();
     renderPickers();
