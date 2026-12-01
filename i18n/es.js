@@ -1145,5 +1145,7 @@ null,
 "· Confirmación",
 "· de",
 null,
-"🔒 Conexión cifrada · contraseñas protegidas · inicio de sesión en 2 pasos opcional"
+"🔒 Conexión cifrada · contraseñas protegidas · inicio de sesión en 2 pasos opcional",
+"Idioma de la aplicación",
+"Automático sigue a tu teléfono o computadora. Las facturas conservan el idioma que elijas para cada cliente."
 ];

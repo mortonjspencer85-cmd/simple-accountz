@@ -1147,5 +1147,7 @@ null,
 "· Confirmation",
 "· from",
 null,
-"🔒 Encrypted connection · hashed passwords · optional 2-step sign-in"
+"🔒 Encrypted connection · hashed passwords · optional 2-step sign-in",
+"App language",
+"Automatic follows your phone or computer. Invoices keep the language you choose for each customer."
 ];
