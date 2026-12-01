@@ -1178,6 +1178,12 @@
         </ul>
         <div class="loc-actions"><button class="pill-outline small" onclick="answerLocation(false)">Don't share</button><button class="pill small" id="loc-ask-yes" onclick="answerLocation(true)">Share</button></div>
       </div>
+      <div class="loc-ask" id="perm-ask" role="dialog" aria-label="Allow access" hidden>
+        <b id="perm-ask-title"></b>
+        <p id="perm-ask-body"></p>
+        <ul class="loc-list" id="perm-ask-list"></ul>
+        <div class="loc-actions"><button class="pill-outline small" id="perm-ask-no" onclick="answerPerm(false)">Not now</button><button class="pill small" id="perm-ask-yes" onclick="answerPerm(true)">Allow</button></div>
+      </div>
       <div class="undo-bar" id="undo-bar" hidden role="status"><span id="undo-text"></span><button id="undo-btn" type="button">Undo</button></div>
       <div class="run-bar" id="run-bar" hidden>
         <button class="run-chip" id="run-timer" onclick="openTimer()" hidden></button>
@@ -1878,6 +1884,8 @@
         <div class="field live-only" style="margin-top:4px"><label>Business name</label><input id="biz-name" placeholder="Your business" onchange="setBusinessName(this.value)"></div>
         <button class="set-row" onclick="openAccountSetup()"><span class="name">Account type</span><span class="sub" id="account-sub">Business</span></button>
         <button class="set-row" id="loc-row" onclick="toggleLocation()"><span class="name">Share my location</span><span class="switch" id="loc-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="loc-sub"></span></button>
+        <button class="set-row" id="cam-perm-row" onclick="togglePerm('camera')"><span class="name">Use the camera</span><span class="switch" id="cam-perm-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="cam-perm-sub"></span></button>
+        <button class="set-row" id="mic-perm-row" onclick="togglePerm('mic')"><span class="name">Use the microphone</span><span class="switch" id="mic-perm-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="mic-perm-sub"></span></button>
         <button class="set-row live-only" id="share-row" onclick="toggleSharing()"><span class="name">Share device and usage info</span><span class="switch" id="share-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="share-sub">On</span></button>
         <button class="set-row live-only" id="notify-test-row" onclick="sendPushTest()"><span class="name">Send a test notification</span><span class="sub" id="notify-test-sub">Checks that this device can hear from Simple Accountz</span></button>
         <button class="set-row live-only" id="notify-row" onclick="toggleNotify()"><span class="name">Notify me about activity</span><span class="switch off" id="notify-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="notify-sub">Off · tap to be told what happens</span></button>
@@ -5657,6 +5665,13 @@
   }
   async function speakToAssistant() {
     if (listening) return;
+    const micChoice = permChoice("mic") || ((await askPerm("mic")) ? "yes" : "no");
+    if (micChoice === "no") {
+      const box = document.getElementById("ask-input");
+      if (box) box.focus();
+      showPull("The microphone is off for Simple Accountz. Type your question, or turn the microphone on in Settings.");
+      return;
+    }
     const lang = navigator.language || "en-US";
     const C = window.Capacitor;
     const plug = window.SA_NATIVE && C && C.isPluginAvailable && C.isPluginAvailable("SpeechRecognition") && C.Plugins && C.Plugins.SpeechRecognition;
@@ -5665,7 +5680,7 @@
         const can = await plug.available();
         if (!can || !can.available) throw new Error("none");
         const perm = await plug.requestPermissions();
-        if (perm && perm.speechRecognition && perm.speechRecognition !== "granted") { showPull("Allow the microphone for Simple Accountz in your phone settings to speak to the assistant."); return; }
+        if (perm && perm.speechRecognition && perm.speechRecognition !== "granted") { setPermChoice("mic", "no"); showPull("Your phone is blocking the microphone for Simple Accountz. Allow it in its settings, then turn the microphone on in Settings here."); return; }
         micOn(true);
         if (window.Capacitor.getPlatform && window.Capacitor.getPlatform() === "ios") {
           // iPhone streams words as they come; a short pause ends the question.
@@ -5690,7 +5705,7 @@
       let said = "", denied = false;
       rec.onresult = (event) => { said = event.results[0][0].transcript; };
       rec.onerror = (event) => { if (event.error === "not-allowed" || event.error === "service-not-allowed") denied = true; };
-      rec.onend = () => { if (denied) { micOn(false); showPull("Allow the microphone for this site to speak to the assistant."); } else heardQuestion(said); };
+      rec.onend = () => { if (denied) { micOn(false); setPermChoice("mic", "no"); showPull("Your browser is blocking the microphone for this site. Allow it there, then turn the microphone on in Settings here."); } else heardQuestion(said); };
       micOn(true);
       rec.start();
     } catch (error) {
@@ -6136,7 +6151,8 @@
     if (b) b.textContent = "Batch: " + (batchScan ? "on" : "off");
   }
 
-  function openCamera(mode) {
+  async function openCamera(mode) {
+    if (!permChoice("camera")) await askPerm("camera");
     cam.mode = mode;
     refreshCamModes();
     cam.steady = 0;
@@ -6187,6 +6203,10 @@
       camEl("cam-hint").textContent = "No camera here. Tap Photos to choose a picture.";
       return;
     }
+    if (permChoice("camera") === "no") {
+      camEl("cam-hint").textContent = "The camera is off for Simple Accountz. Tap Photos to choose a picture, or turn the camera on in Settings.";
+      return;
+    }
     // iOS Safari will not play the camera into a canvas until these are set,
     // and a 1920-wide request can reject the only lens the phone has.
     video.playsInline = true;
@@ -6201,14 +6221,23 @@
       { video: true, audio: false }
     ];
     cam.stream = null;
-    for (let i = 0; i < attempts.length && !cam.stream; i++) {
+    let refused = false;
+    for (let i = 0; i < attempts.length && !cam.stream && !refused; i++) {
       try { cam.stream = await navigator.mediaDevices.getUserMedia(attempts[i]); }
-      catch (error) { cam.stream = null; }
+      catch (error) {
+        cam.stream = null;
+        // A refusal by the phone or browser is final: asking again with other sizes only nags.
+        refused = !!(error && (error.name === "NotAllowedError" || error.name === "SecurityError"));
+      }
     }
     if (!cam.stream) {
-      camEl("cam-hint").textContent = "The camera is blocked. Allow it in your settings, or tap Photos.";
+      if (refused) setPermChoice("camera", "no");
+      camEl("cam-hint").textContent = refused
+        ? "Your phone or browser is blocking the camera for Simple Accountz. Allow it in its settings, then turn the camera on in Settings here. You can still tap Photos."
+        : "The camera could not start. Tap Photos to choose a picture.";
       return;
     }
+    setPermChoice("camera", "yes");
     video.srcObject = cam.stream;
     cam.track = cam.stream.getVideoTracks()[0];
     const able = cam.track && cam.track.getCapabilities ? cam.track.getCapabilities() : {};
@@ -6216,6 +6245,13 @@
     // Keep the lens focused on the page, not the table behind it.
     try {
       if (able && able.focusMode && able.focusMode.indexOf("continuous") !== -1) await cam.track.applyConstraints({ advanced: [{ focusMode: "continuous" }] });
+    } catch (error) {}
+    // Let the camera keep adjusting brightness and colour as the page moves under a lamp or a window.
+    try {
+      const keep = {};
+      if (able && able.exposureMode && able.exposureMode.indexOf("continuous") !== -1) keep.exposureMode = "continuous";
+      if (able && able.whiteBalanceMode && able.whiteBalanceMode.indexOf("continuous") !== -1) keep.whiteBalanceMode = "continuous";
+      if (Object.keys(keep).length) await cam.track.applyConstraints({ advanced: [keep] });
     } catch (error) {}
     const slider = camEl("cam-zoom");
     slider.min = "1";
@@ -6522,11 +6558,8 @@
     try {
       const box = camEl("cam").getBoundingClientRect();
       const crop = visibleCrop(video, box.width, box.height);
-      const full = document.createElement("canvas");
-      const scale = Math.min(1, 3200 / Math.max(crop.sw, crop.sh));
-      full.width = Math.round(crop.sw * scale);
-      full.height = Math.round(crop.sh * scale);
-      full.getContext("2d").drawImage(video, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, full.width, full.height);
+      camBusy(true, "Taking the photo\u2026", 0.05);
+      const full = (await fullResStill(video, crop)) || frameStill(video, crop);
       // Straighten by the page in this photo. Failing that, by the live outline only if it
       // is current and wholly in view; otherwise keep the whole photo untouched.
       const live = cam.misses === 0 && cam.last && !cam.last.touches ? cam.last : null;
@@ -6542,6 +6575,43 @@
       // Whatever went wrong, never leave the cover and its bar sitting on screen.
       camBusy(false);
       cam.shooting = false;
+    }
+  }
+
+  // A frame of the live preview, cropped to what is on screen.
+  function frameStill(video, crop) {
+    const out = document.createElement("canvas");
+    const scale = Math.min(1, 3200 / Math.max(crop.sw, crop.sh));
+    out.width = Math.max(1, Math.round(crop.sw * scale));
+    out.height = Math.max(1, Math.round(crop.sh * scale));
+    out.getContext("2d").drawImage(video, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, out.width, out.height);
+    return out;
+  }
+
+  // Where the phone allows it, a real photo at the camera's full resolution: far sharper small
+  // print than a frame of the live preview. It is cropped to exactly what was on screen. Anything
+  // odd (a different shape, the light switched on, a slow or refused capture) falls back to the
+  // preview frame, so a photo is always taken.
+  async function fullResStill(video, crop) {
+    if (!crop || typeof window.ImageCapture !== "function" || !cam.track || cam.torch || cam.track.readyState !== "live") return null;
+    let bmp = null;
+    try {
+      const blob = await withTimeout(new window.ImageCapture(cam.track).takePhoto(), 2500, "still");
+      bmp = await createImageBitmap(blob);
+      const vw = video.videoWidth, vh = video.videoHeight;
+      if (!vw || !vh || Math.abs(bmp.width / bmp.height - vw / vh) > 0.02 || bmp.width <= vw) return null;
+      const k = bmp.width / vw;
+      const sw = crop.sw * k, sh = crop.sh * k;
+      const scale = Math.min(1, 3200 / Math.max(sw, sh));
+      const out = document.createElement("canvas");
+      out.width = Math.max(1, Math.round(sw * scale));
+      out.height = Math.max(1, Math.round(sh * scale));
+      out.getContext("2d").drawImage(bmp, crop.sx * k, crop.sy * k, sw, sh, 0, 0, out.width, out.height);
+      return out;
+    } catch (error) {
+      return null;
+    } finally {
+      if (bmp && bmp.close) bmp.close();
     }
   }
 
@@ -6691,7 +6761,9 @@
       : SA.parseReceiptText(text, SA.LEDGER_TODAY, countryCode !== "US", businessCurrency));
     const passes = [
       (report) => readText(forReadingFlat(canvas).toDataURL("image/png"), report, "6"),
-      (report) => readText(forReading(canvas).toDataURL("image/jpeg", 0.9), report, "4")
+      (report) => readText(forReading(canvas).toDataURL("image/jpeg", 0.9), report, "4"),
+      // Receipts with wide gaps between the name and the price read best as scattered text.
+      (report) => readText(forReadingFlat(canvas).toDataURL("image/png"), report, "11")
     ];
     let best = null;
     for (let i = 0; i < passes.length; i++) {
@@ -10380,6 +10452,7 @@
   }
 
   function renderLocationRow() {
+    renderPermRows();
     const sw = document.getElementById("loc-switch");
     const sub = document.getElementById("loc-sub");
     const choice = locationChoice();
@@ -10387,6 +10460,80 @@
     if (sub) sub.textContent = choice === "yes" ? "On · used only when you tap the locate button on a map or Start drive."
       : choice === "no" ? "Off · Simple Accountz does not ask for your location. Tap to allow it."
       : "Not set · you are asked the first time it is needed.";
+  }
+
+  // Camera and microphone work the same way as location: Simple Accountz asks once, in plain words,
+  // before the phone or browser does, and remembers the answer on this device. A refusal by the phone
+  // or browser is remembered too. Settings can switch either one at any time.
+  const PERMS_KEY = "simpleaccountz.perms.v1";
+  const PERM_TEXT = {
+    camera: {
+      title: "Use the camera to photograph receipts and paper invoices?",
+      body: "The camera opens only when you tap it. The photo stays on this device and is read here; it is never sold or shared.",
+      points: ["What it is for: reading the merchant, date, and total so you do not have to type them.", "Your phone or browser will ask once more to confirm.", "Your answer is remembered. You can change it any time in Settings."],
+      yes: "Use camera", no: "Not now"
+    },
+    mic: {
+      title: "Use the microphone to ask the assistant out loud?",
+      body: "The microphone listens only after you tap the mic, and stops as soon as you finish speaking. Simple Accountz never keeps a recording.",
+      points: ["What it is for: turning what you say into a question for your books.", "Your phone or browser will ask once more to confirm.", "Your answer is remembered. You can change it any time in Settings."],
+      yes: "Use microphone", no: "Not now"
+    }
+  };
+  let permAskDone = null;
+
+  function permChoices() {
+    try { const v = JSON.parse(localStorage.getItem(PERMS_KEY) || "null"); return v && typeof v === "object" ? v : {}; } catch (error) { return {}; }
+  }
+  function permChoice(kind) {
+    const v = permChoices()[kind];
+    return v === "yes" || v === "no" ? v : "";
+  }
+  function setPermChoice(kind, choice) {
+    const all = permChoices();
+    all[kind] = choice;
+    try { localStorage.setItem(PERMS_KEY, JSON.stringify(all)); } catch (error) { /* a private window keeps nothing */ }
+    renderPermRows();
+  }
+  function askPerm(kind) {
+    return new Promise((resolve) => {
+      const copy = PERM_TEXT[kind];
+      const box = document.getElementById("perm-ask");
+      if (!copy || !box) { resolve(true); return; }
+      if (permAskDone) permAskDone(false);
+      permAskDone = (yes) => { setPermChoice(kind, yes ? "yes" : "no"); resolve(!!yes); };
+      document.getElementById("perm-ask-title").textContent = copy.title;
+      document.getElementById("perm-ask-body").textContent = copy.body;
+      const list = document.getElementById("perm-ask-list");
+      list.innerHTML = "";
+      copy.points.forEach((text) => { const item = document.createElement("li"); item.textContent = text; list.appendChild(item); });
+      document.getElementById("perm-ask-yes").textContent = copy.yes;
+      document.getElementById("perm-ask-no").textContent = copy.no;
+      box.hidden = false;
+    });
+  }
+  function answerPerm(yes) {
+    document.getElementById("perm-ask").hidden = true;
+    const done = permAskDone;
+    permAskDone = null;
+    if (done) done(!!yes);
+  }
+  function togglePerm(kind) {
+    const on = permChoice(kind) === "yes";
+    setPermChoice(kind, on ? "no" : "yes");
+    showPull(kind === "camera" ? (on ? "The camera is off." : "The camera is on. Your phone or browser may ask once to confirm.")
+      : (on ? "The microphone is off." : "The microphone is on. Your phone or browser may ask once to confirm."));
+  }
+  function renderPermRows() {
+    [["camera", "cam-perm"], ["mic", "mic-perm"]].forEach(([kind, id]) => {
+      const sw = document.getElementById(id + "-switch");
+      const sub = document.getElementById(id + "-sub");
+      const choice = permChoice(kind);
+      if (sw) sw.classList.toggle("off", choice !== "yes");
+      if (sub) sub.textContent = choice === "yes" ? (kind === "camera" ? "On · used only when you tap the camera." : "On · used only when you tap the mic.")
+        : choice === "no" ? "Off · Simple Accountz does not ask. Tap to allow it."
+        : "Not set · you are asked the first time it is needed.";
+    });
   }
 
   // One look at where the device is: { lat, lon, accuracy } or { error: "denied" | "timeout" | "unavailable" | "unsupported" }.
@@ -10764,7 +10911,8 @@
       placeMe(got);
       startFollow();
     };
-    if (locationChoice() === "yes") startFollow();
+    // Only the map of drives follows the person (renderDrivesMap starts it); a saved drive's map
+    // keeps showing that drive, and the live drive map already has the tracker's position.
     const api = {
       // route: [[ [lat, lon], ... ], ...]; here, start, end: { lat, lon } or null.
       set(data) {
@@ -10871,7 +11019,8 @@
     map.state.placed = false;
     requestAnimationFrame(() => {
       map.set({ route, here: null, start: null, end: null, pins, hi, onPin: (pin) => selectMapDrive(pin ? pin.tx.id : null) });
-      if (chosen) map.fitTo(hi, pins.filter((pin) => pin.sel));
+      // A drive picked out stays in view: the dot keeps moving, but the map no longer recenters on it.
+      if (chosen) { map.state.follow = false; map.fitTo(hi, pins.filter((pin) => pin.sel)); }
       else if (!route.length && !pins.length) map.world();
     });
     map.startFollow();
@@ -10931,10 +11080,13 @@
     const body = document.getElementById("loc-ask-body");
     const list = document.getElementById("loc-ask-list");
     if (!title || !body || !list) return;
-    title.textContent = drive ? "Simple Accountz collects location to log your business drives" : "Share your location to see where you are on the map?";
+    const weather = purpose === "weather";
+    title.textContent = drive ? "Simple Accountz collects location to log your business drives"
+      : weather ? "Share your location to see your local weather?" : "Share your location to see where you are on the map?";
     body.textContent = drive
       ? "This happens only after you tap Start drive, and stops when you tap End drive. It is never collected when no drive is running, and it is never sold or shared."
-      : "Your position is used only when you tap the locate button, to show where you are on the map. It is not saved, not sent anywhere, and never sold or shared. Your phone or browser will ask once more to confirm.";
+      : weather ? "Your rough position is sent to the forecast service to look up the weather where you are. It is not saved with your books, and never sold or shared. Your phone or browser will ask once more to confirm."
+      : "Your position is used while a map is open, to keep you on it. It is not saved, and never sold or shared. Your phone or browser will ask once more to confirm.";
     const points = drive ? [
       "What it records: the route you take, where the drive started and ended, and the distance.",
       "What it is for: the mileage log saved with that drive’s expense, for your own records and taxes.",
@@ -10942,8 +11094,8 @@
       "You can pause a drive for breaks, and delete any drive afterwards.",
       "Your answer is remembered. You can change it any time in Settings."
     ] : [
-      "What it is for: showing where you are next to your routes and places.",
-      "It is read once, when you tap the button. Nothing is tracked.",
+      weather ? "What it is for: the forecast for where you are, on the home screen and the weather page." : "What it is for: showing where you are next to your routes and places.",
+      "While the map is on screen it follows your position, so you never have to tap the button again. It stops when you leave the map.",
       "Your answer is remembered. You can change it any time in Settings."
     ];
     list.innerHTML = "";
