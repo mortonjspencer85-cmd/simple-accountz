@@ -21,6 +21,12 @@
     if (window.SA_NATIVE) document.documentElement.classList.add("native");
     window.SA_LIVE = window.SA_NATIVE || /[?&]live\b/.test(q) || (location.protocol.indexOf("http") === 0 && !local && !/[?&]preview\b/.test(q));
     if (window.SA_LIVE) document.documentElement.classList.add("live");
+    // Safari on iPhone and iPad draws the page under the status bar (time, signal, battery), and
+    // does not always report how tall it is. Outside the app and the home-screen app, leave room for it.
+    try {
+      const touchMac = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
+      if (!window.SA_NATIVE && (/iPhone|iPad|iPod/.test(navigator.userAgent) || touchMac) && !window.navigator.standalone) document.documentElement.classList.add("ios-web");
+    } catch (error) { /* nothing to adjust */ }
   })();
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -930,7 +936,13 @@
   .cal-legend { display: flex; flex-wrap: wrap; gap: 12px; margin: 10px 2px 4px; font-size: 12px; color: var(--slate); }
   .cal-legend i { margin-right: 5px; vertical-align: middle; }
   #cal-day-list .card { margin-top: 8px; }
-  .clock-card strong { font-variant-numeric: tabular-nums; }
+  .today-strip { display: flex; align-items: center; gap: 14px; width: 100%; margin: 0 0 12px; padding: 12px 16px; border: 0; border-radius: 22px; cursor: pointer; text-align: left; font: inherit; color: #fff;
+    background: radial-gradient(120% 160% at 0% 0%, rgba(180,255,106,.32), transparent 55%), linear-gradient(150deg, #0f2a00, #163300 50%, #006b3a); box-shadow: 0 14px 30px -16px rgba(0,60,20,.6); }
+  .ts-time { font-size: 30px; font-weight: 900; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ts-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .ts-info b { font-size: 14px; color: #b4ff6a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ts-info small { font-size: 12px; opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ts-go { font-size: 13px; font-weight: 700; padding: 6px 10px; border-radius: 999px; background: rgba(255,255,255,.18); white-space: nowrap; }
   .check-row b { display: block; }
   .check-row span { font-size: 13px; opacity: .8; }
   .cam-type { display: block; margin: 0 auto 10px; padding: 8px 16px; border: 0; border-radius: 999px; background: rgba(0,0,0,.45); color: #fff; font: inherit; font-size: 14px; }
@@ -1077,6 +1089,7 @@
     width: 100%; height: 100vh; height: 100dvh; border: 0; border-radius: 0; box-shadow: none; transform: none;
   }
   html.live .screen { padding-top: calc(16px + env(safe-area-inset-top)); }
+  html.live.ios-web .screen { padding-top: calc(16px + max(env(safe-area-inset-top), 48px)); }
   html.live .tabs { bottom: calc(12px + env(safe-area-inset-bottom)); }
   html.live .cam-fab { bottom: calc(90px + env(safe-area-inset-bottom)); }
   html.live .device.shell-pc .screen {
@@ -1236,6 +1249,11 @@
             <button class="hdr-icon avatar" onclick="goProfile()" aria-label="Your profile and account"><span id="hdr-initial">?</span></button>
           </span>
         </div>
+        <button class="today-strip" id="today-strip" onclick="show('calendar')" aria-label="Open the calendar">
+          <span class="ts-time" id="ts-time"></span>
+          <span class="ts-info"><b id="ts-date"></b><small id="ts-next">Nothing coming up</small></span>
+          <span class="ts-go">Calendar &#8250;</span>
+        </button>
         <div class="quick-row">
           <button class="pill-outline small" id="home-timer" onclick="quickTimer()">Start job timer</button>
           <button class="pill-outline small" id="home-drive" onclick="quickDrive()">Start drive</button>
@@ -1262,7 +1280,6 @@
           <button class="card" onclick="show('banks')"><span class="note">Linked</span><strong id="card-linked">2</strong><p>Bank and card</p></button>
           <button class="card" onclick="show('jobs')"><span class="note">Jobs</span><strong id="card-jobs">0</strong><p id="card-jobs-sub">Profit by job</p></button>
           <button class="card biz-only" onclick="show('payroll')"><span class="note">Payroll</span><strong id="card-payroll">0</strong><p>People you pay</p></button>
-          <button class="card clock-card" onclick="show('calendar')"><span class="note">Calendar</span><strong id="card-clock"></strong><p id="card-clock-sub">Today</p></button>
           <button class="card" onclick="openCashFlow('home')"><span class="note">Cash forecast</span><strong id="card-forecast">$0.00</strong><p id="card-forecast-sub">Net, next 13 weeks</p></button>
           <button class="card" onclick="show('jobs')"><span class="note">Set aside for tax</span><strong id="card-setaside">$0.00</strong><p id="card-setaside-sub">This quarter</p></button>
         </div>
@@ -5318,9 +5335,9 @@
   function tickClock() {
     const now = new Date();
     const time = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    const card = document.getElementById("card-clock");
-    if (card && card.textContent !== time) card.textContent = time;
-    const sub = document.getElementById("card-clock-sub");
+    const strip = document.getElementById("ts-time");
+    if (strip && strip.textContent !== time) strip.textContent = time;
+    const sub = document.getElementById("ts-date");
     const day = now.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
     if (sub && sub.textContent !== day) sub.textContent = day;
     if (!document.getElementById("calendar").classList.contains("on")) return;
@@ -5407,6 +5424,9 @@
   function renderCalendar() {
     renderCalMonth();
     tickClock();
+    const next = SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY, countryCode, payRuns).filter((item) => item.date >= SA.LEDGER_TODAY)[0];
+    const nextNode = document.getElementById("ts-next");
+    if (nextNode) nextNode.textContent = next ? "Next: " + shortDate(next.date) + " \u00b7 " + next.title : "Nothing coming up \u00b7 tap to see your month";
     const list = document.getElementById("cal-list");
     const empty = document.getElementById("cal-empty");
     const count = document.getElementById("cal-count");
