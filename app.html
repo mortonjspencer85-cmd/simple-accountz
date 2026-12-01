@@ -9825,8 +9825,15 @@
     if (!LIVE) { showPull("This is the design preview. The live app opens Stripe's own sign-in."); return; }
     if (!sync.signedIn || !sync.email) { showPull("Sign in first, so Stripe links to your Simple Accountz account."); return; }
     if (accountKind !== "business") { showPull("Stripe is for your business account. Switch to it, then connect."); return; }
-    if (!stripeReady()) { await loadStripeConfig(); if (!stripeReady()) { showPull("Linking Stripe is being switched on. It will be ready here soon."); return; } }
     if (stripeBusy) return;
+    // Safari (and other mobile browsers) can silently refuse to move to a new address once real
+    // work has happened since the tap, even within the same tab. A tab is reserved right now,
+    // while the tap is fresh, and only pointed at Stripe's sign-in once the address is known.
+    const plugins = window.Capacitor && window.Capacitor.Plugins;
+    const nativeBrowser = !!(window.SA_NATIVE && plugins && plugins.Browser);
+    const gate = nativeBrowser ? null : (() => { try { return window.open("", "_blank"); } catch (error) { return null; } })();
+    const stop = (message) => { if (gate) { try { gate.close(); } catch (error) {} } if (message) showPull(message); };
+    if (!stripeReady()) { await loadStripeConfig(); if (!stripeReady()) { stop("Linking Stripe is being switched on. It will be ready here soon."); return; } }
     stripeBusy = true;
     renderStripe();
     try {
@@ -9835,13 +9842,13 @@
         setStripeState({ stripeKey: Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(""), connected: false });
       }
       await syncNow(true);
-      if (sync.dirty) { showPull("Your books could not sync, so Stripe cannot be linked yet. Check your connection and try again."); return; }
+      if (sync.dirty) { stop("Your books could not sync, so Stripe cannot be linked yet. Check your connection and try again."); return; }
       const got = await stripeAsk("start", { back: window.SA_NATIVE ? "app" : "web" });
       const url = got.status === 200 && got.body ? String(got.body.url || "") : "";
-      if (!/^https:\/\/\S+$/.test(url)) { showPull("Stripe could not be opened. Try again in a minute."); return; }
+      if (!/^https:\/\/\S+$/.test(url)) { stop("Stripe could not be opened. Try again in a minute."); return; }
       stripePending = true;
-      const plugins = window.Capacitor && window.Capacitor.Plugins;
-      if (window.SA_NATIVE && plugins && plugins.Browser) plugins.Browser.open({ url }).catch(() => { window.location.href = url; });
+      if (nativeBrowser) plugins.Browser.open({ url }).catch(() => { window.location.href = url; });
+      else if (gate) gate.location.href = url;
       else window.location.href = url;
     } finally {
       stripeBusy = false;
@@ -10022,12 +10029,16 @@
       headers["X-SA-Client"] = "native";
       if (sync.token) headers.Authorization = "Bearer " + sync.token;
     }
+    // Without a timeout, a stalled connection (common right after a phone's screen locks or a
+    // background tab wakes up) leaves this pending forever: sync, and anything waiting on it
+    // such as Connect Stripe, would hang with no error shown, looking like the button does nothing.
     return fetch(API_BASE + path, {
       method,
       credentials: window.SA_NATIVE ? "omit" : "include",
       cache: "no-store",
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body)
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(20000)
     }).then((response) => response.json().catch(() => null).then((data) => ({ status: response.status, body: data })));
   }
 
