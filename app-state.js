@@ -3320,6 +3320,58 @@ function applyBankEvents(activity, events, nowIso) {
   return addActivity(activity, fresh);
 }
 
+// Bank activity as entries in the books: money out is an expense, money in is income. Each keeps
+// the bank's own id, so the same transaction is never added twice, and a deleted one stays deleted.
+function bankTransactions(events, currency, today) {
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(today || "")) ? today : todayIso();
+  return (Array.isArray(events) ? events : []).filter((e) => e && e.id && BANK_KINDS.indexOf(e.kind) !== -1 && Number.isSafeInteger(Number(e.amountMinor)) && Number(e.amountMinor) > 0)
+    .map((e) => {
+      const name = String(e.name || "").trim().slice(0, 80) || (e.kind === "check_cleared" ? "Check" + (e.reference ? " #" + String(e.reference).slice(0, 12) : "") : (e.kind === "deposit" ? "Deposit" : "Bank payment"));
+      return {
+        id: "bank-" + String(e.id).slice(0, 100),
+        date: /^\d{4}-\d{2}-\d{2}$/.test(String(e.date || "")) ? e.date : day,
+        amountMinor: Number(e.amountMinor),
+        currency: /^[A-Z]{3}$/.test(String(e.currency || "")) ? e.currency : (currency || "USD"),
+        kind: e.kind === "deposit" ? "in" : "out",
+        name,
+        accountId: "bank",
+        bank: String(e.account || "").slice(0, 80) || "Bank"
+      };
+    });
+}
+
+function addBankTransactions(transactions, added, deleted) {
+  const gone = deleted && typeof deleted === "object" ? deleted : {};
+  const have = {};
+  const list = Array.isArray(transactions) ? transactions.slice() : [];
+  list.forEach((tx) => { if (tx && tx.id) have[tx.id] = true; });
+  let count = 0;
+  (Array.isArray(added) ? added : []).forEach((tx) => {
+    if (!tx || have[tx.id] || Object.prototype.hasOwnProperty.call(gone, tx.id)) return;
+    have[tx.id] = true;
+    list.push(tx);
+    count += 1;
+  });
+  list.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  return { transactions: list, added: count };
+}
+
+// The total balance of the linked bank accounts that belong to one set of books.
+function linkedBalance(items, holders, kind) {
+  let minor = 0, accounts = 0, currency = "";
+  (Array.isArray(items) ? items : []).forEach((item) => {
+    if (((holders || {})[item.itemId] || kind) !== kind) return;
+    (item.accounts || []).forEach((a) => {
+      if (a.balanceMinor == null) return;
+      accounts += 1;
+      currency = currency || a.currency;
+      // A credit card or loan balance is money owed, not money held.
+      minor += /credit|loan|mortgage/i.test(String(a.type || "")) ? -a.balanceMinor : a.balanceMinor;
+    });
+  });
+  return { minor, accounts, currency: currency || "USD" };
+}
+
 // A new expense goes on the card linked to the account you are in, so a
 // personal receipt shows under the personal card, not the business card.
 function expenseAccountId(links, accountKind) {
@@ -6161,6 +6213,9 @@ const SA = {
   overdueActivity,
   unseenActivity,
   applyBankEvents,
+  bankTransactions,
+  addBankTransactions,
+  linkedBalance,
   bankEventText,
   cleanPhone,
   formatPhone,

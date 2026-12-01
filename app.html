@@ -1278,7 +1278,7 @@
           <button class="card" onclick="showFiltered('draft')"><span class="note">Drafts</span><strong id="card-drafts">1</strong><p>Not sent yet</p></button>
           <button class="card" onclick="openInsight('out')"><span class="note">Money out</span><strong id="card-out">$420.00</strong><p>Tap for details</p></button>
           <button class="card" onclick="openBudget('home')"><span class="note">Budget</span><strong>Plan</strong><p>Limits, goals, and tips</p></button>
-          <button class="card" onclick="show('banks')"><span class="note">Linked</span><strong id="card-linked">2</strong><p>Bank and card</p></button>
+          <button class="card" onclick="show('banks')"><span class="note">Linked</span><strong id="card-linked">2</strong><p id="card-linked-sub">Bank and card</p></button>
           <button class="card" onclick="show('jobs')"><span class="note">Jobs</span><strong id="card-jobs">0</strong><p id="card-jobs-sub">Profit by job</p></button>
           <button class="card biz-only" onclick="show('payroll')"><span class="note">Payroll</span><strong id="card-payroll">0</strong><p>People you pay</p></button>
           <button class="card" onclick="openCashFlow('home')"><span class="note">Cash forecast</span><strong id="card-forecast">$0.00</strong><p id="card-forecast-sub">Net, next 13 weeks</p></button>
@@ -1300,7 +1300,7 @@
             <button class="card" onclick="openBudget('home')"><span class="note">Safe to spend today</span><strong id="card-safe">Set up</strong><p id="card-safe-sub">Add income or a budget</p></button>
             <button class="card" onclick="openCashFlow('home')"><span class="note">Cash forecast</span><strong id="pcard-forecast">$0.00</strong><p id="pcard-forecast-sub">Net, next 13 weeks</p></button>
             <button class="card" onclick="beginReceipt()"><span class="note">Receipt photo</span><strong>Take</strong><p>Picture of a receipt</p></button>
-            <button class="card" onclick="show('banks')"><span class="note">Personal accounts</span><strong id="personal-linked">2</strong><p>Checking and credit</p></button>
+            <button class="card" onclick="show('banks')"><span class="note">Personal accounts</span><strong id="personal-linked">2</strong><p id="personal-linked-sub">Checking and credit</p></button>
           </div>
         </div>
       </section>
@@ -3344,6 +3344,17 @@
     const personalLinked = document.getElementById("personal-linked");
     if (personalSpent) personalSpent.textContent = SA.formatMoney(month.outMinor, businessCurrency);
     if (personalLinked) personalLinked.textContent = String(links.length);
+    // With a real bank linked, these cards show its balance instead of a count.
+    if (LIVE && bankState.items && bankState.items.length) {
+      ["business", "personal"].forEach((kind) => {
+        const bal = SA.linkedBalance(bankState.items, bankHolders(), kind);
+        const big = document.getElementById(kind === "personal" ? "personal-linked" : "card-linked");
+        const small = document.getElementById(kind === "personal" ? "personal-linked-sub" : "card-linked-sub");
+        if (!bal.accounts) return;
+        if (big) big.textContent = SA.formatMoney(bal.minor, bal.currency);
+        if (small) small.textContent = bal.accounts + " linked account" + (bal.accounts === 1 ? "" : "s") + " \u00b7 balance";
+      });
+    }
     renderCashCards();
     renderLocationRow();
     document.getElementById("biz-label").textContent = accountKind === "business"
@@ -8869,6 +8880,7 @@
     if (done.status === 401) { signedOutByServer(); renderAccount(); return; }
     if (done.status === 200 && done.body && done.body.linked) {
       bankPending("");
+      if (done.body.item) setBankHolder(done.body.item.itemId, accountKind);
       bankFinishTries = 0;
       await loadBanks();
       setBankState("");
@@ -8967,13 +8979,53 @@
     });
   }
 
+  // Which books (personal or business) each linked bank belongs to: the account that linked it.
+  const BANK_HOLDER_KEY = "simpleaccountz.bankholder.v1";
+  function bankHolders() {
+    try { const v = JSON.parse(localStorage.getItem(BANK_HOLDER_KEY) || "null"); return v && typeof v === "object" ? v : {}; } catch (error) { return {}; }
+  }
+  function setBankHolder(itemId, kind) {
+    if (!itemId) return;
+    const all = bankHolders();
+    if (all[itemId]) return;
+    all[itemId] = kind === "personal" ? "personal" : "business";
+    try { localStorage.setItem(BANK_HOLDER_KEY, JSON.stringify(all)); } catch (error) { /* a private window keeps nothing */ }
+  }
+  // The books an event belongs in, from the account it came from.
+  function holderForEvent(event) {
+    const holders = bankHolders();
+    const item = (bankState.items || []).find((it) => (it.accounts || []).some((a) => a.name === event.account)) || (bankState.items || [])[0];
+    return (item && holders[item.itemId]) || accountKind;
+  }
+
   window.SA_BANK_EVENTS = function (events) {
     if (!LIVE) return 0;
+    const list = Array.isArray(events) ? events : [];
+    (bankState.items || []).forEach((item) => setBankHolder(item.itemId, accountKind));
+    // Every cleared transaction goes into the right books; only the newest are announced.
+    let posted = 0;
+    ["personal", "business"].forEach((kind) => {
+      const mine = SA.bankTransactions(list.filter((e) => holderForEvent(e) === kind), businessCurrency, SA.LEDGER_TODAY);
+      if (!mine.length) return;
+      if (kind === accountKind) {
+        const got = SA.addBankTransactions(transactions, mine, deletedIds);
+        transactions = got.transactions;
+        posted += got.added;
+      } else if (kind === "personal") {
+        const got = SA.addBankTransactions(personalTransactions, mine, deletedIds);
+        personalTransactions = got.transactions;
+        posted += got.added;
+      } else {
+        const got = SA.addBankTransactions(businessTransactions, mine, deletedIds);
+        businessTransactions = got.transactions;
+        posted += got.added;
+      }
+    });
     const before = SA.cleanActivity(activityLog).length;
-    activityLog = SA.applyBankEvents(activityLog, events);
+    activityLog = SA.applyBankEvents(activityLog, list.slice(0, 10));
     renderAll();
     notifyUnseen();
-    return SA.cleanActivity(activityLog).length - before;
+    return Math.max(posted, SA.cleanActivity(activityLog).length - before);
   };
 
   // ---- Accounts and cloud sync ----
