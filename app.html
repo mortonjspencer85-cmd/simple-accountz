@@ -678,6 +678,9 @@
   .cam-bottom { background: linear-gradient(rgba(0,0,0,0), rgba(0,0,0,.6)); }
   .undo-bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: 92px; z-index: 80; display: flex; align-items: center; gap: 14px; background: var(--forest); color: #fff; border-radius: 999px; padding: 10px 14px 10px 18px; box-shadow: 0 8px 28px rgba(0,0,0,.3); max-width: 92vw; }
   .undo-bar[hidden] { display: none; }
+  /* Messages from any screen but Home float here, so a tap never looks like it did nothing. */
+  .toast { position: fixed; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top, 0px) + 12px); z-index: 90; background: var(--forest); color: #fff; border-radius: 14px; padding: 10px 16px; font-size: 13px; font-weight: 700; line-height: 1.35; text-align: center; box-shadow: 0 8px 28px rgba(0,0,0,.3); width: max-content; max-width: min(92vw, 520px); }
+  .toast[hidden] { display: none; }
   .ask-mic { flex: none; width: 44px; height: 44px; border-radius: 999px; border: 1px solid rgba(127,127,127,.35); background: transparent; color: inherit; display: inline-grid; place-items: center; cursor: pointer; padding: 0; }
   .ask-mic.on { background: var(--lime); color: var(--forest); border-color: transparent; animation: micpulse 1s ease-in-out infinite; }
   @keyframes micpulse { 50% { transform: scale(1.08); } }
@@ -1268,6 +1271,7 @@
         <ul class="loc-list" id="perm-ask-list"></ul>
         <div class="loc-actions"><button class="pill-outline small" id="perm-ask-no" onclick="answerPerm(false)">Not now</button><button class="pill small" id="perm-ask-yes" onclick="answerPerm(true)">Allow</button></div>
       </div>
+      <div class="toast" id="toast" hidden role="status" aria-live="polite"></div>
       <div class="undo-bar" id="undo-bar" hidden role="status"><span id="undo-text"></span><button id="undo-btn" type="button">Undo</button></div>
       <div class="run-bar" id="run-bar" hidden>
         <button class="run-chip" id="run-timer" onclick="openTimer()" hidden></button>
@@ -3990,16 +3994,23 @@
       : "";
   }
 
+  // The note strip lives at the top of Home, so on every other screen it takes no space and
+  // could not be seen: there the same words float at the top instead.
   function showPull(text) {
     const pull = document.getElementById("pull-note");
-    pull.textContent = text;
-    pull.classList.add("show");
+    const toast = document.getElementById("toast");
+    const home = document.getElementById("home");
+    const onHome = !!(home && home.classList.contains("on"));
+    pull.textContent = onHome ? text : "";
+    pull.classList.toggle("show", onHome);
+    if (toast) { toast.textContent = onHome ? "" : text; toast.hidden = onHome; }
     if (pullTimer) clearTimeout(pullTimer);
     pullTimer = setTimeout(() => {
       pull.classList.remove("show");
       pull.textContent = "";
+      if (toast) { toast.hidden = true; toast.textContent = ""; }
       pullTimer = null;
-    }, 5000);
+    }, 6000);
   }
 
   function refreshFromPull() {
@@ -9796,6 +9807,7 @@
     const off = stripeConfig && !stripeConfig.ready;
     sub.textContent = on ? (name ? "Connected \u00b7 " + name : "Connected") : (off ? "Coming soon" : "Not connected \u00b7 tap to connect your Stripe");
     status.textContent = !sync.signedIn ? "Sign in first, so Stripe links to your Simple Accountz account."
+      : (!on && accountKind !== "business") ? "Stripe links to your business account. The button below switches you to it."
       : (on ? (name ? "Connected to " + name + "." : "Connected.") : (off ? "Linking Stripe is being switched on. It will be ready here soon." : "Not connected."));
     const last = document.getElementById("stripe-last");
     last.hidden = !(on && stripeState.importedAt);
@@ -9803,6 +9815,7 @@
     const connect = document.getElementById("stripe-connect");
     connect.hidden = on;
     connect.disabled = stripeBusy;
+    connect.textContent = stripeBusy ? "Opening Stripe…" : (accountKind !== "business" ? "Switch to business and connect Stripe" : "Connect Stripe");
     document.getElementById("stripe-on").hidden = !on;
     document.getElementById("stripe-paylinks").checked = stripeState.payLinks;
     document.getElementById("stripe-import").disabled = stripeBusy;
@@ -9824,8 +9837,10 @@
   async function connectStripe() {
     if (!LIVE) { showPull("This is the design preview. The live app opens Stripe's own sign-in."); return; }
     if (!sync.signedIn || !sync.email) { showPull("Sign in first, so Stripe links to your Simple Accountz account."); return; }
-    if (accountKind !== "business") { showPull("Stripe is for your business account. Switch to it, then connect."); return; }
     if (stripeBusy) return;
+    // Stripe belongs to the business books: from the personal account the same tap switches over
+    // and carries on, rather than stopping with a message.
+    if (accountKind !== "business") { pendingKind = "business"; commitAccountKind(); show("stripe"); renderStripe(); }
     // Safari (and other mobile browsers) can silently refuse to move to a new address once real
     // work has happened since the tap, even within the same tab. A tab is reserved right now,
     // while the tap is fresh, and only pointed at Stripe's sign-in once the address is known.
