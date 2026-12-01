@@ -923,10 +923,10 @@
   .clock-zone { margin-top: 2px; font-size: 12px; opacity: .8; }
   .cal-month { padding: 14px; }
   .cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-  .cal-head h3 { margin: 0; font-size: 18px; }
+  .cal-head h3 { margin: 0; font-size: 22px; font-weight: 900; letter-spacing: -0.02em; text-transform: capitalize; }
   .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
   .cal-grid .wd { text-align: center; font-size: 11px; font-weight: 700; color: var(--slate); padding: 4px 0; }
-  .cal-grid button.day { position: relative; aspect-ratio: 1; border: 0; border-radius: 12px; background: transparent; font: inherit; font-weight: 700; font-size: 14px; color: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
+  .cal-grid button.day { position: relative; min-height: 54px; border: 0; border-radius: 14px; background: rgba(127,127,127,.06); font: inherit; font-weight: 800; font-size: 17px; color: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
   .cal-grid button.day.out { opacity: .35; }
   .cal-grid button.day:hover { background: rgba(127,127,127,.12); }
   .cal-grid button.day.today { background: linear-gradient(150deg, #163300, #006b3a); color: #fff; }
@@ -934,6 +934,15 @@
   .cal-grid .dots { display: flex; gap: 2px; height: 5px; }
   .cal-grid .dots i, .cal-legend i { width: 5px; height: 5px; border-radius: 50%; display: inline-block; }
   .k-invoice { background: #0057ff; } .k-trip { background: #7b3fe4; } .k-payroll { background: #2ee6a6; } .k-tax { background: #ff5a4e; }
+  .cal-grid { gap: 5px; }
+  .cal-grid .evs { display: none; }
+  @media (min-width: 640px) {
+    .cal-grid button.day { min-height: 92px; align-items: stretch; justify-content: flex-start; padding: 8px 6px; font-size: 16px; text-align: left; }
+    .cal-grid .dots { display: none; }
+    .cal-grid .evs { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+    .cal-grid .evs em { font-style: normal; font-size: 11px; font-weight: 600; color: #fff; border-radius: 6px; padding: 2px 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .cal-grid button.day.today .evs em { box-shadow: 0 0 0 1px rgba(255,255,255,.5); }
+  }
   .cal-legend { display: flex; flex-wrap: wrap; gap: 12px; margin: 10px 2px 4px; font-size: 12px; color: var(--slate); }
   .cal-legend i { margin-right: 5px; vertical-align: middle; }
   #cal-day-list .card { margin-top: 8px; }
@@ -3956,10 +3965,45 @@
     });
   }
 
+  // The person's language with the business's country, so dates, times, and the first day of the
+  // week look the way they are used to where they live (for example en-GB: 1 Dec, 24-hour clock, Monday first).
+  let localeCache = { key: "", value: "en-US" };
+  function appLocale() {
+    const langs = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || "en-US"]).filter(Boolean);
+    const key = langs.join(",") + "|" + countryCode;
+    if (localeCache.key === key) return localeCache.value;
+    let value = langs[0] || "en-US";
+    const lang = String(value).split("-")[0];
+    const region = /^[A-Z]{2}$/.test(countryCode || "") ? countryCode : "";
+    if (region) {
+      const mixed = lang + "-" + region;
+      try { if (Intl.DateTimeFormat.supportedLocalesOf([mixed]).length) value = mixed; } catch (error) { /* keep the device language */ }
+    }
+    localeCache = { key, value };
+    return value;
+  }
+
+  // 0 = Sunday ... 6 = Saturday, from the locale where the browser knows it.
+  const SUNDAY_FIRST = ["US", "CA", "MX", "BR", "JP", "KR", "TW", "HK", "IL", "PH", "SA", "ZA", "IN", "AU", "NZ", "CO", "PE", "VE", "GT", "HN", "SV", "NI", "PA", "DO", "PR", "JM", "KE", "TH", "SG", "PK", "BD"];
+  function firstWeekday() {
+    try {
+      const loc = new Intl.Locale(appLocale());
+      const info = (typeof loc.getWeekInfo === "function" && loc.getWeekInfo()) || loc.weekInfo;
+      if (info && info.firstDay) return info.firstDay % 7;
+    } catch (error) { /* older browsers */ }
+    const region = (appLocale().split("-")[1] || countryCode || "US").toUpperCase();
+    return SUNDAY_FIRST.indexOf(region) !== -1 ? 0 : 1;
+  }
+
   function shortDate(iso) {
-    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    const parts = String(iso).split("-");
-    return months[Number(parts[1]) - 1] + " " + Number(parts[2]);
+    const parts = String(iso).split("-").map(Number);
+    if (parts.length < 3 || !parts[0] || !parts[1] || !parts[2]) return String(iso || "");
+    try {
+      return new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])).toLocaleDateString(appLocale(), { month: "short", day: "numeric", timeZone: "UTC" });
+    } catch (error) {
+      const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      return months[parts[1] - 1] + " " + parts[2];
+    }
   }
 
   function moneyRow(label, amount, currency, note) {
@@ -5346,11 +5390,11 @@
 
   function tickClock() {
     const now = new Date();
-    const time = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const time = now.toLocaleTimeString(appLocale(), { hour: "numeric", minute: "2-digit" });
     const strip = document.getElementById("ts-time");
     if (strip && strip.textContent !== time) strip.textContent = time;
     const sub = document.getElementById("ts-date");
-    const day = now.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+    const day = now.toLocaleDateString(appLocale(), { weekday: "short", month: "short", day: "numeric" });
     if (sub && sub.textContent !== day) sub.textContent = day;
     if (!document.getElementById("calendar").classList.contains("on")) return;
     const h = now.getHours() % 12, m = now.getMinutes(), s = now.getSeconds();
@@ -5358,8 +5402,8 @@
     turn("clock-h", (h + m / 60) * 30);
     turn("clock-m", (m + s / 60) * 6);
     turn("clock-s", s * 6);
-    document.getElementById("clock-time").textContent = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
-    document.getElementById("clock-date").textContent = now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+    document.getElementById("clock-time").textContent = now.toLocaleTimeString(appLocale(), { hour: "numeric", minute: "2-digit", second: "2-digit" });
+    document.getElementById("clock-date").textContent = now.toLocaleDateString(appLocale(), { weekday: "long", month: "long", day: "numeric", year: "numeric" });
     let zone = "";
     try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (error) { /* older browsers */ }
     document.getElementById("clock-zone").textContent = zone.replace(/_/g, " ");
@@ -5377,7 +5421,7 @@
     const today = SA.todayIso();
     const base = new Date(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1 + calMonthOffset, 1);
     const year = base.getFullYear(), month = base.getMonth();
-    document.getElementById("cal-month-title").textContent = base.toLocaleDateString([], { month: "long", year: "numeric" });
+    document.getElementById("cal-month-title").textContent = base.toLocaleDateString(appLocale(), { month: "long", year: "numeric" });
     const iso = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
     const byDay = {};
     SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY, countryCode, payRuns).forEach((item) => {
@@ -5387,11 +5431,12 @@
       }
     });
     grid.innerHTML = "";
-    const start = new Date(year, month, 1 - new Date(year, month, 1).getDay());
+    const lead = (new Date(year, month, 1).getDay() - firstWeekday() + 7) % 7;
+    const start = new Date(year, month, 1 - lead);
     for (let i = 0; i < 7; i++) {
       const wd = document.createElement("div");
       wd.className = "wd";
-      wd.textContent = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i).toLocaleDateString([], { weekday: "narrow" });
+      wd.textContent = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i).toLocaleDateString(appLocale(), { weekday: "narrow" });
       grid.appendChild(wd);
     }
     for (let i = 0; i < 42; i++) {
@@ -5400,7 +5445,7 @@
       const key = iso(d);
       const btn = document.createElement("button");
       btn.className = "day" + (d.getMonth() !== month ? " out" : "") + (key === today ? " today" : "") + (key === calSelected ? " sel" : "");
-      btn.setAttribute("aria-label", d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" }) + ((byDay[key] || []).length ? ", " + byDay[key].length + " event" + (byDay[key].length === 1 ? "" : "s") : ""));
+      btn.setAttribute("aria-label", d.toLocaleDateString(appLocale(), { weekday: "long", month: "long", day: "numeric" }) + ((byDay[key] || []).length ? ", " + byDay[key].length + " event" + (byDay[key].length === 1 ? "" : "s") : ""));
       const num = document.createElement("span");
       num.textContent = String(d.getDate());
       const dots = document.createElement("span");
@@ -5410,6 +5455,10 @@
       Object.keys(kinds).slice(0, 4).forEach((k) => { const dot = document.createElement("i"); dot.className = "k-" + k; dots.appendChild(dot); });
       btn.appendChild(num);
       btn.appendChild(dots);
+      const labels = document.createElement("span");
+      labels.className = "evs";
+      (byDay[key] || []).slice(0, 2).forEach((item) => { const ev = document.createElement("em"); ev.className = "k-" + calKind(item); ev.textContent = item.title.replace(/^(Due|Overdue|Trip|Payroll): /, ""); labels.appendChild(ev); });
+      btn.appendChild(labels);
       btn.onclick = () => { calSelected = key; renderCalMonth(); };
       grid.appendChild(btn);
     }
@@ -9553,7 +9602,7 @@
     else if (syncNote) status = syncNote;
     else if (syncBusy) status = "Syncing…";
     else if (sync.dirty) status = "Changes waiting to sync";
-    else status = lastSyncedAt ? "Synced at " + lastSyncedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "Synced";
+    else status = lastSyncedAt ? "Synced at " + lastSyncedAt.toLocaleTimeString(appLocale(), { hour: "numeric", minute: "2-digit" }) : "Synced";
     el("acct-email-shown").textContent = sync.email;
     el("acct-avatar").textContent = (sync.email || "S").charAt(0).toUpperCase();
     el("acct-sync").textContent = status;
@@ -9995,7 +10044,7 @@
     line(item.reason || "", "p-why");
     if (item.suspended) line("Suspended by " + (item.suspendBy === "ai" ? "the AI" : item.suspendBy === "owner" ? "the owner" : item.suspendWho || "an admin") + " · " + item.suspendReason, "p-bad");
     if (mayAdmin("people")) {
-      if (item.joined) line("Joined " + new Date(item.joined).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }) + " · last active " + agoText(item.last) + (item.push ? " · notifications on " + item.push : ""), "p-meta");
+      if (item.joined) line("Joined " + new Date(item.joined).toLocaleDateString(appLocale(), { month: "short", day: "numeric", year: "numeric" }) + " · last active " + agoText(item.last) + (item.push ? " · notifications on " + item.push : ""), "p-meta");
       if (item.share === false) line("Has turned off device and usage sharing.", "p-meta");
       (item.devices || []).forEach((dev) => line((PLATFORM_NAMES[dev.p] || dev.p) + (dev.m ? " · " + dev.m : "") + (dev.os ? " · " + dev.os : "") + (dev.br ? " · " + dev.br : "") + (dev.app ? " · " + dev.app : "") + (dev.inst ? " · installed" : "") + " · seen " + agoText(dev.seen), "p-dev"));
       if (item.stats) line(item.stats.docs + " documents · " + item.stats.expenses + " expenses · " + item.stats.drives + " drives · " + item.stats.budgets + " budget lines · " + item.stats.goals + " goals", "p-meta");
@@ -10959,7 +11008,7 @@
       pause.hidden = !drive;
       pause.textContent = drive && drive.paused ? "Resume drive" : "Pause for a break";
     }
-    const clock = (at) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const clock = (at) => new Date(at).toLocaleTimeString(appLocale(), { hour: "numeric", minute: "2-digit" });
     if (drive && drive.paused) setDriveState("Paused at " + clock(drive.pausedAt || Date.now()) + ". Miles and route are not tracked until you resume.");
     else if (drive) setDriveState("Tracking since " + clock(drive.startedAt) + (drive.start ? " from " + SA.placeText(drive.start) : "") + (nativeTracker() ? ". It keeps counting while you use other apps." : ". Keep this page open on screen while you drive."));
     renderDriveMap(drive);
