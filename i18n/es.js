@@ -1431,5 +1431,6 @@ window.SA_I18N.es_p = [
 "{1} días",
 "actualizado {1}",
 "Firmado por {1} el {2}. Las condiciones quedan fijas. Convertir crea una factura nueva.",
-"{1}. Revisa el total y guarda."
+"{1}. Revisa el total y guarda.",
+"{1} ofrece {2} formas de pago. No se muestra un método que no funciona aquí."
 ];

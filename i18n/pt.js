@@ -1431,5 +1431,6 @@ window.SA_I18N.pt_p = [
 "{1} dias",
 "atualizado {1}",
 "Assinado por {1} em {2}. Os termos estão travados. Converter cria uma nova fatura.",
-"{1}. Confira o total e salve."
+"{1}. Confira o total e salve.",
+"{1} oferece {2} formas de pagamento. Uma forma que não funciona aqui não é mostrada."
 ];

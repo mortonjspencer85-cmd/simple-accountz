@@ -3945,7 +3945,7 @@
         node.appendChild(chip);
       });
     });
-    document.getElementById("method-note").textContent = regionName + " offers " + names.length + " ways to pay. A method that does not work here is not shown.";
+    document.getElementById("method-note").textContent = placeName(countryCode, regionName) + " offers " + names.length + " ways to pay. A method that does not work here is not shown.";
   }
 
   function toggleSignal() {
@@ -5615,6 +5615,9 @@
       const p = i18nPatterns[i];
       const m = p.re.exec(core);
       if (!m) continue;
+      // A short, general pattern ("{1} to {2}") only fits when what it wraps is a number or a date,
+      // or is itself translated: it never half-translates an English sentence ("4 ways a pay").
+      if (p.weight < 6 && !p.names.every((n, k) => /\d/.test(m[k + 1]) || i18nCore(m[k + 1], depth + 1) !== null)) continue;
       return p.out.replace(/\{(\d)\}/g, (all, n) => {
         const k = p.names.indexOf(n);
         if (k === -1) return all;

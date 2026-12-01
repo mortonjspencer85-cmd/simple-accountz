@@ -1431,5 +1431,6 @@ window.SA_I18N.de_p = [
 "{1} Tage",
 "aktualisiert {1}",
 "Unterschrieben von {1} am {2}. Die Bedingungen sind fest. Umwandeln erstellt eine neue Rechnung.",
-"{1}. Prüfe die Summe und speichere dann."
+"{1}. Prüfe die Summe und speichere dann.",
+"{1} bietet {2} Zahlungsarten. Eine Zahlungsart, die hier nicht funktioniert, wird nicht angezeigt."
 ];

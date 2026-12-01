@@ -1433,5 +1433,6 @@ window.SA_I18N.en_p = [
 "{1} days",
 "updated {1}",
 "Signed by {1} on {2}. Terms are locked. Convert starts a new invoice.",
-"{1}. Check the total, then save."
+"{1}. Check the total, then save.",
+"{1} offers {2} ways to pay. A method that does not work here is not shown."
 ];

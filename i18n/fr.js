@@ -1431,5 +1431,6 @@ window.SA_I18N.fr_p = [
 "{1} jours",
 "mis à jour {1}",
 "Signé par {1} le {2}. Les conditions sont verrouillées. Convertir crée une nouvelle facture.",
-"{1}. Vérifiez le total, puis enregistrez."
+"{1}. Vérifiez le total, puis enregistrez.",
+"{1} propose {2} moyens de paiement. Un moyen qui ne fonctionne pas ici n’est pas affiché."
 ];
