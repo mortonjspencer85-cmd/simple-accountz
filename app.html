@@ -6973,6 +6973,9 @@
   // iPhone listens until you pause). Browsers use theirs where they have one (Chrome, Edge, Safari).
   // What is heard goes into the box and is asked, exactly as if it had been typed.
   let listening = false;
+  let voiceRec = null;
+  let voiceTimer = null;
+  let voiceSaid = "";
   function micOn(yes) { const mic = document.getElementById("ask-mic"); if (mic) mic.classList.toggle("on", !!yes); listening = !!yes; }
   function heardQuestion(text) {
     micOn(false);
@@ -6980,59 +6983,136 @@
     if (!said) { showPull("I did not catch that. Tap the mic and try again, or type it."); return; }
     const box = document.getElementById("ask-input");
     if (box) box.value = said;
-    askBooks(said);
+    try { askBooks(said); } catch (error) { showPull("Voice is not available here. Type your question instead."); }
   }
-  async function speakToAssistant() {
-    if (listening) return;
-    const micChoice = permChoice("mic") || ((await askPerm("mic")) ? "yes" : "no");
+  function stopVoice() {
+    clearTimeout(voiceTimer);
+    voiceTimer = null;
+    voiceSaid = "";
+    const rec = voiceRec;
+    voiceRec = null;
+    micOn(false);
+    if (rec) { try { rec.onresult = null; rec.onerror = null; rec.onend = null; rec.abort(); } catch (error) {} }
+    const C = window.Capacitor;
+    const plug = window.SA_NATIVE && C && C.Plugins && C.Plugins.SpeechRecognition;
+    if (plug) { try { plug.stop(); } catch (error) {} try { plug.removeAllListeners(); } catch (error) {} }
+  }
+  function voiceFail(text) {
+    stopVoice();
+    const box = document.getElementById("ask-input");
+    if (box) box.focus();
+    showPull(text || "Voice is not available here. Type your question instead.");
+  }
+  // The recognizer has to be started in the tap itself. Waiting for a promise first drops the
+  // tap on Safari, and the speech service then hangs and closes the page. The object is kept in
+  // voiceRec so the browser cannot throw it away while it is listening.
+  function speakToAssistant() {
+    if (listening) { stopVoice(); return; }
+    const micChoice = permChoice("mic");
     if (micChoice === "no") {
-      const box = document.getElementById("ask-input");
-      if (box) box.focus();
-      showPull("The microphone is off for Simple Accountz. Type your question, or turn the microphone on in Settings.");
+      voiceFail("The microphone is off for Simple Accountz. Type your question, or turn the microphone on in Settings.");
       return;
     }
+    if (!micChoice) { askPerm("mic"); return; }
+    startVoice();
+  }
+  function startVoice() {
+    if (listening) return;
     const lang = navigator.language || "en-US";
     const C = window.Capacitor;
     const plug = window.SA_NATIVE && C && C.isPluginAvailable && C.isPluginAvailable("SpeechRecognition") && C.Plugins && C.Plugins.SpeechRecognition;
     try {
-      if (plug) {
-        const can = await plug.available();
-        if (!can || !can.available) throw new Error("none");
-        const perm = await plug.requestPermissions();
-        if (perm && perm.speechRecognition && perm.speechRecognition !== "granted") { setPermChoice("mic", "no"); showPull("Your phone is blocking the microphone for Simple Accountz. Allow it in its settings, then turn the microphone on in Settings here."); return; }
-        micOn(true);
-        if (window.Capacitor.getPlatform && window.Capacitor.getPlatform() === "ios") {
-          // iPhone streams words as they come; a short pause ends the question.
-          let last = "", quiet = null, ended = false;
-          const finish = async () => { if (ended) return; ended = true; clearTimeout(quiet); try { await plug.stop(); } catch (error) {} try { await plug.removeAllListeners(); } catch (error) {} heardQuestion(last); };
-          await plug.addListener("partialResults", (data) => { last = (data && data.matches && data.matches[0]) || last; clearTimeout(quiet); quiet = setTimeout(finish, 1600); });
-          quiet = setTimeout(finish, 8000);
-          try { await plug.start({ language: lang, maxResults: 1, partialResults: true, popup: false }); }
-          catch (error) { ended = true; clearTimeout(quiet); try { await plug.removeAllListeners(); } catch (gone) { /* nothing to remove */ } throw error; }
-          return;
-        }
-        const heard = await plug.start({ language: lang, maxResults: 1, partialResults: false, popup: true, prompt: "Ask about your books" });
-        heardQuestion(heard && heard.matches && heard.matches[0]);
+      if (plug) { startPhoneVoice(plug, lang); return; }
+      startBrowserVoice(lang);
+    } catch (error) { voiceFail(); }
+  }
+  function startPhoneVoice(plug, lang) {
+    micOn(true);
+    let ended = false;
+    const finish = () => {
+      if (ended) return;
+      ended = true;
+      const said = voiceSaid;
+      stopVoice();
+      if (said) heardQuestion(said);
+      else showPull("I did not catch that. Tap the mic and try again, or type it.");
+    };
+    // If the phone never answers, stop. Once it is listening, a pause ends the question, and eight seconds is the longest it stays open.
+    voiceTimer = setTimeout(() => { if (!ended) { ended = true; voiceFail(); } }, 15000);
+    const permit = plug.requestPermissions();
+    try {
+      const listen = plug.addListener("partialResults", (data) => {
+        voiceSaid = (data && data.matches && data.matches[0]) || voiceSaid;
+        clearTimeout(voiceTimer);
+        voiceTimer = setTimeout(finish, 1600);
+      });
+      if (listen && listen.catch) listen.catch(() => {});
+    } catch (error) {}
+    permit.then((perm) => {
+      if (ended || !listening) return null;
+      if (perm && perm.speechRecognition && perm.speechRecognition !== "granted") {
+        ended = true;
+        setPermChoice("mic", "no");
+        voiceFail("Your phone is blocking the microphone for Simple Accountz. Allow it in its settings, then turn the microphone on in Settings here.");
+        return null;
+      }
+      // popup stays false. The system speech screen freezes this app and then closes it.
+      return plug.start({ language: lang, maxResults: 1, partialResults: true, popup: false });
+    }).then(() => {
+      if (ended || !listening) return;
+      clearTimeout(voiceTimer);
+      let quiet = null;
+      quiet = setTimeout(finish, 8000);
+      voiceTimer = quiet;
+    }).catch(() => { if (!ended) { ended = true; voiceFail(); } });
+  }
+  function startBrowserVoice(lang) {
+    const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Rec) { voiceFail(); return; }
+    stopVoice();
+    let rec;
+    try { rec = new Rec(); } catch (error) { voiceFail(); return; }
+    voiceRec = rec;
+    rec.lang = lang;
+    rec.continuous = false;
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      const said = voiceSaid;
+      stopVoice();
+      if (said) heardQuestion(said);
+      else showPull("I did not catch that. Tap the mic and try again, or type it.");
+    };
+    rec.onresult = (event) => { try { voiceSaid = event.results[0][0].transcript || voiceSaid; } catch (error) {} };
+    rec.onerror = (event) => {
+      if (settled) return;
+      const err = event && event.error;
+      if (err === "aborted") { settled = true; return; }
+      settled = true;
+      const said = voiceSaid;
+      stopVoice();
+      if (err === "not-allowed" || err === "service-not-allowed") {
+        setPermChoice("mic", "no");
+        showPull("Your browser is blocking the microphone for this site. Allow it there, then turn the microphone on in Settings here.");
         return;
       }
-      const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!Rec) throw new Error("none");
-      const rec = new Rec();
-      rec.lang = lang;
-      rec.interimResults = false;
-      rec.maxAlternatives = 1;
-      let said = "", denied = false;
-      rec.onresult = (event) => { said = event.results[0][0].transcript; };
-      rec.onerror = (event) => { if (event.error === "not-allowed" || event.error === "service-not-allowed") denied = true; };
-      rec.onend = () => { if (denied) { micOn(false); setPermChoice("mic", "no"); showPull("Your browser is blocking the microphone for this site. Allow it there, then turn the microphone on in Settings here."); } else heardQuestion(said); };
-      micOn(true);
-      rec.start();
-    } catch (error) {
-      micOn(false);
-      const box = document.getElementById("ask-input");
-      if (box) box.focus();
-      showPull("Voice is not available here. Type your question instead.");
-    }
+      if (said) heardQuestion(said);
+      else showPull("I did not catch that. Tap the mic and try again, or type it.");
+    };
+    rec.onend = () => finish();
+    rec.onstart = () => {
+      clearTimeout(voiceTimer);
+      let quiet = null;
+      quiet = setTimeout(finish, 8000);
+      voiceTimer = quiet;
+    };
+    micOn(true);
+    voiceTimer = setTimeout(() => { if (!settled) finish(); }, 15000);
+    try { rec.start(); }
+    catch (error) { settled = true; voiceFail(); }
   }
 
   function askBooks(question) {
@@ -12698,6 +12778,7 @@
     }
   };
   let permAskDone = null;
+  let permAskKind = "";
 
   function permChoices() {
     try { const v = JSON.parse(localStorage.getItem(PERMS_KEY) || "null"); return v && typeof v === "object" ? v : {}; } catch (error) { return {}; }
@@ -12718,6 +12799,7 @@
       const box = document.getElementById("perm-ask");
       if (!copy || !box) { resolve(true); return; }
       if (permAskDone) permAskDone(false);
+      permAskKind = kind;
       permAskDone = (yes) => { setPermChoice(kind, yes ? "yes" : "no"); resolve(!!yes); };
       document.getElementById("perm-ask-title").textContent = copy.title;
       document.getElementById("perm-ask-body").textContent = copy.body;
@@ -12730,10 +12812,14 @@
     });
   }
   function answerPerm(yes) {
+    const kind = permAskKind;
     document.getElementById("perm-ask").hidden = true;
     const done = permAskDone;
     permAskDone = null;
+    permAskKind = "";
     if (done) done(!!yes);
+    // Start listening in this tap. A promise continuation is too late, and the page freezes.
+    if (yes && kind === "mic") startVoice();
   }
   function togglePerm(kind) {
     const on = permChoice(kind) === "yes";
