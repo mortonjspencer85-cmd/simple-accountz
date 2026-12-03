@@ -1281,6 +1281,12 @@
         <div class="loc-actions"><button class="pill-outline small" id="perm-ask-no" onclick="answerPerm(false)">Not now</button><button class="pill small" id="perm-ask-yes" onclick="answerPerm(true)">Allow</button></div>
       </div>
       <div class="toast" id="toast" hidden role="status" aria-live="polite"></div>
+      <div class="card" id="install-prompt" hidden>
+        <p class="note" id="install-text"></p>
+        <button type="button" class="pill-outline small" onclick="acceptInstall()">Install</button>
+        <button type="button" class="pill-outline small" onclick="dismissInstall('later')">Not now</button>
+        <button type="button" class="textlink" onclick="dismissInstall('never')">Don't show again</button>
+      </div>
       <div class="undo-bar" id="undo-bar" hidden role="status"><span id="undo-text"></span><button id="undo-btn" type="button">Undo</button></div>
       <div class="run-bar" id="run-bar" hidden>
         <button class="run-chip" id="run-timer" onclick="openTimer()" hidden></button>
@@ -1330,6 +1336,7 @@
         <button class="hero" onclick="showFiltered('open')" style="display:block;width:100%;text-align:left;border:0;cursor:pointer;font:inherit">
           <div class="kicker">Outstanding</div>
           <p class="amount" id="outstanding">$4,280.00</p>
+          <p class="note" id="aging-note" hidden></p>
           <div class="meta">
             <div>Received<b id="received">$1,640.00</b></div>
             <div>Overdue<b id="overdue-count">1</b></div>
@@ -3584,6 +3591,18 @@
     applyDraftMath();
     const month = SA.periodTotals(transactions, "month", SA.LEDGER_TODAY, businessCurrency);
     document.getElementById("outstanding").textContent = SA.formatOutstanding(docs);
+    const agingNote = document.getElementById("aging-note");
+    if (agingNote) {
+      const aged = SA.invoiceAging(docs, SA.LEDGER_TODAY, businessCurrency);
+      const agingParts = [];
+      if (aged.current) agingParts.push("Not due " + SA.formatMoney(aged.current, businessCurrency));
+      if (aged.d30) agingParts.push("1–30 " + SA.formatMoney(aged.d30, businessCurrency));
+      if (aged.d60) agingParts.push("31–60 " + SA.formatMoney(aged.d60, businessCurrency));
+      if (aged.d90) agingParts.push("61–90 " + SA.formatMoney(aged.d90, businessCurrency));
+      if (aged.over) agingParts.push("Over 90 " + SA.formatMoney(aged.over, businessCurrency));
+      agingNote.textContent = agingParts.join(" · ");
+      agingNote.hidden = !agingParts.length;
+    }
     document.getElementById("received").textContent = SA.formatMoney(month.inMinor, businessCurrency);
     const overdue = docs.filter(doc => doc.display === "Overdue" && SA.isOpenInvoice(doc)).length;
     const drafts = docs.filter(doc => doc.stored === "draft").length;
@@ -9252,6 +9271,72 @@
     return Object.assign(SA.emptyBooks(), { businessName: "Pine & Harbor Carpentry", docs: SA.refreshStatuses(list, today), business });
   }
 
+  const INSTALL_KEY = "simpleaccountz.install.v1";
+  let deferredInstall = null;
+
+  function installChoice() {
+    try { return JSON.parse(localStorage.getItem(INSTALL_KEY) || "null"); } catch (error) { return null; }
+  }
+
+  function saveInstallChoice(choice) {
+    try { localStorage.setItem(INSTALL_KEY, JSON.stringify({ choice: choice, at: Date.now() })); } catch (error) {}
+    const bar = document.getElementById("install-prompt");
+    if (bar) bar.hidden = true;
+  }
+
+  function installKind() {
+    if (window.SA_NATIVE) return "";
+    const standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone;
+    if (standalone) return "";
+    const ua = navigator.userAgent || "";
+    if (/iPhone|iPad|iPod/.test(ua)) return "ios";
+    if (/Android/.test(ua)) return "android";
+    return "desktop";
+  }
+
+  function offerInstall() {
+    const bar = document.getElementById("install-prompt");
+    if (!bar || !LIVE || DEMO) return;
+    const kind = installKind();
+    if (!kind) { bar.hidden = true; return; }
+    const saved = installChoice();
+    if (saved && (saved.choice === "never" || saved.choice === "later" || saved.choice === "done")) { bar.hidden = true; return; }
+    const text = document.getElementById("install-text");
+    const go = bar.querySelector("button");
+    if (kind === "ios") {
+      text.textContent = "Add Simple Accountz to your Home Screen. The same app is on this site and in the store apps.";
+      if (go) go.textContent = "Add to Home Screen";
+    } else if (kind === "android") {
+      text.textContent = "Get the Simple Accountz app, or add this site to your Home Screen.";
+      if (go) go.textContent = "Get the app";
+    } else {
+      text.textContent = "Install Simple Accountz on this computer. It is the same app as on your phone.";
+      if (go) go.textContent = "Install";
+    }
+    bar.hidden = false;
+  }
+
+  function dismissInstall(choice) {
+    saveInstallChoice(choice === "never" ? "never" : "later");
+  }
+
+  async function acceptInstall() {
+    const kind = installKind();
+    saveInstallChoice("done");
+    if (kind === "android") {
+      window.open("https://play.google.com/store/apps/details?id=com.simpleaccountz.app", "_blank", "noopener");
+      return;
+    }
+    if (kind === "ios") { showPull("Tap Share, then Add to Home Screen."); return; }
+    if (deferredInstall) {
+      deferredInstall.prompt();
+      try { await deferredInstall.userChoice; } catch (error) {}
+      deferredInstall = null;
+      return;
+    }
+    showPull("Open the browser menu and choose Install app.");
+  }
+
   function startLive() {
     SA.LEDGER_TODAY = SA.todayIso();
     let saved = SA.emptyBooks();
@@ -9281,6 +9366,7 @@
       if (screen && screen[1] === "assistant") setTimeout(() => ask("owed"), 0);
       return;
     }
+    offerInstall();
     loadSync();
     handleEmailLink();
     window.addEventListener("online", () => syncNow(false));
@@ -9522,20 +9608,24 @@
     notifyBusy = true;
     try {
       const plugins = window.Capacitor && window.Capacitor.Plugins;
-      const batch = fresh.slice(0, 5);
+      const count = fresh.length;
+      const first = String(fresh[0].text || "").replace(/[\u0000-\u001f]/g, " ").slice(0, 140);
+      const title = count === 1 ? "Simple Accountz" : count + " new updates";
+      const body = count === 1 ? first : first + " +" + (count - 1) + " more";
       if (window.SA_NATIVE && plugins && plugins.LocalNotifications) {
         await plugins.LocalNotifications.schedule({
-          notifications: batch.map((item, i) => ({
-            id: Math.floor(Date.now() / 1000) % 100000 + i,
-            title: "Simple Accountz",
-            body: item.text,
+          notifications: [{
+            id: Math.floor(Date.now() / 1000) % 100000,
+            title: title,
+            body: body,
             smallIcon: "ic_launcher"
-          }))
+          }]
         });
       } else if (typeof Notification === "function" && Notification.permission === "granted") {
-        batch.forEach((item) => {
-          try { new Notification("Simple Accountz", { body: item.text, icon: "icon-192.png", tag: item.id }); } catch (error) {}
-        });
+        try {
+          const note = new Notification(title, { body: body, icon: "icon-192.png", tag: "sa-updates" });
+          note.onclick = () => { window.focus(); show("activity"); };
+        } catch (error) {}
       } else {
         return;
       }
@@ -13759,6 +13849,11 @@
   document.getElementById("invoice-camera-file").addEventListener("change", readInvoiceFile);
   document.getElementById("invoice-library").addEventListener("change", readInvoiceFile);
   document.getElementById("upload-file").addEventListener("change", readUpload);
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    deferredInstall = event;
+    offerInstall();
+  });
   document.getElementById("pay-form-file").addEventListener("change", readPayForm);
 
   document.getElementById("period").addEventListener("click", (e) => {

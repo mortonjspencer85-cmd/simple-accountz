@@ -287,6 +287,24 @@ function outstandingByCurrency(docs) {
   return totals;
 }
 
+// How long open invoices have been waiting, in one currency. Drafts are not owed.
+function invoiceAging(docs, today, currency) {
+  const day = isIso(today) ? today : todayIso();
+  const buckets = { current: 0, d30: 0, d60: 0, d90: 0, over: 0 };
+  (Array.isArray(docs) ? docs : []).forEach((doc) => {
+    if (!isOpenInvoice(doc) || (currency && doc.currency !== currency)) return;
+    const due = isIso(doc.due) ? doc.due : day;
+    const late = Math.round((Date.parse(day + "T00:00:00Z") - Date.parse(due + "T00:00:00Z")) / 86400000);
+    const bal = balanceOf(doc);
+    if (late <= 0) buckets.current += bal;
+    else if (late <= 30) buckets.d30 += bal;
+    else if (late <= 60) buckets.d60 += bal;
+    else if (late <= 90) buckets.d90 += bal;
+    else buckets.over += bal;
+  });
+  return buckets;
+}
+
 function formatOutstanding(docs) {
   const totals = outstandingByCurrency(docs);
   const codes = Object.keys(totals);
@@ -7021,7 +7039,7 @@ const SA = {
   calculateDocument,
   balanceOf,
   isOpenInvoice,
-  outstandingByCurrency,
+  outstandingByCurrency, invoiceAging,
   formatOutstanding,
   expenseTotal,
   filterDocuments,

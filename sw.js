@@ -1,6 +1,6 @@
 // Simple Accountz offline cache. Pages load from the network when online and
 // fall back to the saved copy when the signal drops.
-const CACHE = "simpleaccountz-v36";
+const CACHE = "simpleaccountz-v37";
 const FILES = ["./", "index.html", "app.html", "app-state.js", "print.html", "print.js", "icon.svg", "icon-192.png", "icon-512.png", "manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
@@ -25,7 +25,7 @@ self.addEventListener("push", (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch (error) { data = { body: event.data ? event.data.text() : "" }; }
   event.waitUntil(self.registration.showNotification(String(data.title || "Simple Accountz").slice(0, 80), {
-    body: String(data.body || "").slice(0, 240),
+    body: String(data.body || "").replace(/[\u0000-\u001f]/g, " ").slice(0, 140),
     icon: "icon-192.png",
     badge: "icon-192.png",
     tag: String(data.tag || "simpleaccountz"),
