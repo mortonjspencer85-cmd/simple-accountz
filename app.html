@@ -2356,6 +2356,11 @@
         <div id="pay-runs"></div>
         <div class="section-label">Year-end forms (W-2 and 1099-NEC)</div>
         <div id="pay-yearend"></div>
+        <p class="note">Upload the copy you filed or received (PDF or photo). It is kept with your books and is not sent to a tax agency. Simple Accountz does not read a Social Security number from it.</p>
+        <div class="field"><label for="pay-form-kind">Form</label><select id="pay-form-kind"></select></div>
+        <button type="button" class="pill-outline small" onclick="openPayForm()">Upload this form</button>
+        <input id="pay-form-file" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/jpeg,image/png,image/webp" hidden>
+        <div id="pay-forms"></div>
         <div class="section-label">Payroll settings</div>
         <div class="field" id="pay-employer-social-row"><label for="pay-employer-social">Employer social contributions (%)</label><input id="pay-employer-social" inputmode="decimal" placeholder="0" onchange="savePaySettings()"></div>
         <div class="field"><label for="pay-suta">State unemployment tax rate (%)</label><input id="pay-suta" inputmode="decimal" placeholder="2.7" onchange="savePaySettings()"></div>
@@ -5079,12 +5084,94 @@
       item.querySelector("p").textContent = f.form === "W-2"
         ? "Box 1 wages " + payMoney(f.box1Minor) + " \u00b7 Box 2 federal tax " + payMoney(f.box2Minor) + " \u00b7 Box 3/5 Social Security and Medicare wages " + payMoney(f.box3Minor) + " / " + payMoney(f.box5Minor) + " \u00b7 Box 4/6 " + payMoney(f.box4Minor) + " / " + payMoney(f.box6Minor) + (f.box12dMinor ? " \u00b7 Box 12 D " + payMoney(f.box12dMinor) : "") + (f.box17Minor ? " \u00b7 Box 17 state " + payMoney(f.box17Minor) : "")
         : "Box 1 nonemployee pay " + payMoney(f.box1Minor) + (f.needed ? " \u00b7 a 1099-NEC is needed" : " \u00b7 under the 1099-NEC threshold so far");
+      const attach = document.createElement("button");
+      attach.type = "button";
+      attach.className = "textlink";
+      attach.textContent = "Attach the filed " + f.form;
+      attach.onclick = () => openPayForm(f.form, f.personId);
+      item.appendChild(attach);
       ye.appendChild(item);
     });
+    const kindPick = document.getElementById("pay-form-kind");
+    if (kindPick && !kindPick.options.length) {
+      PAY_FORM_KINDS.forEach((name) => {
+        const opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = name;
+        kindPick.appendChild(opt);
+      });
+    }
+    const savedForms = document.getElementById("pay-forms");
+    if (savedForms) {
+      savedForms.innerHTML = "";
+      const saved = uploads.filter((file) => file && PAY_FORM_KINDS.indexOf(file.payForm) !== -1);
+      if (!saved.length) {
+        const p = document.createElement("p");
+        p.className = "note";
+        p.textContent = "No W-2, 1099-NEC, or other payroll form uploaded yet.";
+        savedForms.appendChild(p);
+      }
+      saved.forEach((file) => {
+        const person = people.find((p) => p.id === file.personId);
+        const title = file.payForm + (file.year ? " " + file.year : "");
+        const sub = (person ? person.name + " \u00b7 " : "") + (file.payLabel || file.name);
+        savedRow(savedForms, title, "Saved", sub, () => viewFile(file.id), () => deleteUpload(file.id), file.payLabel || file.name);
+      });
+    }
     const suta = document.getElementById("pay-suta");
     if (suta && document.activeElement !== suta) suta.value = paySettings.sutaBps ? String(paySettings.sutaBps / 100) : "";
     const base = document.getElementById("pay-suta-base");
     if (base && document.activeElement !== base) base.value = SA.formatMoney(paySettings.sutaBaseMinor, businessCurrency).replace(/[^\d.,]/g, "");
+  }
+
+  const PAY_FORM_KINDS = ["W-2", "1099-NEC", "W-3", "1096", "W-4", "W-9", "941", "940"];
+  let payFormPerson = "";
+
+  function openPayForm(form, personId) {
+    const kind = document.getElementById("pay-form-kind");
+    if (kind && form && PAY_FORM_KINDS.indexOf(form) !== -1) kind.value = form;
+    payFormPerson = typeof personId === "string" ? personId : "";
+    const input = document.getElementById("pay-form-file");
+    if (!kind || PAY_FORM_KINDS.indexOf(kind.value) === -1) { showPull("Choose W-2, 1099-NEC, or another payroll form."); return; }
+    if (input) input.click();
+  }
+
+  function readPayForm(event) {
+    const file = event.target.files && event.target.files[0];
+    event.target.value = "";
+    const personId = payFormPerson;
+    payFormPerson = "";
+    if (!file) return;
+    const kind = document.getElementById("pay-form-kind");
+    const form = kind && PAY_FORM_KINDS.indexOf(kind.value) !== -1 ? kind.value : "";
+    if (!form) { showPull("Choose W-2, 1099-NEC, or another payroll form."); return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const ext = (String(file.name || "form.pdf").split(".").pop() || "pdf").toLowerCase();
+      const safeExt = ext === "jpeg" ? "jpg" : (/^(pdf|png|jpg|webp)$/.test(ext) ? ext : "pdf");
+      const who = String(personId || "copy").replace(/[^a-z0-9]/gi, "").slice(0, 20) || "copy";
+      const staged = SA.stageUpload({
+        name: form + "-" + SA.LEDGER_TODAY.slice(0, 4) + "-" + who + "-" + Date.now().toString(36).slice(-4) + "." + safeExt,
+        type: file.type,
+        data: String(reader.result || "")
+      });
+      if (!staged.ok) {
+        showPull(staged.error === "too_large" ? "That form is too large. It was not saved." : "Upload a PDF or a photo of the form.");
+        return;
+      }
+      const result = SA.addUpload(uploads, staged);
+      if (!result.added) { showPull("That form is already saved."); return; }
+      const row = result.files[result.files.length - 1];
+      row.payForm = form;
+      row.year = SA.LEDGER_TODAY.slice(0, 4);
+      if (personId) row.personId = personId.slice(0, 40);
+      row.payLabel = String(file.name || form).replace(/[\\/]/g, " ").slice(0, 80);
+      uploads = result.files;
+      renderAll();
+      show("payroll");
+      showPull(form + " saved with your books. Nothing was filed.");
+    };
+    reader.readAsDataURL(file);
   }
 
   function savePaySettings() {
@@ -13672,6 +13759,7 @@
   document.getElementById("invoice-camera-file").addEventListener("change", readInvoiceFile);
   document.getElementById("invoice-library").addEventListener("change", readInvoiceFile);
   document.getElementById("upload-file").addEventListener("change", readUpload);
+  document.getElementById("pay-form-file").addEventListener("change", readPayForm);
 
   document.getElementById("period").addEventListener("click", (e) => {
     const btn = e.target.closest("button");
