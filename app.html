@@ -226,6 +226,12 @@
     transform: translateY(-2px);
     box-shadow: 0 8px 20px rgba(22, 51, 0, 0.12);
   }
+  div.doc:hover { transform: none; box-shadow: none; }
+  button.doc, button.toggle { cursor: pointer; }
+  button.toggle {
+    width: 100%; font: inherit; color: inherit; background: none; border: 0;
+    border-bottom: 1px solid var(--fog); text-align: left;
+  }
   .dash .card.hit { animation: card-flash 0.45s ease; }
   @keyframes lime-sweep {
     from { transform: translateX(-130%); }
@@ -240,36 +246,36 @@
   .device.shell-android .island {
     width: 14px; height: 14px; top: 14px; border-radius: 999px;
   }
-  .device.shell-windows, .device.shell-pc {
+  .device.shell-windows, .device.shell-pc, .device.shell-mac {
     width: min(960px, 100%);
     height: 720px;
     border-radius: 18px;
     border-width: 1px;
   }
-  .device.shell-windows .island, .device.shell-pc .island { display: none; }
-  .device.shell-windows .chrome, .device.shell-pc .chrome {
+  .device.shell-windows .island, .device.shell-pc .island, .device.shell-mac .island { display: none; }
+  .device.shell-windows .chrome, .device.shell-pc .chrome, .device.shell-mac .chrome {
     display: flex; align-items: center; justify-content: space-between;
     position: absolute; top: 0; left: 0; right: 0; height: 40px; z-index: 7;
     padding: 0 14px; font-weight: 700; font-size: 13px;
   }
   .device.shell-windows .chrome { background: var(--forest); color: var(--paper); }
-  .device.shell-pc .chrome { background: var(--paper); color: var(--forest); border-bottom: 1px solid var(--fog); }
+  .device.shell-pc .chrome, .device.shell-mac .chrome { background: var(--paper); color: var(--forest); border-bottom: 1px solid var(--fog); }
   .chrome .url {
     background: var(--fog); color: var(--charcoal); border-radius: 999px;
     padding: 4px 12px; font-weight: 600; font-size: 12px;
   }
   .dots { display: flex; gap: 6px; }
   .dots i { width: 10px; height: 10px; border-radius: 999px; background: var(--lime); display: block; }
-  .device.shell-windows .statusbar, .device.shell-pc .statusbar { display: none; }
-  .device.shell-windows .tabs, .device.shell-pc .tabs {
+  .device.shell-windows .statusbar, .device.shell-pc .statusbar, .device.shell-mac .statusbar { display: none; }
+  .device.shell-windows .tabs, .device.shell-pc .tabs, .device.shell-mac .tabs {
     left: 10px; top: 52px; bottom: 12px; width: 108px; height: auto;
     flex-direction: column; border-radius: 24px; padding: 8px;
   }
-  .device.shell-windows .tab, .device.shell-pc .tab { width: 100%; height: 64px; flex: none; }
-  .device.shell-windows .screen, .device.shell-pc .screen {
+  .device.shell-windows .tab, .device.shell-pc .tab, .device.shell-mac .tab { width: 100%; height: 64px; flex: none; }
+  .device.shell-windows .screen, .device.shell-pc .screen, .device.shell-mac .screen {
     left: 128px; top: 40px; padding-top: 16px; padding-bottom: 20px;
   }
-  .device.shell-windows .screen.has-footer, .device.shell-pc .screen.has-footer { top: 40px; }
+  .device.shell-windows .screen.has-footer, .device.shell-pc .screen.has-footer, .device.shell-mac .screen.has-footer { top: 40px; }
   .hero .kicker {
     color: var(--linen); font-size: 12px; font-weight: 600;
     letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 8px;
@@ -459,7 +465,7 @@
     .stage { grid-template-columns: 1fr; padding: 20px 12px 32px; }
     .intro h1 { font-size: 40px; }
     .device.shell-ios, .device.shell-android { transform: scale(0.92); transform-origin: top center; }
-    .device.shell-windows, .device.shell-pc { width: 100%; height: 680px; }
+    .device.shell-windows, .device.shell-pc, .device.shell-mac { width: 100%; height: 680px; }
   }
   /* ---- Pop layer: brighter color and smoother motion ---- */
   body {
@@ -512,6 +518,7 @@
   .dash .card:nth-child(4n+4) { background: linear-gradient(135deg, #dbe7ff, #bcd2ff); }
   .dash .card p { color: var(--charcoal); }
   .dash .card:hover { box-shadow: 0 10px 24px rgba(14, 15, 12, 0.14); }
+  .dash .card.on { box-shadow: inset 0 0 0 2px #163300; }
   @keyframes card-flash {
     0% { filter: brightness(1.25) saturate(1.4); transform: scale(1.03); }
     100% { filter: none; transform: none; }
@@ -932,6 +939,7 @@
   .acct-hero .amount { color: #fff; margin: 4px 0 10px; }
   .acct-rows { display: flex; flex-direction: column; gap: 6px; }
   .acct-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 14px; background: rgba(255,255,255,.12); }
+  button.acct-row { width: 100%; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
   .acct-row b { font-size: 14px; font-weight: 700; display: block; }
   .acct-row small { font-size: 12px; opacity: .8; }
   .acct-row span:last-child { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -1123,11 +1131,11 @@
   html.live.ios-web .screen { padding-top: calc(16px + max(env(safe-area-inset-top), 48px)); }
   html.live .tabs { bottom: calc(12px + env(safe-area-inset-bottom)); }
   html.live .cam-fab { bottom: calc(90px + env(safe-area-inset-bottom)); }
-  html.live .device.shell-pc .screen {
+  html.live .device.shell-pc .screen, html.live .device.shell-mac .screen, html.live .device.shell-windows .screen {
     top: 0; left: 132px; padding-top: 24px;
     padding-left: max(24px, calc((100% - 760px) / 2)); padding-right: max(24px, calc((100% - 760px) / 2));
   }
-  html.live .device.shell-pc .tabs { top: 12px; }
+  html.live .device.shell-pc .tabs, html.live .device.shell-mac .tabs, html.live .device.shell-windows .tabs { top: 12px; }
   .dv-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
   .empty-state { text-align: center; padding: 28px 12px; color: var(--slate); }
   .empty-state b { display: block; color: var(--obsidian); font-size: 17px; margin-bottom: 6px; }
@@ -1166,9 +1174,10 @@
       <button class="pill small" data-shell="ios" onclick="setShell('ios')">iOS</button>
       <button class="pill-outline small" data-shell="android" onclick="setShell('android')">Android</button>
       <button class="pill-outline small" data-shell="windows" onclick="setShell('windows')">Windows</button>
+      <button class="pill-outline small" data-shell="mac" onclick="setShell('mac')">Mac</button>
       <button class="pill-outline small" data-shell="pc" onclick="setShell('pc')">PC</button>
     </div>
-    <p class="note" id="shell-note">Same features on iOS, Android, Windows, and PC.</p>
+    <p class="note" id="shell-note">Same features on iOS, Android, Windows, Mac, and PC.</p>
     <div class="mode" id="account-mode">
       <button class="pill small" id="kind-business" onclick="chooseKind('business')">Business account</button>
       <button class="pill-outline small" id="kind-personal" onclick="chooseKind('personal')">Personal account</button>
@@ -1312,7 +1321,7 @@
         <button class="sync-chip live-only" id="sync-status" onclick="show('account')"><span class="dot"></span><span id="sync-status-text">Sign up free to back up and sync</span></button>
         <div class="auto-panel" id="auto-panel" hidden></div>
         <div id="home-business">
-        <div class="acct-hero" id="biz-accounts" role="button" tabindex="0" onclick="show('banks')">
+        <div class="acct-hero" id="biz-accounts" onclick="show('banks')">
           <div class="kicker">All accounts</div>
           <p class="amount" id="biz-balance">$0.00</p>
           <div class="acct-rows" id="biz-acct-rows"></div>
@@ -1344,7 +1353,7 @@
         </div>
         <div id="home-personal" hidden>
           <div class="upsell-home" data-upsell hidden></div>
-          <div class="acct-hero" id="per-accounts" role="button" tabindex="0" onclick="show('banks')">
+          <div class="acct-hero" id="per-accounts" onclick="show('banks')">
           <div class="kicker">All accounts</div>
           <p class="amount" id="per-balance">$0.00</p>
           <div class="acct-rows" id="per-acct-rows"></div>
@@ -1399,7 +1408,7 @@
         <p class="note" id="editor-math">Total $1,850.00 · Paid $0.00 · Balance $1,850.00</p>
         <div class="field"><label>Due date</label><input value="Nov 12, 2026" readonly></div>
         <div class="field"><label>Notes</label><textarea rows="2" readonly>Deck boards stained and sealed. Balance due on receipt of this invoice.</textarea></div>
-        <div class="toggle">Accept online payment <span class="switch"></span></div>
+        <button type="button" class="toggle" onclick="showPull('Customers pay by card from the invoice once Stripe is connected.')">Accept online payment <span class="switch"></span></button>
         <button class="textlink" onclick="ask('late')">Figure the late fee</button>
         <button class="textlink" onclick="ask('deposit')">Request 25% now</button>
         <button class="textlink" onclick="ask('recur','1042')">Repeat monthly</button>
@@ -1957,6 +1966,7 @@
         </div>
         <p class="note" id="acct-export-note"></p>
         <button class="textlink" onclick="show('taxes')">Prepare the tax packet</button>
+        <button class="textlink" onclick="openReconcile()">Match a bank statement</button>
       </section>
 
       <section class="screen no-tabs" id="taxes">
@@ -2017,14 +2027,14 @@
         <button class="preview-only set-row biz-only" onclick="show('paywall')"><span class="name">Plan</span><span class="sub">Plus · 10 invoices a month</span></button>
         <button class="set-row biz-only" onclick="show('taxes')"><span class="name">Tax packet</span><span class="sub">Export for your preparer</span></button>
         <button class="set-row biz-only" onclick="show('clients')"><span class="name">Clients</span><span class="sub" id="clients-sub">Balances and statements</span></button>
-        <button class="preview-only set-row biz-only"><span class="name">Templates</span><span class="sub">Ledger · 64 original layouts</span></button>
-        <button class="preview-only set-row biz-only"><span class="name">Team</span><span class="sub">Just you</span></button>
+        <button class="preview-only set-row biz-only" onclick="showPull('Templates stay on each invoice. There is no separate list.')"><span class="name">Templates</span><span class="sub">Ledger · 64 original layouts</span></button>
+        <button class="preview-only set-row biz-only" onclick="showPull('This business is just you. There is no separate team screen.')"><span class="name">Team</span><span class="sub">Just you</span></button>
         <button class="preview-only set-row" onclick="show('security')"><span class="name">Sign-in and recovery</span><span class="sub" id="security-sub">Two-factor off</span></button>
         <a class="set-row live-only" href="https://simpleaccountz.com/privacy.html" target="_blank" rel="noopener" style="text-decoration:none"><span class="name">Privacy, terms, and support</span><span class="sub">simpleaccountz.com</span></a>
         <button class="set-row live-only" onclick="eraseBooks()"><span class="name">Erase data on this device</span><span class="sub">Removes every invoice, expense, and file saved here</span></button>
         <div class="field"><label for="app-lang">App language</label><select id="app-lang" onchange="setAppLanguage(this.value)"></select></div>
         <p class="note" id="app-lang-note">Automatic follows your phone or computer. Invoices keep the language you choose for each customer.</p>
-        <button class="preview-only set-row"><span class="name">Support</span><span class="sub">Chat and email</span></button>
+        <a class="preview-only set-row" href="support.html" style="text-decoration:none"><span class="name">Support</span><span class="sub">Chat and email</span></a>
         <p class="note company-note" id="company-note">Simple Accountz is made by SJM Enterprises · 1800 Market St, Philadelphia, PA 19103 · <a href="tel:+12156642407">(215) 664-2407</a> · <a href="support.html" target="_blank" rel="noopener">Support</a></p>
       </section>
 
@@ -2040,6 +2050,15 @@
           <label class="check-row"><input type="checkbox" id="stripe-paylinks" onchange="setStripePayLinks(this.checked)"> Add a Pay by card link to invoices I send</label>
           <button class="textlink danger-link" id="stripe-disconnect" onclick="disconnectStripe()">Disconnect Stripe</button>
         </div>
+        <div id="stripe-dash">
+          <p class="note" id="stripe-sample" hidden></p>
+          <div class="dash" id="stripe-cards"></div>
+          <div class="section-label">Last 6 months</div>
+          <div class="chart" id="stripe-chart" role="group" aria-label="Stripe money in and fees, last 6 months"></div>
+          <p class="chart-read" id="stripe-read"></p>
+          <div class="section-label">Activity</div>
+          <div id="stripe-lines"></div>
+        </div>
         <p class="note">You sign in on Stripe&rsquo;s own page. Simple Accountz never sees your Stripe password or your customers&rsquo; card numbers, and never holds your money. A payout from Stripe to your bank is a transfer, so it is not counted as income twice.</p>
       </section>
 
@@ -2048,13 +2067,13 @@
         <h2 class="title">Payments</h2>
         <div class="card"><h3>Stripe</h3><p>Connected. Cards, Apple Pay, Google Pay, bank debit. Customers pay you through Stripe. Simple Accountz does not hold that money.</p></div>
         <div class="card"><h3>PayPal</h3><p>Not connected.</p></div>
-        <div class="toggle">QR on printed invoices <span class="switch"></span></div>
-        <div class="toggle">Pass card fee to customer <span class="switch off"></span></div>
+        <button type="button" class="toggle" onclick="showPull('The printed invoice already includes a QR code.')">QR on printed invoices <span class="switch"></span></button>
+        <button type="button" class="toggle" onclick="showPull('A card fee is not added to an invoice. That stays off.')">Pass card fee to customer <span class="switch off"></span></button>
         <div class="section-label">Offered in this country</div>
         <div class="methods" id="method-list"></div>
         <p class="note" id="method-note">Only methods that work here are shown. Venmo stays hidden until PayPal certifies it.</p>
         <p class="note">A card fee is not part of the invoice total.</p>
-        <button class="textlink">Open payouts</button>
+        <button class="textlink" onclick="show('stripe')">Open payouts</button>
       </section>
 
       <section class="screen no-tabs" id="paywall">
@@ -2215,11 +2234,27 @@
           <button class="pill-outline" onclick="syncBanks(true)">Check for new activity</button>
           <button class="pill-outline" onclick="finishBank(true)">I finished at my bank</button>
         </div>
+        <button class="textlink" onclick="openReconcile()">Match your statement</button>
         <div style="height:88px"></div>
         <div class="sticky">
           <span class="note">Read only</span>
           <button class="pill preview-only" onclick="openSheet('link')">Link account</button>
           <button class="pill live-only" id="bank-connect" onclick="connectBank()">Connect a bank or card</button>
+        </div>
+      </section>
+
+      <section class="screen no-tabs" id="reconcile">
+        <button class="back" onclick="show('banks')">Back</button>
+        <div class="top"><h2 class="title">Match your statement</h2></div>
+        <p class="note">Type the ending balance from your bank statement, then tick each payment and deposit that is on it. When the difference is zero, they match. Nothing is moved, and nothing is sent to the bank.</p>
+        <div class="field"><label for="recon-open">Opening balance</label><input id="recon-open" inputmode="decimal" placeholder="0.00" oninput="renderReconcile()"></div>
+        <div class="field"><label for="recon-balance">Statement ending balance</label><input id="recon-balance" inputmode="decimal" placeholder="0.00" oninput="renderReconcile()"></div>
+        <p class="note" id="recon-diff"></p>
+        <div id="recon-list"></div>
+        <div style="height:88px"></div>
+        <div class="sticky">
+          <span class="note" id="recon-state">Not matched yet</span>
+          <button class="pill" id="recon-save" onclick="saveReconcile()">Mark matched</button>
         </div>
       </section>
 
@@ -2271,9 +2306,9 @@
         <p class="note" id="cash-note"></p>
         <div class="seg" id="cash-span" aria-label="How far ahead"><button type="button" data-weeks="4" onclick="setCashSpan(4)">4 weeks</button><button type="button" data-weeks="13" class="on" onclick="setCashSpan(13)">13 weeks</button><button type="button" data-weeks="26" onclick="setCashSpan(26)">26 weeks</button></div>
         <div class="dash">
-          <div class="card"><span class="note">Coming in</span><strong id="cash-in">$0.00</strong><p id="cash-in-sub"></p></div>
-          <div class="card"><span class="note">Going out</span><strong id="cash-out">$0.00</strong><p id="cash-out-sub"></p></div>
-          <div class="card"><span class="note">Net</span><strong id="cash-net">$0.00</strong><p id="cash-net-sub"></p></div>
+          <button type="button" class="card" onclick="openInsight('in')"><span class="note">Coming in</span><strong id="cash-in">$0.00</strong><p id="cash-in-sub"></p></button>
+          <button type="button" class="card" onclick="openInsight('out')"><span class="note">Going out</span><strong id="cash-out">$0.00</strong><p id="cash-out-sub"></p></button>
+          <button type="button" class="card" onclick="openInsight('profit')"><span class="note">Net</span><strong id="cash-net">$0.00</strong><p id="cash-net-sub"></p></button>
         </div>
         <div class="card" id="cash-warn" hidden><h3 id="cash-warn-title"></h3><p id="cash-warn-body"></p></div>
         <div class="section-label">Week by week</div>
@@ -2476,7 +2511,7 @@
           <p class="amount" id="bank-amount">$6,420.00</p>
           <p style="margin:0;color:var(--linen)" id="bank-mask">•••• 4412 · updated 8:10 AM</p>
         </div>
-        <div class="section-label">Recent transactions</div>
+        <div class="section-label">Activity</div>
         <div id="bank-txns"></div>
         <button class="textlink" onclick="ask('match')">Ask the assistant to match the deposit</button>
       </section>
@@ -2493,8 +2528,8 @@
         <p class="note">Subscriptions Simple Accountz collects. The open invoices below stay in each business’s currency.</p>
         <div class="dash">
           <button class="card" onclick="show('people')"><span class="note">Businesses</span><strong id="plat-businesses">3</strong><p>Every country</p></button>
-          <button class="card"><span class="note">Countries</span><strong>3</strong><p>US, BR, DE</p></button>
-          <button class="card"><span class="note">Open, by currency</span><strong id="plat-open">—</strong><p>Not one mixed total</p></button>
+          <button class="card" onclick="showPlatformBooks()"><span class="note">Countries</span><strong>3</strong><p>US, BR, DE</p></button>
+          <button class="card" onclick="showPlatformBooks()"><span class="note">Open, by currency</span><strong id="plat-open">—</strong><p>Not one mixed total</p></button>
           <button class="card" onclick="show('people')"><span class="note">Admins</span><strong id="plat-admins">1</strong><p>Creator included</p></button>
         </div>
         <div class="section-label">Businesses a normal user cannot list</div>
@@ -2759,11 +2794,11 @@
           <h2 class="title" style="margin-bottom:8px">Send invoice</h2>
           <p class="note" id="send-summary">INV-1042 · Oak Street HOA · oak@example.com</p>
           <p class="warn" id="send-warn" hidden></p>
-          <div class="toggle">Email <span class="switch"></span></div>
-          <div class="toggle">Copy link <span class="switch"></span></div>
-          <div class="toggle">Share sheet <span class="switch off"></span></div>
-          <div class="toggle">Print <span class="switch off"></span></div>
-          <button class="textlink">Download PDF</button>
+          <button type="button" class="toggle" onclick="sendSheet('email')">Email <span class="switch"></span></button>
+          <button type="button" class="toggle" onclick="sendSheet('copy')">Copy link <span class="switch"></span></button>
+          <button type="button" class="toggle" onclick="sendSheet('share')">Share sheet <span class="switch off"></span></button>
+          <button type="button" class="toggle" onclick="sendSheet('print')">Print <span class="switch off"></span></button>
+          <button class="textlink" onclick="downloadSendPdf()">Download PDF</button>
           <button class="pill" style="width:100%; margin-top:8px" onclick="confirmSend()">Send now</button>
         </div>
       </div>
@@ -3058,6 +3093,44 @@
     document.getElementById("sheet-send").style.display = name === "send" ? "block" : "none";
     document.getElementById("sheet-link").style.display = name === "link" ? "block" : "none";
     document.getElementById("sheet-camera").style.display = name === "camera" ? "block" : "none";
+  }
+
+  function downloadSendPdf() {
+    const doc = docs.find((item) => item.id === sendDocId);
+    if (!doc) { showPull("Open an invoice, then download it."); return; }
+    try {
+      const file = docPdfFile(doc);
+      downloadBytes(file.name, Uint8Array.from(file.pdf, (c) => c.charCodeAt(0)));
+      showPull("Saved " + file.name + ".");
+    } catch (error) {
+      showPull("Could not build that PDF. Try Print instead.");
+    }
+  }
+
+  // The send sheet acts on the invoice being sent. It does not mark a draft sent.
+  function sendSheet(action) {
+    const doc = docs.find((item) => item.id === sendDocId);
+    if (!doc) { showPull("Open an invoice first."); return; }
+    if (action === "email") {
+      if (!doc.email) { showPull("This invoice has no email address yet. Nothing was sent."); return; }
+      window.location.href = SA.mailtoLink(doc.email, invoiceSubject(doc), SA.invoiceText(doc, bizName()));
+      showPull("Your mail app opens. This does not mark the invoice sent.");
+      return;
+    }
+    if (action === "copy") {
+      const text = [doc.number, doc.name, SA.formatMoney(SA.balanceOf(doc), doc.currency)].filter(Boolean).join(" · ");
+      const done = () => showPull("Copied. " + text);
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(done);
+      else done();
+      return;
+    }
+    if (action === "share") { downloadSendPdf(); return; }
+    const base = window.SA_NATIVE || location.protocol === "file:"
+      ? "https://simpleaccountz.com/print.html"
+      : location.origin + "/print.html";
+    const url = SA.printLink(withPrintPreview(SA.invoiceView(doc, bizName(), SA.taxName(countryCode, "en"), docLang(), appLocale())), base);
+    openTab(url);
+    showPull("Print " + (doc.number || "the invoice") + ".");
   }
 
   function openSend(id) {
@@ -3564,18 +3637,29 @@
   }
 
   function openBank(id) {
-    const link = links.find(item => item.id === id);
-    if (!link) return;
-    document.getElementById("bank-title").textContent = link.name;
-    document.getElementById("bank-kicker").textContent = link.kind === "Credit" ? "Balance owed" : "Available";
-    document.getElementById("bank-amount").textContent = SA.formatMoney(link.balanceMinor, link.currency);
-    document.getElementById("bank-mask").textContent = "•••• " + link.mask + " · updated today";
+    const row = id && typeof id === "object" ? id : null;
+    const link = row ? null : links.find(item => item.id === id);
+    const account = row || (link ? {
+      id: link.id, name: link.name, mask: link.mask, type: link.kind, kind: link.kind,
+      balanceMinor: link.balanceMinor, currency: link.currency, holder: link.holder
+    } : null);
+    if (!account) return;
+    const owed = /credit|loan|mortgage/i.test(String(account.type || account.kind || ""));
+    const title = document.getElementById("bank-title");
+    title.textContent = account.name || "Account";
+    title.setAttribute("data-no-i18n", "");
+    document.getElementById("bank-kicker").textContent = owed ? "Balance owed" : "Available";
+    document.getElementById("bank-amount").textContent = account.balanceMinor == null ? "\u2014" : SA.formatMoney(account.balanceMinor, account.currency || businessCurrency);
+    document.getElementById("bank-mask").textContent = [account.mask ? "\u2022\u2022\u2022\u2022 " + account.mask : "", account.where || ""].filter(Boolean).join(" \u00b7 ") || "Activity";
     const txns = document.getElementById("bank-txns");
     txns.innerHTML = "";
-    const rows = transactions
-      .filter(tx => tx.accountId === link.id)
-      .slice()
-      .sort((a, b) => (a.date < b.date ? 1 : -1));
+    const seen = {};
+    const pool = [];
+    [transactions, personalTransactions, businessTransactions].forEach((list) => {
+      (list || []).forEach((tx) => { if (tx && tx.id && !seen[tx.id]) { seen[tx.id] = true; pool.push(tx); } });
+    });
+    const rows = pool.filter((tx) => tx.accountId === account.id || (account.name && tx.bank === account.name))
+      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
     if (!rows.length) {
       const empty = document.createElement("div");
       empty.className = "doc";
@@ -3584,18 +3668,22 @@
       empty.querySelector(".sub").textContent = "Waiting for the first sync";
       txns.appendChild(empty);
     }
-    rows.forEach(tx => {
-      const line = document.createElement("div");
+    rows.forEach((tx) => {
+      const line = document.createElement("button");
+      line.type = "button";
       line.className = "doc";
       line.innerHTML = '<span class="name"></span><span class="amt"></span><span class="sub"></span>';
-      line.querySelector(".name").textContent = tx.name;
-      const sign = tx.kind === "out" || tx.kind === "refund" ? "−" : "+";
+      const name = line.querySelector(".name");
+      name.textContent = tx.name;
+      name.setAttribute("data-no-i18n", "");
+      const sign = tx.kind === "out" || tx.kind === "refund" ? "\u2212" : (tx.kind === "transfer" ? "" : "+");
       line.querySelector(".amt").textContent = sign + SA.formatMoney(tx.amountMinor, tx.currency);
-      const detail = tx.kind === "out" ? (tx.category || "Expense") : (tx.invoiceId ? "Matched deposit" : "Deposit");
-      line.querySelector(".sub").textContent = shortDate(tx.date) + " · " + detail;
+      const detail = tx.kind === "out" ? (tx.category || "Expense") : (tx.kind === "refund" ? "Refunds" : (tx.kind === "transfer" ? "Payouts" : (tx.invoiceId ? "Matched deposit" : "Deposit")));
+      line.querySelector(".sub").textContent = shortDate(tx.date) + " \u00b7 " + detail;
+      line.onclick = () => openBankLine(tx);
       txns.appendChild(line);
     });
-    if (link.id === "chk") {
+    if (account.id === "chk") {
       const askLink = document.createElement("button");
       askLink.className = "textlink";
       askLink.textContent = "Ask the assistant to match the deposit";
@@ -3603,6 +3691,13 @@
       txns.appendChild(askLink);
     }
     show("bank-detail");
+    if (LIVE && account.itemId && !account.fresh && !bankFullDone(account.itemId)) {
+      syncBanks(false, true).then((ok) => {
+        if (!ok) return;
+        const on = document.querySelector(".screen.on");
+        if (on && on.id === "bank-detail") openBank(Object.assign({}, account, { fresh: true }));
+      });
+    }
   }
 
   function linkInstitution(name, kind) {
@@ -3769,6 +3864,11 @@
     }
   }
 
+  function showPlatformBooks() {
+    const list = document.getElementById("plat-list");
+    if (list && list.scrollIntoView) list.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
   function renderPlatform() {
     const open = SA.outstandingByCurrency(docs);
     const field = businesses.find(business => business.id === "field");
@@ -3794,7 +3894,8 @@
       planNames[plan] + " " + SA.formatMoney(usdMonth.byPlan[plan] || 0, "USD")
     ).join(" · ") + " this month";
     visible.forEach(business => {
-      const row = document.createElement("div");
+      const row = document.createElement("button");
+      row.type = "button";
       row.className = "doc";
       row.innerHTML = '<span class="name"></span><span class="amt"></span><span class="sub"></span>';
       row.querySelector(".name").textContent = business.name;
@@ -3802,6 +3903,7 @@
       const sub = SA.SAMPLE_SUBSCRIPTIONS.find((item) => item.businessId === business.id);
       const planLabel = sub ? (planNames[sub.plan] || sub.plan) + (sub.cadence === "annual" ? " · annual" : "") : "No plan";
       row.querySelector(".sub").textContent = business.country + " · " + planLabel + " · open invoices";
+      row.onclick = () => showPull(business.name + " · " + business.country + " · " + planLabel + " · " + SA.formatMoney(business.openMinor, business.currency) + " open");
       list.appendChild(row);
     });
   }
@@ -3810,12 +3912,15 @@
     const list = document.getElementById("people-list");
     list.innerHTML = "";
     users.forEach(user => {
-      const row = document.createElement("div");
+      const roleText = user.role === "creator" ? "Creator · cannot be changed" : user.role === "platform_admin" ? "Platform admin" : "Member";
+      const canGrant = actor.role === "creator" && user.role === "member";
+      const row = document.createElement(canGrant ? "div" : "button");
+      if (!canGrant) row.type = "button";
       row.className = "doc";
       row.innerHTML = '<span class="name"></span><span class="amt"></span><span class="sub"></span>';
       row.querySelector(".name").textContent = user.name;
-      row.querySelector(".sub").textContent = user.role === "creator" ? "Creator · cannot be changed" : user.role === "platform_admin" ? "Platform admin" : "Member";
-      if (actor.role === "creator" && user.role === "member") {
+      row.querySelector(".sub").textContent = roleText;
+      if (canGrant) {
         const button = document.createElement("button");
         button.className = "pill small";
         button.textContent = "Make admin";
@@ -3823,6 +3928,7 @@
         row.querySelector(".amt").replaceWith(button);
       } else {
         row.querySelector(".amt").textContent = user.role === "creator" ? "Locked" : "";
+        row.onclick = () => showPull(user.name + " · " + roleText + ".");
       }
       list.appendChild(row);
     });
@@ -3852,10 +3958,10 @@
     device.classList.remove("flashing");
     void device.offsetWidth;
     device.classList.add("flashing");
-    const labels = { ios: "iOS", android: "Android", windows: "Windows", pc: "PC" };
+    const labels = { ios: "iOS", android: "Android", windows: "Windows", mac: "Mac", pc: "PC" };
     document.getElementById("status-shell").textContent = labels[shell];
     const chrome = document.getElementById("chrome-label");
-    if (shell === "pc") {
+    if (shell === "pc" || shell === "mac") {
       chrome.textContent = "";
       chrome.className = "url";
       chrome.textContent = "simpleaccountz.app";
@@ -3866,7 +3972,7 @@
     document.querySelectorAll("#shells button").forEach((button) => {
       button.className = button.dataset.shell === shell ? "pill small" : "pill-outline small";
     });
-    document.getElementById("shell-note").textContent = labels[shell] + " shows all " + SA.FEATURES.length + " features. iOS, Android, Windows, and PC stay in lockstep.";
+    document.getElementById("shell-note").textContent = labels[shell] + " shows all " + SA.FEATURES.length + " features. iOS, Android, Windows, Mac, and PC stay in lockstep.";
   }
 
   document.querySelectorAll(".dash .card").forEach((card) => {
@@ -4757,12 +4863,14 @@
       bills.appendChild(none);
     }
     f.bills.slice(0, 40).forEach((bill) => {
-      const row = document.createElement("div");
+      const row = document.createElement("button");
+      row.type = "button";
       row.className = "doc";
       row.innerHTML = '<span class="name"></span><span class="amt"></span><span class="sub"></span>';
       row.querySelector(".name").textContent = bill.name;
       row.querySelector(".amt").textContent = money(bill.minor);
       row.querySelector(".sub").textContent = shortDate(bill.date);
+      row.onclick = () => showPull(bill.name + " · " + money(bill.minor) + " · " + shortDate(bill.date) + ". This is a forecast. Nothing is paid from here.");
       bills.appendChild(row);
     });
   }
@@ -5592,9 +5700,12 @@
     if (saved) return saved;
     const langs = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || "en"];
     for (let i = 0; i < langs.length; i++) {
-      const code = String(langs[i] || "").toLowerCase().split("-")[0];
-      if (APP_LANGS[code]) return code;
+      const code = SA.shippedLanguage(langs[i]);
+      if (code && APP_LANGS[code]) return code;
     }
+    // A phone language we have not translated yet follows the country's language when that one is shipped.
+    const fromCountry = SA.shippedLanguage(SA.languageForCountry(countryCode));
+    if (fromCountry && APP_LANGS[fromCountry]) return fromCountry;
     return "en";
   }
 
@@ -6523,6 +6634,8 @@
     else if (action.op === "openCashFlow") openCashFlow("assistant");
     else if (action.op === "openSecurity") show("security");
     else if (action.op === "openPayroll") show("payroll");
+    else if (action.op === "openReconcile") openReconcile();
+    else if (action.op === "openJobs") show("jobs");
     else if (action.op === "runPayroll") openPayRun();
     else if (action.op === "newGoal") { openBudget("assistant"); const field = document.getElementById("bg-goal-name"); if (field) field.focus(); }
   }
@@ -6531,18 +6644,24 @@
   let insightKind = "profit";
   let insightPeriod = "month";
   let insightFrom = "money";
+  let insightFocus = "";
   const INSIGHT_TITLES = { in: "Money in", out: "Money out", profit: "Rough profit", forecast: "Next 30 days", tax: "Tax collected", clients: "Clients" };
 
   function openInsight(kind) {
     insightKind = INSIGHT_TITLES[kind] ? kind : "profit";
     const current = document.querySelector(".screen.on");
     insightFrom = current && current.id !== "insight" ? current.id : insightFrom;
-    insightPeriod = insightFrom === "reports" ? reportPeriod : moneyPeriod;
+    insightPeriod = insightFrom === "reports" ? reportPeriod : insightFrom === "taxes" ? taxPeriod : moneyPeriod;
     show("insight");
     renderInsight();
   }
 
   function backFromInsight() { show(insightFrom || "money"); }
+
+  function openCategoryExpenses(name) {
+    insightFocus = String(name || "");
+    openInsight("out");
+  }
 
   // A six-month chart: tap a month to read it.
   function drawChart(host, months, readId, pick) {
@@ -6583,6 +6702,43 @@
     });
   }
 
+  function openNamedAccount(name) {
+    const label = String(name || "").trim().slice(0, 80);
+    if (!label) { show("banks"); return; }
+    const link = links.find((item) => item.id === label || item.name === label);
+    if (link) { openBank(link.id); return; }
+    const owed = /credit|loan|mortgage/i.test(label);
+    openBank({ id: label, name: label, type: owed ? "loan" : "depository", currency: businessCurrency });
+  }
+
+  function openBankLine(tx) {
+    if (!tx) return;
+    if (tx.kind === "out") { openSavedExpense(tx); return; }
+    if (tx.invoiceId && docs.some((doc) => doc.id === tx.invoiceId)) { openDoc(tx.invoiceId); return; }
+    const named = docs.find((item) => item.type === "invoice" && tx.name && SA.clientKey(item.name) === SA.clientKey(tx.name));
+    if (named && tx.kind !== "out") { openDoc(named.id); return; }
+    showPull((tx.name || "This line") + " · " + SA.formatMoney(tx.amountMinor || 0, tx.currency || businessCurrency));
+  }
+
+  function openMoneyLine(tx) {
+    if (!tx) return;
+    if (tx.kind === "out") { openSavedExpense(tx); return; }
+    if (tx.accountId === "stripe" || tx.bank === "Stripe") { show("stripe"); return; }
+    if (tx.invoiceId) {
+      const doc = docs.find((item) => item.id === tx.invoiceId);
+      if (doc) { openDoc(doc.id); return; }
+    }
+    if (tx.accountId && tx.accountId !== "bank") {
+      const link = links.find((item) => item.id === tx.accountId);
+      if (link) { openBank(link.id); return; }
+    }
+    if (tx.bank) { openNamedAccount(tx.bank); return; }
+    if (tx.accountId === "bank" || (tx.id && String(tx.id).indexOf("bank-") === 0)) { show("banks"); return; }
+    const named = docs.find((item) => item.type === "invoice" && tx.name && SA.clientKey(item.name) === SA.clientKey(tx.name));
+    if (named) { openDoc(named.id); return; }
+    showPull((tx.name || "This line") + " · " + SA.formatMoney(tx.amountMinor || 0, tx.currency || businessCurrency));
+  }
+
   function txRows(host, list) {
     list.forEach((tx) => {
       const button = document.createElement("button");
@@ -6591,7 +6747,7 @@
       button.querySelector(".name").textContent = tx.name;
       button.querySelector(".amt").textContent = SA.formatMoney(tx.amountMinor, tx.currency);
       button.querySelector(".sub").textContent = shortDate(tx.date) + (tx.category ? " · " + tx.category : "");
-      if (tx.kind === "out") button.onclick = () => openSavedExpense(tx);
+      button.onclick = () => openMoneyLine(tx);
       host.appendChild(button);
     });
   }
@@ -6599,7 +6755,6 @@
   function renderInsight() {
     document.querySelectorAll("#in-period button").forEach((button) => {
       button.classList.toggle("on", button.dataset.period === insightPeriod);
-      button.onclick = () => { insightPeriod = button.dataset.period; renderInsight(); };
     });
     const b = SA.periodBreakdown(transactions, insightPeriod, SA.LEDGER_TODAY, businessCurrency, SA.planLimits(currentTier()).chartMonths);
     if (!b) return;
@@ -6635,7 +6790,14 @@
     } else if (kind === "in" || kind === "clients") {
       document.getElementById("in-amount").textContent = money(b.inMinor);
       label(kind === "clients" ? "Who paid you" : "Where it came from");
-      insightRows(body, b.byPayer.slice(0, 10), b.inMinor, null);
+      const paid = document.createElement("div");
+      paid.className = "in-list";
+      insightRows(body, b.byPayer.slice(0, 10), b.inMinor, (row) => {
+        paid.innerHTML = "";
+        txRows(paid, transactions.filter((tx) => tx.kind === "in" && tx.name === row.name && tx.currency === businessCurrency && tx.date >= b.start && tx.date <= b.end));
+        paid.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      });
+      body.appendChild(paid);
       if (!b.byPayer.length) note("No payments in this period yet.");
       label("Largest payments");
       txRows(body, b.biggestIn);
@@ -6646,12 +6808,19 @@
       label("By category · tap one to see its expenses");
       const list = document.createElement("div");
       list.className = "in-list";
+      const spentName = (tx) => tx.category || (tx.mileage ? "Mileage" : SA.guessCategory(tx.name)) || "Uncategorized";
       insightRows(body, b.byCategory, b.outMinor, (row) => {
         list.innerHTML = "";
-        txRows(list, expenses.filter((tx) => (tx.category || (tx.mileage ? "Mileage" : SA.guessCategory(tx.name)) || "Uncategorized") === row.name));
+        txRows(list, expenses.filter((tx) => spentName(tx) === row.name));
         list.scrollIntoView({ behavior: "smooth", block: "nearest" });
       });
       body.appendChild(list);
+      if (insightFocus) {
+        const name = insightFocus;
+        insightFocus = "";
+        list.innerHTML = "";
+        txRows(list, expenses.filter((tx) => spentName(tx) === name));
+      }
       if (!b.byCategory.length) note("No expenses in this period.");
       label("Largest expenses");
       txRows(body, b.biggestOut);
@@ -6675,6 +6844,7 @@
         button.querySelector(".name").textContent = doc.name + (doc.number ? " · " + doc.number : "");
         button.querySelector(".amt").textContent = SA.formatMoney(SA.balanceOf(doc), doc.currency);
         button.querySelector(".sub").textContent = doc.due ? "Due " + shortDate(doc.due) : "No due date";
+        button.onclick = () => openDoc(doc.id);
         body.appendChild(button);
       });
       if (!open.length) note("No open invoices.");
@@ -6684,7 +6854,7 @@
   // ---- Ask about your books, and the assistant's own checks ----
   function bookState() {
     return { transactions, docs, today: SA.LEDGER_TODAY, currency: businessCurrency, bankItems: (bankState && bankState.items) || [], kind: accountKind, budget: budgetNow(),
-      account: { signedIn: !!sync.signedIn, totpEnabled: !!sync.totpEnabled, recoverySaved: recoverySaved() }, payroll: { people: payPeople, runs: payRuns } };
+      account: { signedIn: !!sync.signedIn, totpEnabled: !!sync.totpEnabled, recoverySaved: recoverySaved() }, payroll: { people: payPeople, runs: payRuns }, jobs };
   }
 
   // Whether the person has saved their recovery QR on this device (remembered once they open it).
@@ -6893,11 +7063,13 @@
       list.appendChild(empty);
     } else {
       packet.categories.forEach((row) => {
-        const line = document.createElement("div");
+        const line = document.createElement("button");
+        line.type = "button";
         line.className = "doc";
         line.innerHTML = '<span class="name"></span><span class="amt"></span>';
         line.querySelector(".name").textContent = row.category;
         line.querySelector(".amt").textContent = SA.formatMoney(row.amountMinor, businessCurrency);
+        line.onclick = () => openCategoryExpenses(row.category);
         list.appendChild(line);
       });
     }
@@ -9001,7 +9173,13 @@
     applyBooksState(saved);
     window.addEventListener("resize", fitLiveShell);
     if ("serviceWorker" in navigator && !window.SA_NATIVE) {
-      navigator.serviceWorker.register("sw.js").catch(() => {});
+      const hadController = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (!hadController || DEMO || appUpdateState === "reloaded") return;
+        appUpdateState = "reloaded";
+        location.reload();
+      });
+      navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
     }
     bindNativeBack();
     startLanguage();
@@ -9021,6 +9199,10 @@
     window.addEventListener("online", () => syncNow(false));
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState !== "visible") return;
+      SA.LEDGER_TODAY = SA.todayIso();
+      docs = SA.refreshStatuses(docs, SA.LEDGER_TODAY);
+      try { renderHome(); } catch (error) {}
+      adoptAppUpdate();
       syncNow(false);
       if (bankPending()) finishBank(false);
       else syncBanks(false);
@@ -9033,6 +9215,42 @@
     // finished here on load, not only when an already-open page becomes visible again.
     if (sync.signedIn) setTimeout(() => { refreshProfile(); syncNow(false); loadBanks().then(() => (bankPending() ? finishBank(false) : syncBanks(false))); loadNotifyPrefs().then(maybeAskUpdates); registerPush(); reportDevice(false); }, 0);
     loadStripeConfig().then(() => { if (/^#stripe=/.test(location.hash || "")) handleStripeReturn(); else refreshStripe(false); });
+    const capApp = window.SA_NATIVE && window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+    if (capApp && capApp.addListener) {
+      capApp.addListener("appStateChange", (state) => {
+        if (!state || !state.isActive) return;
+        SA.LEDGER_TODAY = SA.todayIso();
+        docs = SA.refreshStatuses(docs, SA.LEDGER_TODAY);
+        try { renderHome(); } catch (error) {}
+        adoptAppUpdate();
+        syncNow(false);
+        if (bankPending()) finishBank(false);
+        else syncBanks(false);
+      });
+    }
+    window.addEventListener("pageshow", (event) => {
+      if (!event.persisted) { adoptAppUpdate(); return; }
+      SA.LEDGER_TODAY = SA.todayIso();
+      docs = SA.refreshStatuses(docs, SA.LEDGER_TODAY);
+      try { renderHome(); } catch (error) {}
+      adoptAppUpdate();
+      syncNow(false);
+      loadBanks().then(() => { if (bankPending()) finishBank(false); else syncBanks(false); });
+    });
+    adoptAppUpdate();
+  }
+
+  // A newer copy of the app takes over when this page is opened again. The first
+  // visit does not reload; only a copy that replaces one already running does.
+  let appUpdateState = "";
+  function adoptAppUpdate() {
+    if (appUpdateState === "reloaded" || !("serviceWorker" in navigator) || window.SA_NATIVE) return;
+    navigator.serviceWorker.getRegistration().then((reg) => {
+      if (reg && reg.update) reg.update().catch(() => {});
+      if (!reg || !reg.waiting || !navigator.serviceWorker.controller) return;
+      appUpdateState = "reloaded";
+      reg.waiting.postMessage({ type: "skipWaiting" });
+    }).catch(() => {});
   }
 
   function applyBooksState(saved) {
@@ -9197,7 +9415,13 @@
       row.querySelector(".sub").textContent = whenText(item.at);
       row.onclick = () => {
         markActivityRead();
-        if (item.docId && docs.some((doc) => doc.id === item.docId)) openDoc(item.docId);
+        if (item.docId && docs.some((doc) => doc.id === item.docId)) { openDoc(item.docId); return; }
+        if (item.account) { openNamedAccount(item.account); return; }
+        if (item.kind === "check_cleared" || item.kind === "deposit" || item.kind === "bill_paid" || item.kind === "payment_cleared" || item.kind === "match") {
+          show("banks");
+          return;
+        }
+        showPull(item.text);
       };
       list.appendChild(row);
     });
@@ -9499,6 +9723,41 @@
   const BANK_PENDING_KEY = "simpleaccountz.banklink.v1";
   let bankState = { configured: false, items: [], loaded: false };
 
+  const BANK_FULL_KEY = "simpleaccountz.bankfull.v1";
+  function bankFullDone(id, mark) {
+    let ids = [];
+    try { ids = JSON.parse(localStorage.getItem(BANK_FULL_KEY) || "[]"); } catch (error) { ids = []; }
+    if (!Array.isArray(ids)) ids = [];
+    if (mark && id && ids.indexOf(id) === -1) {
+      ids.push(id);
+      try { localStorage.setItem(BANK_FULL_KEY, JSON.stringify(ids.slice(-40))); } catch (error) {}
+    }
+    return !!(id && ids.indexOf(id) !== -1);
+  }
+
+  function safeReturn() {
+    try {
+      const url = new URL(location.href);
+      const origin = url.origin && url.origin !== "null" ? url.origin : (url.protocol + "//" + url.host);
+      const ok = origin === "https://simpleaccountz.com" || origin === "https://www.simpleaccountz.com" || origin === "https://localhost" || origin === "capacitor://localhost";
+      if (!ok) return "https://simpleaccountz.com/app.html";
+      return origin + url.pathname + url.search;
+    } catch (error) {
+      return "https://simpleaccountz.com/app.html";
+    }
+  }
+
+  // The bank and the ID check only ever open on Plaid. A bad reply cannot send the person elsewhere.
+  function bankOpenUrl(url) {
+    try {
+      const parsed = new URL(String(url || ""));
+      const host = parsed.hostname.toLowerCase();
+      return parsed.protocol === "https:" && (host === "plaid.com" || host.endsWith(".plaid.com"));
+    } catch (error) {
+      return false;
+    }
+  }
+
   function bankPending(value) {
     try {
       if (value === undefined) return localStorage.getItem(BANK_PENDING_KEY) || "";
@@ -9533,14 +9792,14 @@
       return;
     }
     setBankState("Opening your bank…");
-    const made = await call("POST", "/api/bank/link", { returnTo: location.href.split("#")[0] });
+    const made = await call("POST", "/api/bank/link", { returnTo: safeReturn() });
     if (made.status === 401) { signedOutByServer(); renderAccount(); return; }
     if (made.status === 403) { setBankState("Verify your identity first. Banking needs a one-time ID check."); show("account"); renderAccount(); return; }
     if (made.status === 200 && made.body && made.body.configured === false) {
       setBankState("Bank linking is not switched on yet for this app.");
       return;
     }
-    if (made.status !== 200 || !made.body || !made.body.url) {
+    if (made.status !== 200 || !made.body || !made.body.url || !bankOpenUrl(made.body.url)) {
       setBankState("Could not reach your bank just now. Try again in a minute.");
       return;
     }
@@ -9588,17 +9847,23 @@
   }
 
   // Pulls cleared activity and turns it into feed entries and notifications.
-  async function syncBanks(manual) {
-    if (!LIVE || !sync.signedIn || !bankState.configured || !bankState.items.length) return;
+  async function syncBanks(manual, full) {
+    if (!LIVE || !sync.signedIn) return false;
+    if (!bankState.loaded) await loadBanks();
+    if (!bankState.configured || !bankState.items.length) return false;
     if (manual) setBankState("Checking for new activity…");
-    const got = await call("POST", "/api/bank/sync", {});
-    if (got.status === 401) { signedOutByServer(); renderAccount(); return; }
-    if (got.status !== 200 || !got.body) { setBankState("Could not reach your bank just now."); return; }
+    const got = await call("POST", "/api/bank/sync", full ? { a: 1 } : {});
+    if (got.status === 401) { signedOutByServer(); renderAccount(); return false; }
+    if (got.status !== 200 || !got.body) { setBankState("Could not reach your bank just now."); return false; }
     if (got.body.items) bankState.items = got.body.items;
     const added = window.SA_BANK_EVENTS(got.body.events || []);
+    if (full && got.body.f) (bankState.items || []).forEach((item) => bankFullDone(item.itemId, true));
     renderBankLinks();
+    try { renderBalances(); } catch (error) {}
+    try { renderHome(); } catch (error) {}
     setBankState(got.body.skipped ? "Just checked. Try again in a moment." : (added || !manual ? "" : "Nothing new since last time."));
     if (added) showPull(added === 1 ? "1 new thing from your bank." : added + " new things from your bank.");
+    return !got.body.skipped;
   }
 
   async function unlinkBank(itemId, name) {
@@ -9607,6 +9872,8 @@
     if (gone.status === 200 && gone.body) {
       bankState.items = gone.body.items || [];
       renderBankLinks();
+      try { renderBalances(); } catch (error) {}
+      try { renderHome(); } catch (error) {}
       showPull(name + " is unlinked.");
     }
   }
@@ -9646,13 +9913,20 @@
       head.textContent = item.institution || "Bank";
       list.appendChild(head);
       (item.accounts || []).forEach((account) => {
-        const row = document.createElement("div");
+        const row = document.createElement("button");
+        row.type = "button";
         row.className = "doc";
         row.innerHTML = '<span class="name"></span><span class="amt"></span><span class="sub"></span>';
         row.querySelector(".name").textContent = account.name;
+        row.querySelector(".name").setAttribute("data-no-i18n", "");
         row.querySelector(".amt").textContent = account.balanceMinor == null
           ? "" : SA.formatMoney(account.balanceMinor, account.currency || businessCurrency);
         row.querySelector(".sub").textContent = [account.type, account.mask ? "•••• " + account.mask : ""].filter(Boolean).join(" · ");
+        row.onclick = () => openBank({
+          id: account.id, itemId: item.itemId, name: account.name, mask: account.mask, type: account.type,
+          balanceMinor: account.balanceMinor, currency: account.currency || businessCurrency,
+          where: item.institution || "Bank", holder: (bankHolders()[item.itemId] || accountKind)
+        });
         list.appendChild(row);
       });
       const off = document.createElement("button");
@@ -9671,13 +9945,13 @@
     if (LIVE && bankState && bankState.items && bankState.items.length) {
       const holders = bankHolders();
       bankState.items.forEach((item) => (item.accounts || []).forEach((a) => rows.push({
-        name: a.name, mask: a.mask, type: a.type || "", balanceMinor: a.balanceMinor, currency: a.currency || businessCurrency,
+        id: a.id, itemId: item.itemId, name: a.name, mask: a.mask, type: a.type || "", balanceMinor: a.balanceMinor, currency: a.currency || businessCurrency,
         where: item.institution || "Bank", holder: holders[item.itemId] || accountKind
       })));
       return rows;
     }
     if (LIVE && !DEMO) return rows;
-    businessLinks.concat(personalLinks).forEach((l) => rows.push({ name: l.name, mask: l.mask, type: l.kind, balanceMinor: l.balanceMinor, currency: l.currency, where: "", holder: l.holder }));
+    businessLinks.concat(personalLinks).forEach((l) => rows.push({ id: l.id, name: l.name, mask: l.mask, type: l.kind, balanceMinor: l.balanceMinor, currency: l.currency, where: "", holder: l.holder }));
     return rows;
   }
 
@@ -9700,8 +9974,10 @@
       }
       big.textContent = SA.formatMoney(totals[main] || 0, main);
       rows.forEach((r) => {
-        const row = document.createElement("div");
+        const row = document.createElement("button");
+        row.type = "button";
         row.className = "acct-row" + (owed(r) ? " owed" : "");
+        row.onclick = (event) => { event.stopPropagation(); openBank(r); };
         const left = document.createElement("span");
         const name = document.createElement("b");
         name.textContent = r.name;
@@ -9778,11 +10054,152 @@
   // The person signs in on Stripe's own page. A random key in their synced books proves who is
   // asking, so the books must reach the sync server before Stripe opens.
   let stripeConfig = null;
+  let stripeView = { focus: "all", month: "" };
   let stripeBusy = false;
   let stripePending = false;
   let stripeCheckedAt = 0;
   const payLinkCache = new Map();
   function stripeReady() { return !!(stripeConfig && stripeConfig.ready); }
+
+  // Stripe's connect and pay pages are only the helper's own links. Anything else is refused.
+  function stripeHosted(url, path) {
+    try {
+      const parsed = new URL(String(url || ""));
+      const helper = new URL(HELPERS_URL);
+      if (parsed.protocol !== "https:" || parsed.origin !== helper.origin || parsed.pathname !== path) return false;
+      if (path === "/stripe/go") return !!parsed.searchParams.get("s");
+      if (path === "/stripe/pay") return !!parsed.searchParams.get("t");
+      return false;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function paintStripeChart(host, months, currency) {
+    if (!host) return;
+    host.innerHTML = "";
+    const top = Math.max(1, Math.max.apply(null, months.map((m) => Math.max(m.inMinor, m.outMinor))));
+    months.forEach((m) => {
+      const col = document.createElement("button");
+      col.type = "button";
+      col.className = "col" + (stripeView.month === m.key ? " on" : "");
+      col.setAttribute("aria-label", m.label);
+      col.innerHTML = '<span class="pair"><i class="b-in"></i><i class="b-out"></i></span><span class="lab"></span>';
+      col.querySelector(".b-in").style.height = Math.max(1, Math.round(m.inMinor / top * 100)) + "%";
+      col.querySelector(".b-out").style.height = Math.max(1, Math.round(m.outMinor / top * 100)) + "%";
+      col.querySelector(".lab").textContent = m.label;
+      col.onclick = () => {
+        stripeView.month = stripeView.month === m.key ? "" : m.key;
+        renderStripeDash();
+      };
+      host.appendChild(col);
+    });
+    const read = document.getElementById("stripe-read");
+    if (!read) return;
+    const chosen = months.find((m) => m.key === stripeView.month) || months[months.length - 1];
+    read.textContent = chosen.label + ": " + SA.formatMoney(chosen.inMinor, currency) + " in · " + SA.formatMoney(chosen.outMinor, currency) + " out · " + SA.formatMoney(chosen.profitMinor, currency) + " net";
+  }
+
+  function openStripeLine(row) {
+    const pools = [transactions, businessTransactions, personalTransactions];
+    let found = null;
+    pools.forEach((list) => { if (!found && list) found = list.find((tx) => tx.id === row.id); });
+    if (found && found.kind === "out") { openSavedExpense(found); return; }
+    if (found && found.invoiceId && docs.some((doc) => doc.id === found.invoiceId)) { openDoc(found.invoiceId); return; }
+    showPull((row.name || "Stripe") + " · " + SA.formatMoney(row.amountMinor, row.currency) + " · " + shortDate(row.date));
+  }
+
+  function renderStripeDash() {
+    const cards = document.getElementById("stripe-cards");
+    const linesHost = document.getElementById("stripe-lines");
+    if (!cards || !linesHost) return;
+    const liveBooks = accountKind === "business" ? transactions : businessTransactions;
+    let dash = SA.stripeDashboard(liveBooks, stripeState.payouts, SA.LEDGER_TODAY, businessCurrency);
+    const empty = !dash.collected && !dash.fees && !dash.refunds && !dash.payoutMinor;
+    if (!LIVE && empty) {
+      dash = SA.stripeDashboard([
+        { id: "stripe-demo-a", kind: "in", amountMinor: 180000, currency: "USD", date: "2026-09-12", name: "Pine & Harbor", accountId: "stripe", bank: "Stripe" },
+        { id: "stripe-fee-demo-a", kind: "out", amountMinor: 5400, currency: "USD", date: "2026-09-12", name: "Stripe fees", accountId: "stripe", bank: "Stripe" },
+        { id: "stripe-demo-b", kind: "in", amountMinor: 32000, currency: "USD", date: "2026-11-04", name: "Oak Street HOA", accountId: "stripe", bank: "Stripe" },
+        { id: "stripe-fee-demo-b", kind: "out", amountMinor: 960, currency: "USD", date: "2026-11-04", name: "Stripe fees", accountId: "stripe", bank: "Stripe" },
+        { id: "stripe-demo-c", kind: "refund", amountMinor: 6400, currency: "USD", date: "2026-11-18", name: "Pine & Harbor", accountId: "stripe", bank: "Stripe" }
+      ], [
+        { id: "txn_demo_p", amountMinor: 174600, currency: "USD", date: "2026-09-15" },
+        { id: "txn_demo_q", amountMinor: 25600, currency: "USD", date: "2026-11-06" }
+      ], SA.LEDGER_TODAY, "USD");
+      dash.sample = true;
+    }
+    const sample = document.getElementById("stripe-sample");
+    if (sample) {
+      sample.hidden = !dash.sample;
+      sample.textContent = dash.sample ? "Sample figures, until Stripe is connected." : "";
+    }
+    const specs = [
+      ["payment", "Collected", dash.collected],
+      ["fee", "Fees", dash.fees],
+      ["refund", "Refunds", dash.refunds],
+      ["net", "Net", dash.net],
+      ["payout", "Payouts", dash.payoutMinor]
+    ];
+    cards.innerHTML = "";
+    specs.forEach((spec) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "card" + (stripeView.focus === spec[0] ? " on" : "");
+      button.setAttribute("aria-pressed", stripeView.focus === spec[0] ? "true" : "false");
+      button.innerHTML = '<span class="note"></span><strong></strong>';
+      button.querySelector(".note").textContent = spec[1];
+      const amount = button.querySelector("strong");
+      amount.textContent = SA.formatMoney(spec[2], dash.currency);
+      amount.setAttribute("data-no-i18n", "");
+      button.onclick = () => {
+        stripeView.focus = stripeView.focus === spec[0] ? "all" : spec[0];
+        renderStripeDash();
+      };
+      cards.appendChild(button);
+    });
+    paintStripeChart(document.getElementById("stripe-chart"), dash.months, dash.currency);
+    const month = stripeView.month;
+    const focus = stripeView.focus || "all";
+    const money = dash.lines.filter((row) => !month || String(row.date).slice(0, 7) === month);
+    const pays = dash.payouts.filter((row) => !month || String(row.date).slice(0, 7) === month);
+    let rows = money.concat(pays);
+    if (focus === "payment" || focus === "fee" || focus === "refund") rows = money.filter((row) => row.focus === focus);
+    else if (focus === "net") rows = money;
+    else if (focus === "payout") rows = pays;
+    rows = rows.slice().sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+    linesHost.innerHTML = "";
+    if (!rows.length) {
+      const emptyRow = document.createElement("div");
+      emptyRow.className = "doc";
+      emptyRow.innerHTML = '<span class="name"></span><span class="sub"></span>';
+      emptyRow.querySelector(".name").textContent = "No transactions yet";
+      emptyRow.querySelector(".sub").textContent = "Waiting for the first sync";
+      linesHost.appendChild(emptyRow);
+      return;
+    }
+    const words = { payment: "Payments", fee: "Fees", refund: "Refunds", payout: "Payouts" };
+    rows.forEach((row) => {
+      const line = document.createElement("button");
+      line.type = "button";
+      line.className = "doc";
+      line.innerHTML = '<span class="name"></span><span class="amt"></span><span class="sub"></span>';
+      const name = line.querySelector(".name");
+      name.textContent = row.name || "Stripe";
+      name.setAttribute("data-no-i18n", "");
+      const amt = line.querySelector(".amt");
+      const sign = row.focus === "fee" || row.focus === "refund" ? "\u2212" : (row.focus === "payout" ? "" : "+");
+      amt.textContent = sign + SA.formatMoney(row.amountMinor, row.currency);
+      amt.setAttribute("data-no-i18n", "");
+      const sub = line.querySelector(".sub");
+      sub.appendChild(document.createTextNode(shortDate(row.date) + " \u00b7 "));
+      const kind = document.createElement("span");
+      kind.textContent = words[row.focus] || "Payments";
+      sub.appendChild(kind);
+      line.onclick = () => openStripeLine(row);
+      linesHost.appendChild(line);
+    });
+  }
 
   function loadStripeConfig() {
     if (!LIVE) return Promise.resolve();
@@ -9819,6 +10236,7 @@
     document.getElementById("stripe-on").hidden = !on;
     document.getElementById("stripe-paylinks").checked = stripeState.payLinks;
     document.getElementById("stripe-import").disabled = stripeBusy;
+    renderStripeDash();
   }
 
   function openStripe() {
@@ -9860,7 +10278,7 @@
       if (sync.dirty) { stop("Your books could not sync, so Stripe cannot be linked yet. Check your connection and try again."); return; }
       const got = await stripeAsk("start", { back: window.SA_NATIVE ? "app" : "web" });
       const url = got.status === 200 && got.body ? String(got.body.url || "") : "";
-      if (!/^https:\/\/\S+$/.test(url)) { stop("Stripe could not be opened. Try again in a minute."); return; }
+      if (!stripeHosted(url, "/stripe/go")) { stop("Stripe could not be opened. Try again in a minute."); return; }
       stripePending = true;
       if (nativeBrowser) plugins.Browser.open({ url }).catch(() => { window.location.href = url; });
       else if (gate) gate.location.href = url;
@@ -9947,7 +10365,7 @@
     if (!payLinkCache.has(key)) {
       payLinkCache.set(key, stripeAsk("paylink", { doc: { id: doc.id, number: doc.number || "", amountMinor: owed, currency: doc.currency } }).then((got) => {
         const url = got.status === 200 && got.body ? String(got.body.url || "") : "";
-        if (!/^https:\/\/\S+$/.test(url)) { payLinkCache.delete(key); return ""; }
+        if (!stripeHosted(url, "/stripe/pay")) { payLinkCache.delete(key); return ""; }
         return url;
       }));
     }
@@ -10580,7 +10998,7 @@
   async function startIdentity() {
     if (!sync.signedIn) { show("account"); return; }
     if (!idState.hasDetails) { openDetails(); el("dt-msg").textContent = "Add your details first. The ID check compares them with your license."; return; }
-    const made = await call("POST", "/api/identity/start", { returnTo: location.href.split("#")[0] });
+    const made = await call("POST", "/api/identity/start", { returnTo: safeReturn() });
     if (made.status === 401) { signedOutByServer(); renderAccount(); return; }
     if (made.status === 200 && made.body && made.body.configured === false) { el("acct-msg").textContent = "Identity checks are not switched on yet. Banking stays locked until they are."; return; }
     if (made.status === 200 && made.body && made.body.verified) { await refreshProfile(); renderAccount(); return; }
@@ -10590,7 +11008,7 @@
       el("acct-msg").textContent = "Thanks. A person at Simple Accountz will check your details by hand. Banking unlocks here as soon as you are approved.";
       return;
     }
-    if (made.status !== 200 || !made.body || !made.body.url) { el("acct-msg").textContent = "Could not start the ID check just now. Try again in a minute."; return; }
+    if (made.status !== 200 || !made.body || !made.body.url || !bankOpenUrl(made.body.url)) { el("acct-msg").textContent = "Could not start the ID check just now. Try again in a minute."; return; }
     try { localStorage.setItem(ID_PENDING_KEY, "1"); } catch (error) {}
     const plugins = window.Capacitor && window.Capacitor.Plugins;
     if (window.SA_NATIVE && plugins && plugins.Browser) plugins.Browser.open({ url: made.body.url }).catch(() => { window.location.href = made.body.url; });
@@ -11139,7 +11557,13 @@
 
   let liveShell = "";
   function fitLiveShell() {
-    const want = window.innerWidth >= 900 ? "pc" : "ios";
+    const ua = navigator.userAgent || "";
+    let want = "ios";
+    if (window.SA_NATIVE) want = /android/i.test(ua) ? "android" : "ios";
+    else if (window.innerWidth < 900) want = /android/i.test(ua) ? "android" : "ios";
+    else if (/Windows/i.test(ua)) want = "windows";
+    else if (/Mac/i.test(ua)) want = "mac";
+    else want = "pc";
     if (want === liveShell) return;
     liveShell = want;
     setShell(want);
@@ -12334,7 +12758,10 @@
     const tiles = host.querySelector(".tiles");
     const svg = host.querySelector("svg");
     const st = { zoom: 15, cx: 0, cy: 0, route: [], hi: [], me: null, live: false, here: null, start: null, end: null, pins: [], onPin: null, follow: true, imgs: {} };
-    const size = () => ({ w: host.clientWidth || 320, h: host.clientHeight || 240 });
+    const size = () => {
+      const w = host.clientWidth, h = host.clientHeight;
+      return { w: w || 320, h: h || 240, ready: w > 0 && h > 0 };
+    };
     function setCenter(lat, lon) { const w = SA.mapWorld(lat, lon, st.zoom); st.cx = w.x; st.cy = w.y; }
     function centerLatLon() { return SA.mapLatLon(st.cx, st.cy, st.zoom); }
     function toScreen(lat, lon) {
@@ -12343,6 +12770,7 @@
     }
     function draw() {
       const box = size();
+      if (!box.ready) return;
       const left = st.cx - box.w / 2, top = st.cy - box.h / 2, count = Math.pow(2, st.zoom);
       const want = {};
       for (let ty = Math.floor(top / 256); ty <= Math.floor((top + box.h) / 256); ty++) {
@@ -12410,6 +12838,7 @@
     }
     function zoomTo(z, px, py) {
       const box = size();
+      if (!box.ready) return;
       const next = Math.max(2, Math.min(19, z));
       if (next === st.zoom) return;
       const ax = px == null ? box.w / 2 : px, ay = py == null ? box.h / 2 : py;
@@ -12422,8 +12851,9 @@
       draw();
     }
     function fit(only) {
-      const points = only || [].concat.apply([], st.route).concat([st.here, st.start, st.end].filter(Boolean).concat(st.pins).map((p) => [p.lat, p.lon]));
       const box = size();
+      if (!box.ready) return false;
+      const points = only || [].concat.apply([], st.route).concat([st.here, st.start, st.end].filter(Boolean).concat(st.pins).map((p) => [p.lat, p.lon]));
       const view = SA.fitMap(points, box.w, box.h, 40, 17);
       if (!view) return false;
       st.zoom = view.zoom;
@@ -12543,7 +12973,7 @@
         st.onPin = typeof data.onPin === "function" ? data.onPin : null;
         st.hi = (Array.isArray(data.hi) ? data.hi : []).filter((seg) => Array.isArray(seg) && seg.length)
           .map((seg) => seg.filter((pt) => Array.isArray(pt) && Number.isFinite(pt[0]) && Number.isFinite(pt[1])));
-        if (!st.placed) { st.placed = fit(); return; }
+        if (!st.placed) { st.placed = !!fit(); if (st.placed) return; }
         if (st.follow && st.here) setCenter(st.here.lat, st.here.lon);
         draw();
       },
@@ -12565,7 +12995,11 @@
       state: st,
       center: centerLatLon
     };
-    window.addEventListener("resize", () => draw());
+    window.addEventListener("resize", () => { if (!st.placed) st.placed = !!fit(); else draw(); });
+    if (typeof ResizeObserver === "function") {
+      const watchSize = new ResizeObserver(() => { if (!st.placed) st.placed = !!fit(); else draw(); });
+      watchSize.observe(host);
+    }
     host._map = api;
     return api;
   }
@@ -12829,8 +13263,11 @@
   function drawRoute(svg, route) {
     if (!svg) return;
     const ns = "http://www.w3.org/2000/svg";
-    const box = svg.viewBox.baseVal;
-    const W = box.width || 320, H = box.height || 140;
+    // Read the viewBox attribute. baseVal is 0 until the svg is on screen, and a
+    // 140-tall fallback clips the path out of the 96-tall list.
+    const parts = String(svg.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+    const W = parts.length === 4 && parts[2] > 0 ? parts[2] : 320;
+    const H = parts.length === 4 && parts[3] > 0 ? parts[3] : 96;
     let fit = SA.routePaths(route, W, H, 12);
     while (svg.firstChild) svg.removeChild(svg.firstChild);
     svg.hidden = !fit.paths.length;
@@ -12905,16 +13342,16 @@
       const to = tx.mileage.to || SA.placeText(tx.mileage.end);
       sub.textContent = tx.date + (from ? " · from " + from : "") + (to ? " to " + to : "");
       row.appendChild(sub);
+      let routeSvg = null;
       if (tx.mileage.route && tx.mileage.route.length) {
-        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-        svg.setAttribute("class", "route-svg");
-        svg.setAttribute("viewBox", "0 0 320 96");
-        svg.setAttribute("role", "img");
-        svg.setAttribute("aria-label", "Map of this drive");
-        row.appendChild(svg);
-        drawRoute(svg, tx.mileage.route);
-        svg.style.cursor = "pointer";
-        svg.addEventListener("click", () => openDriveView(tx));
+        routeSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        routeSvg.setAttribute("class", "route-svg");
+        routeSvg.setAttribute("viewBox", "0 0 320 96");
+        routeSvg.setAttribute("role", "img");
+        routeSvg.setAttribute("aria-label", "Map of this drive");
+        routeSvg.style.cursor = "pointer";
+        routeSvg.addEventListener("click", () => openDriveView(tx));
+        row.appendChild(routeSvg);
       }
       if (tx.mileage.start || tx.mileage.end || (tx.mileage.route && tx.mileage.route.length)) {
         const open = document.createElement("button");
@@ -12924,7 +13361,114 @@
         row.appendChild(open);
       }
       list.appendChild(row);
+      if (routeSvg) drawRoute(routeSvg, tx.mileage.route);
     });
+  }
+
+  // Match the books to a bank statement. Ticking a line does not pay it or move it.
+  let reconCleared = {};
+
+  function openReconcile() {
+    reconCleared = {};
+    show("reconcile");
+    const opening = document.getElementById("recon-open");
+    if (opening && !opening.value) {
+      try { opening.value = localStorage.getItem("simpleaccountz.reconopen." + accountKind) || ""; } catch (error) {}
+    }
+    renderReconcile();
+  }
+
+  function signedMinor(text) {
+    const exponent = SA.CURRENCIES[businessCurrency] ? SA.CURRENCIES[businessCurrency].exponent : 2;
+    const raw = String(text || "").trim();
+    const neg = raw.charAt(0) === "-";
+    const parsed = SA.parseDecimalToScale(neg ? raw.slice(1) : raw, exponent);
+    if (!parsed.ok) return { ok: false, value: 0 };
+    return { ok: true, value: neg ? -parsed.value : parsed.value };
+  }
+
+  function reconcilePick() {
+    const statement = signedMinor((document.getElementById("recon-balance") || {}).value || "");
+    const opening = signedMinor((document.getElementById("recon-open") || {}).value || "0");
+    return SA.reconcileStatement(transactions, statement.ok ? statement.value : 0, opening.ok ? opening.value : 0, Object.keys(reconCleared), businessCurrency);
+  }
+
+  function renderReconcile() {
+    const made = reconcilePick();
+    const list = document.getElementById("recon-list");
+    const diff = document.getElementById("recon-diff");
+    const state = document.getElementById("recon-state");
+    if (!list || !diff || !state) return;
+    const typed = String((document.getElementById("recon-balance") || {}).value || "").trim() !== "";
+    list.textContent = "";
+    made.lines.slice(0, 200).forEach((line) => {
+      const row = document.createElement("label");
+      row.className = "set-row";
+      row.setAttribute("data-no-i18n", "");
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = !!line.cleared;
+      box.onchange = () => toggleReconcileLine(line.id);
+      const name = document.createElement("span");
+      name.className = "name";
+      name.textContent = line.name || (line.kind === "in" ? "Money in" : "Money out");
+      const sub = document.createElement("span");
+      sub.className = "sub";
+      sub.textContent = [line.date, (line.kind === "in" ? "" : "\u2212") + SA.formatMoney(line.amountMinor, businessCurrency)].filter(Boolean).join(" \u00b7 ");
+      row.appendChild(box);
+      row.appendChild(name);
+      row.appendChild(sub);
+      list.appendChild(row);
+    });
+    if (!made.lines.length) {
+      const empty = document.createElement("p");
+      empty.className = "note";
+      empty.textContent = "Nothing is waiting to be matched. New payments and expenses show up here.";
+      list.appendChild(empty);
+    }
+    if (!typed) {
+      diff.textContent = "Type the ending balance printed on your statement, then tick each line that is on it.";
+      state.textContent = "Not matched yet";
+    } else if (made.balanced) {
+      diff.textContent = "The difference is " + SA.formatMoney(0, businessCurrency) + ". These lines match the statement.";
+      state.textContent = "Matched";
+    } else if (made.differenceMinor > 0) {
+      diff.textContent = "Difference " + SA.formatMoney(made.differenceMinor, businessCurrency) + " still to find in the books.";
+      state.textContent = "Not matched yet";
+    } else {
+      diff.textContent = "Difference " + SA.formatMoney(-made.differenceMinor, businessCurrency) + " more in the books than on the statement.";
+      state.textContent = "Not matched yet";
+    }
+  }
+
+  function toggleReconcileLine(id) {
+    if (reconCleared[id]) delete reconCleared[id];
+    else reconCleared[id] = true;
+    renderReconcile();
+  }
+
+  function saveReconcile() {
+    const typed = String((document.getElementById("recon-balance") || {}).value || "").trim() !== "";
+    const made = reconcilePick();
+    if (!typed || !made.balanced) {
+      showPull("The difference is not zero yet, so nothing was marked.");
+      renderReconcile();
+      return;
+    }
+    const day = SA.LEDGER_TODAY;
+    const ids = {};
+    made.lines.forEach((line) => { if (line.cleared) ids[line.id] = true; });
+    transactions = transactions.map((tx) => ids[tx.id] ? Object.assign({}, tx, { reconciled: day }) : tx);
+    reconCleared = {};
+    try { localStorage.setItem("simpleaccountz.reconopen." + accountKind, (document.getElementById("recon-balance") || {}).value.trim()); } catch (error) {}
+    const opening = document.getElementById("recon-open");
+    if (opening) opening.value = (document.getElementById("recon-balance") || {}).value.trim();
+    const balance = document.getElementById("recon-balance");
+    if (balance) balance.value = "";
+    saveBooks();
+    renderAll();
+    showPull("Matched to your statement. Nothing was moved.");
+    renderReconcile();
   }
 
 
@@ -13150,6 +13694,17 @@
     if (!btn || !btn.dataset.period) return;
     taxPeriod = btn.dataset.period;
     renderTaxes();
+  });
+
+  document.getElementById("in-period").addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn || !btn.dataset.period) return;
+    insightPeriod = btn.dataset.period;
+    renderInsight();
+  });
+
+  document.querySelectorAll("#rv-filter button").forEach((button) => {
+    button.onclick = () => { rvFilter = button.dataset.filter; renderAdminPeople(); };
   });
   document.getElementById("draft-tax").addEventListener("input", () => { draftTaxManual = true; autoTax(); });
   ["draft-qty", "draft-rate", "draft-tax", "draft-desc", "draft-client"].forEach((id) => {

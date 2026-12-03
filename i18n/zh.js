@@ -1307,7 +1307,11 @@ null,
 "1 张发票",
 "预估税款（IRS 1040-ES 表）",
 "Simple Accountz 由 SJM Enterprises 出品",
-"Stripe 适用于你的企业账户。请先切换到企业账户，再进行连接。"
+"Stripe 适用于你的企业账户。请先切换到企业账户，再进行连接。",
+"退款",
+"提现",
+"已收款",
+"示例数字，连接 Stripe 之前。"
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

@@ -1309,7 +1309,11 @@ null,
 "1 invoice",
 "Estimated tax payment (IRS Form 1040-ES)",
 "Simple Accountz is made by SJM Enterprises",
-"Stripe is for your business account. Switch to it, then connect."
+"Stripe is for your business account. Switch to it, then connect.",
+"Refunds",
+"Payouts",
+"Collected",
+"Sample figures, until Stripe is connected."
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

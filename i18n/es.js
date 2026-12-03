@@ -1307,7 +1307,11 @@ null,
 "1 factura",
 "Pago de impuesto estimado (formulario 1040-ES del IRS)",
 "Simple Accountz es de SJM Enterprises",
-"Stripe es para tu cuenta de empresa. Cámbiate a ella y luego conecta."
+"Stripe es para tu cuenta de empresa. Cámbiate a ella y luego conecta.",
+"Reembolsos",
+"Transferencias",
+"Cobrado",
+"Cifras de ejemplo, hasta que conectes Stripe."
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

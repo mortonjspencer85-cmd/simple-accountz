@@ -1,6 +1,6 @@
 // Simple Accountz offline cache. Pages load from the network when online and
 // fall back to the saved copy when the signal drops.
-const CACHE = "simpleaccountz-v33";
+const CACHE = "simpleaccountz-v35";
 const FILES = ["./", "index.html", "app.html", "app-state.js", "print.html", "print.js", "icon.svg", "icon-192.png", "icon-512.png", "manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
@@ -13,6 +13,11 @@ self.addEventListener("activate", (event) => {
       .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
   );
+});
+
+// The open page asks a waiting copy to take over, so a reopen picks up the new app.
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "skipWaiting") self.skipWaiting();
 });
 
 // A message from the server arrives even when the app is closed.
@@ -41,7 +46,7 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET" || new URL(request.url).origin !== self.location.origin) return;
   event.respondWith(
-    (request.mode === "navigate" ? fetch(request) : fetch(request, { cache: "no-cache" }))
+    (request.mode === "navigate" ? fetch(request, { cache: "reload" }) : fetch(request, { cache: "no-cache" }))
       .then((response) => {
         if (response.ok) {
           const copy = response.clone();

@@ -463,7 +463,7 @@ const PERSONAL_FEATURES = [
   "account-type"
 ];
 
-const SHELLS = ["ios", "android", "windows", "pc"];
+const SHELLS = ["ios", "android", "windows", "mac", "pc"];
 
 function featuresFor(shell) {
   if (SHELLS.indexOf(shell) === -1) return [];
@@ -481,6 +481,72 @@ function featuresForAccount(kind) {
   if (kind === "personal") return PERSONAL_FEATURES.slice();
   if (kind === "business") return FEATURES.filter((name) => PLATFORM_FEATURES.indexOf(name) === -1);
   return [];
+}
+
+// Primary language people in that country use on their phones. Countries that share a language
+// share one entry. Anything not listed is English, which is the phone language in the rest.
+const COUNTRY_LANGUAGE = {
+  es: "ES MX AR CO CL PE VE EC GT CU BO DO HN PY SV NI CR PA UY GQ PR",
+  pt: "PT BR AO MZ GW CV ST TL",
+  fr: "FR MC SN CI CM MG CD CG GA BJ BF ML NE TD CF KM HT GN RW BI TG GF GP MQ RE YT PF NC BL MF PM WF LU",
+  de: "DE AT LI CH",
+  zh: "CN TW HK MO",
+  ar: "SA AE EG DZ MA IQ SD YE SY TN JO LY LB OM KW MR BH QA PS SO DJ",
+  hi: "IN",
+  id: "ID",
+  it: "IT SM VA",
+  ja: "JP",
+  ko: "KR",
+  nl: "NL BE AW SR",
+  pl: "PL",
+  ru: "RU BY KZ KG",
+  tr: "TR",
+  vi: "VN",
+  th: "TH",
+  uk: "UA",
+  sv: "SE",
+  da: "DK FO GL",
+  fi: "FI AX",
+  no: "NO SJ",
+  el: "GR CY",
+  he: "IL",
+  ro: "RO MD",
+  cs: "CZ",
+  hu: "HU",
+  ms: "MY BN",
+  fil: "PH",
+  sw: "KE TZ UG",
+  bn: "BD",
+  ur: "PK",
+  fa: "IR AF",
+  bg: "BG",
+  hr: "HR",
+  sk: "SK",
+  sl: "SI",
+  sr: "RS ME",
+  lt: "LT",
+  lv: "LV",
+  et: "EE",
+  ca: "AD",
+  am: "ET"
+};
+
+function languageForCountry(country) {
+  const code = String(country || "").toUpperCase();
+  const langs = Object.keys(COUNTRY_LANGUAGE);
+  for (let i = 0; i < langs.length; i++) {
+    if ((" " + COUNTRY_LANGUAGE[langs[i]] + " ").indexOf(" " + code + " ") !== -1) return langs[i];
+  }
+  return "en";
+}
+
+// The full in-app translation, when this phone language has one. Other languages stay English
+// until that translation exists; dates and currency still follow the country.
+function shippedLanguage(locale) {
+  const base = String(locale || "").toLowerCase().replace(/_/g, "-").split("-")[0];
+  if (base === "zh" || base === "yue") return "zh";
+  if (base === "en" || base === "es" || base === "fr" || base === "pt" || base === "de") return base;
+  return "";
 }
 
 function linkFinancialAccount(links, request, accountKind) {
@@ -2448,6 +2514,61 @@ function markPayouts(transactions, payouts) {
   return { transactions: changed ? next : list, changed };
 }
 
+// What the Stripe screen adds up. Money is integer minor units.
+// Payments are in, Stripe fees and refunds are out, and a payout is a transfer, not new income.
+function stripeDashboard(transactions, payouts, today, currency) {
+  const all = Array.isArray(transactions) ? transactions : [];
+  const stripeish = all.filter((tx) => tx && (tx.accountId === "stripe" || tx.bank === "Stripe" || tx.transferFrom === "Stripe"));
+  let cur = /^[A-Z]{3}$/.test(String(currency || "")) ? currency : "USD";
+  if (!stripeish.some((tx) => tx.currency === cur)) {
+    const counts = {};
+    stripeish.forEach((tx) => { if (/^[A-Z]{3}$/.test(String(tx.currency || ""))) counts[tx.currency] = (counts[tx.currency] || 0) + 1; });
+    const best = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
+    if (best) cur = best;
+  }
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(today || "")) ? today : todayIso();
+  const end = new Date(day + "T00:00:00Z");
+  const months = [];
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - i, 1));
+    const key = d.toISOString().slice(0, 7);
+    months.push({ key, label: monthShort(key + "-01"), inMinor: 0, outMinor: 0, profitMinor: 0 });
+  }
+  let collected = 0, fees = 0, refunds = 0;
+  const lines = [];
+  stripeish.forEach((tx) => {
+    if (tx.currency !== cur) return;
+    const amount = Number(tx.amountMinor);
+    if (!Number.isSafeInteger(amount) || amount <= 0) return;
+    const month = months.find((m) => m.key === String(tx.date || "").slice(0, 7));
+    let focus = "";
+    if (tx.kind === "refund") { refunds += amount; focus = "refund"; if (month) month.outMinor += amount; }
+    else if (tx.kind === "out") { fees += amount; focus = "fee"; if (month) month.outMinor += amount; }
+    else if (tx.kind === "in") { collected += amount; focus = "payment"; if (month) month.inMinor += amount; }
+    else return;
+    lines.push({ id: String(tx.id || ""), date: String(tx.date || ""), name: String(tx.name || "Stripe").slice(0, 80), amountMinor: amount, currency: cur, focus });
+  });
+  const pays = [];
+  (Array.isArray(payouts) ? payouts : []).forEach((p) => {
+    if (!p || p.currency !== cur || !Number.isSafeInteger(p.amountMinor) || p.amountMinor <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(String(p.date || ""))) return;
+    pays.push({ id: String(p.id), date: p.date, name: "Payout", amountMinor: p.amountMinor, currency: cur, focus: "payout" });
+  });
+  months.forEach((m) => { m.profitMinor = m.inMinor - m.outMinor; });
+  lines.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  pays.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  return {
+    currency: cur,
+    collected,
+    fees,
+    refunds,
+    net: collected - fees - refunds,
+    payoutMinor: pays.reduce((sum, p) => sum + p.amountMinor, 0),
+    months,
+    lines,
+    payouts: pays
+  };
+}
+
 // ---- Cloud sync rules ----
 // meta: { version: the server version this device last matched, dirty: unsynced local edits }
 // server: { books, version } from GET /api/books
@@ -3739,13 +3860,17 @@ function cleanActivity(value) {
     if (ACTIVITY_KINDS.indexOf(item.kind) === -1) return false;
     seen[item.id] = true;
     return true;
-  }).map((item) => ({
-    id: item.id,
-    at: item.at.slice(0, 25),
-    kind: item.kind,
-    text: item.text.slice(0, 200),
-    docId: typeof item.docId === "string" ? item.docId.slice(0, 120) : undefined
-  })).slice(0, ACTIVITY_MAX);
+  }).map((item) => {
+    const row = {
+      id: item.id,
+      at: item.at.slice(0, 25),
+      kind: item.kind,
+      text: item.text.slice(0, 200),
+      docId: typeof item.docId === "string" ? item.docId.slice(0, 120) : undefined
+    };
+    if (typeof item.account === "string" && item.account.trim()) row.account = item.account.trim().slice(0, 80);
+    return row;
+  }).slice(0, ACTIVITY_MAX);
 }
 
 // Adds entries, newest first, ignoring ids already in the feed.
@@ -3798,11 +3923,16 @@ function bankEventText(event) {
 function applyBankEvents(activity, events, nowIso) {
   const fresh = (Array.isArray(events) ? events : []).filter((event) =>
     event && BANK_KINDS.indexOf(event.kind) !== -1 && Number.isFinite(Number(event.amountMinor))
-  ).map((event) => Object.assign(
-    activityEntry(event.kind, bankEventText(event), /^\d{4}-\d{2}-\d{2}/.test(String(event.at || "")) ? event.at : (nowIso || new Date().toISOString())),
+  ).map((event) => {
+    const extra = {};
     // A provider id keeps the same event from being added twice.
-    event.id ? { id: "bank-" + String(event.id).slice(0, 100) } : {}
-  ));
+    if (event.id) extra.id = "bank-" + String(event.id).slice(0, 100);
+    if (event.account) extra.account = String(event.account).slice(0, 80);
+    return Object.assign(
+      activityEntry(event.kind, bankEventText(event), /^\d{4}-\d{2}-\d{2}/.test(String(event.at || "")) ? event.at : (nowIso || new Date().toISOString())),
+      extra
+    );
+  });
   return addActivity(activity, fresh);
 }
 
@@ -3921,6 +4051,38 @@ function linkedBalance(items, holders, kind) {
     });
   });
   return { minor, accounts, currency: currency || "USD" };
+}
+
+// Match a bank statement without moving money. The ending balance should equal the
+// opening balance plus the ticked lines (money in minus money out). Lines already
+// matched, and other currencies, stay out of this pass.
+function reconcileStatement(transactions, statementMinor, openingMinor, clearedIds, currency) {
+  const want = {};
+  (Array.isArray(clearedIds) ? clearedIds : []).forEach((id) => { if (typeof id === "string" && id) want[id] = true; });
+  const opening = Number.isSafeInteger(openingMinor) ? openingMinor : 0;
+  const statement = Number.isSafeInteger(statementMinor) ? statementMinor : 0;
+  let clearedNet = 0;
+  const lines = [];
+  (Array.isArray(transactions) ? transactions : []).forEach((tx) => {
+    if (!tx || typeof tx.id !== "string") return;
+    if (currency && tx.currency && tx.currency !== currency) return;
+    const sign = tx.kind === "in" ? 1 : tx.kind === "out" ? -1 : 0;
+    if (!sign || !Number.isSafeInteger(tx.amountMinor)) return;
+    if (tx.reconciled) return;
+    const cleared = !!want[tx.id];
+    if (cleared) clearedNet += sign * tx.amountMinor;
+    lines.push({
+      id: tx.id,
+      name: String(tx.name || "").slice(0, 80),
+      date: String(tx.date || ""),
+      kind: tx.kind,
+      amountMinor: tx.amountMinor,
+      cleared
+    });
+  });
+  const booksMinor = opening + clearedNet;
+  const differenceMinor = statement - booksMinor;
+  return { statementMinor: statement, openingMinor: opening, booksMinor, clearedNet, differenceMinor, balanced: differenceMinor === 0, lines };
 }
 
 // A new expense goes on the card linked to the account you are in, so a
@@ -5613,6 +5775,9 @@ function scamCheck(text) {
 // ---- Reports in plain words: ask a question, get the numbers ----
 const REPORT_INTENTS = [
   ["payroll", /\b(payroll|pay ?run|paychecks?|pay stubs?|wages|employees?|staff|contractors?|withholding|w-?2s?|w-?4|1099s?|941|940|time off|pto)\b/i],
+  ["today", /\b(what should i do|what needs (?:my )?attention|where do i start)\b/i],
+  ["statement", /\b(bank statement|reconcil|unmatched|match(?:ing)? (?:my |the )?statement)\b/i],
+  ["jobs", /\b(my jobs|open jobs|unbilled|billable)\b/i],
   ["scam", /\b(scam|phishing|is this (?:real|legit\w*|safe|genuine)|suspicious (?:email|text|message|call|link))\b/i],
   ["security", /\b(security|secure|fraud\w*|unusual|suspicious|hack\w*|stolen|two[- ]?factor|2fa|password|unauthori[sz]ed|not mine|didn'?t make|double[- ]?charged|charged twice)\b/i],
   ["setlimit", /\b(?:set|make|change|raise|lower)\b.*\bbudget\b.*\b(?:to|at)\b\s*\$?\s*\d/i],
@@ -5699,6 +5864,44 @@ function answerReport(question, state) {
     if (forms.length) lines.push("Year-end: " + forms.filter((f) => f.form === "W-2").length + " W-2 and " + forms.filter((f) => f.form === "1099-NEC").length + " 1099-NEC figures are ready on the Payroll screen.");
     lines.push("Tax amounts are estimates. Check them with IRS Publication 15-T or your accountant.");
     return { intent, period, title, lines, breakdown: b, actions: [{ op: "runPayroll", label: "Run payroll" }, { op: "openPayroll", label: "Open payroll" }], followUps: ["Security checkup", "How's business?"] };
+  }
+  if (intent === "today") {
+    const owedDocs = (s.docs || []).filter((doc) => doc.type === "invoice" && !doc.closed && balanceOf(doc) > 0);
+    const late = owedDocs.filter((doc) => doc.due && doc.due < today);
+    const watch = securityWatch(s);
+    const unmarked = (s.transactions || []).filter((tx) => tx && !tx.reconciled && (tx.kind === "in" || tx.kind === "out")).length;
+    const open = openJobs(s.jobs || []).length;
+    title = "What to do next";
+    if (late.length) lines.push(late.length + " overdue invoice" + (late.length === 1 ? "" : "s") + ", " + money(late.reduce((sum, doc) => sum + balanceOf(doc), 0)) + " still to collect.");
+    if (watch.length) lines.push(watch[0].title + ". " + watch[0].detail);
+    if (unmarked) lines.push(unmarked + " book line" + (unmarked === 1 ? " is" : "s are") + " not matched to a statement yet.");
+    if (open) lines.push(open + " open job" + (open === 1 ? "" : "s") + ".");
+    if (!lines.length) lines.push("Nothing urgent. No overdue invoices, unusual charges, or open jobs.");
+    if (late.length) actions.push({ op: "openCashFlow", label: "See who owes you" });
+    if (unmarked) actions.push({ op: "openReconcile", label: "Match your statement" });
+    if (watch.length) actions.push({ op: "openSecurity", label: "Security checkup" });
+    follow = ["Who owes me money?", "How is my budget?", "Match my statement"];
+    const seenToday = {};
+    return { intent, period, title, lines, breakdown: b, actions: actions.filter((a) => { if (seenToday[a.op]) return false; seenToday[a.op] = true; return true; }).slice(0, 4), followUps: follow };
+  }
+  if (intent === "statement") {
+    const rows = (s.transactions || []).filter((tx) => tx && (tx.kind === "in" || tx.kind === "out") && Number.isSafeInteger(tx.amountMinor));
+    const waiting = rows.filter((tx) => !tx.reconciled);
+    const marked = rows.length - waiting.length;
+    title = "Match your statement";
+    lines.push(waiting.length + " line" + (waiting.length === 1 ? "" : "s") + " still to match" + (marked ? ", and " + marked + " already marked." : "."));
+    lines.push("Type the ending balance from your statement and tick each line that is on it. When the difference is zero, they match. Nothing is moved, and nothing is sent to the bank.");
+    return { intent, period, title, lines, breakdown: b, actions: [{ op: "openReconcile", label: "Match your statement" }], followUps: ["What should I do?", "Check my books"] };
+  }
+  if (intent === "jobs") {
+    const list = openJobs(s.jobs || []);
+    title = list.length ? list.length + " open job" + (list.length === 1 ? "" : "s") : "No open jobs";
+    if (!list.length) lines.push("Add a job when work should keep its own invoices and costs.");
+    list.slice(0, 6).forEach((job) => {
+      const sum = jobSummary(job, s.docs || [], s.transactions || []);
+      lines.push(job.name + ": " + money(sum.owedMinor) + " still owed" + (sum.unbilledCosts ? ", " + money(sum.unbilledMinor) + " in costs not billed yet" : "") + ".");
+    });
+    return { intent, period, title, lines, breakdown: b, actions: [{ op: "openJobs", label: "Open jobs" }], followUps: ["Who owes me money?", "How's business?"] };
   }
   if (intent === "scam") {
     const pasted = String(question || "").replace(/^[\s\S]*?\b(?:scam|phishing|real|legit\w*|safe|genuine|message|email|text)\b\??\s*[:\-]?\s*/i, "");
@@ -6788,6 +6991,7 @@ const SA = {
   bankTransactions,
   addBankTransactions,
   linkedBalance,
+  reconcileStatement,
   bankEventText,
   cleanPhone,
   formatPhone,
@@ -6829,6 +7033,8 @@ const SA = {
   replyFor,
   FEATURES,
   SHELLS,
+  languageForCountry,
+  shippedLanguage,
   featuresFor,
   shellsShareFeatures,
   featuresForAccount,
@@ -6909,7 +7115,7 @@ const SA = {
   PLAN_ORDER, PLAN_NAMES, PLAN_LIMITS, ADDONS, planLimits, planGate, annualSaving, trialDaysLeft, upgradeCopy,
   PERSONAL_CATEGORIES, BUSINESS_CATEGORIES, FLEXIBLE_CATEGORIES, budgetCategories, guessPersonalCategory, categoryOf, cleanBudget, cleanBudgets, budgetStatus, suggestBudget, findRecurring, goalProgress, budgetCoach, canAfford, mergeBudgets,
   textLooksReadable, mergeScans, scanIsComplete, fixLabelWords, consistentTotal,
-  checkDetails, mapWorld, mapLatLon, fitMap, mapLinks, periodBreakdown, previousBounds, auditBooks, setTextLocale, receiptItems, paymentLabel, receiptExtras, cleanItems, itemsCheck, shopKey, learnedCategory, updateExpense, itemsToText, itemsFromText, cashAndChange, DIGEST_WORDS, digestWords, cleanNotifyPrefs, DOC_WORDS, docWords, printWords, paperFor, monthShort, docDate, receiptBankMatch, attachReceipt, sameShop, daysApart, cleanStripe, mergeStripe, stripeBookEntries, linkStripePayments, markPayouts, pdfCanEncode, pdfTextPen, imagePdf, PAY_FREQUENCIES, PAY_FREQUENCY_NAMES, payrollRules, cleanPayPerson, cleanPayPeople, newPayPerson, cleanPayRuns, cleanPaySettings, federalWithholding, payYearToDate, payLine, payRunTotals, createPayRun, payRunTransactions, ptoBalanceCenti, payrollQuarter, payrollDeadlines, payrollYearEnd, payStubPdf, payStubView, payStubName, securityWatch, securityCheckup, scamCheck, merchantKey, categorizeExpenses, answerReport, reportIntent, askPeriod,
+  checkDetails, mapWorld, mapLatLon, fitMap, mapLinks, periodBreakdown, previousBounds, auditBooks, setTextLocale, receiptItems, paymentLabel, receiptExtras, cleanItems, itemsCheck, shopKey, learnedCategory, updateExpense, itemsToText, itemsFromText, cashAndChange, DIGEST_WORDS, digestWords, cleanNotifyPrefs, DOC_WORDS, docWords, printWords, paperFor, monthShort, docDate, receiptBankMatch, attachReceipt, sameShop, daysApart, cleanStripe, mergeStripe, stripeBookEntries, linkStripePayments, markPayouts, stripeDashboard, pdfCanEncode, pdfTextPen, imagePdf, PAY_FREQUENCIES, PAY_FREQUENCY_NAMES, payrollRules, cleanPayPerson, cleanPayPeople, newPayPerson, cleanPayRuns, cleanPaySettings, federalWithholding, payYearToDate, payLine, payRunTotals, createPayRun, payRunTransactions, ptoBalanceCenti, payrollQuarter, payrollDeadlines, payrollYearEnd, payStubPdf, payStubView, payStubName, securityWatch, securityCheckup, scamCheck, merchantKey, categorizeExpenses, answerReport, reportIntent, askPeriod,
   padQuad,
   repairAmounts,
   placeText,

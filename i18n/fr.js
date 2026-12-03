@@ -1307,7 +1307,11 @@ null,
 "1 facture",
 "Acompte d’impôt estimé (formulaire IRS 1040-ES)",
 "Simple Accountz est conçu par SJM Enterprises",
-"Stripe est pour votre compte professionnel. Passez-y, puis connectez."
+"Stripe est pour votre compte professionnel. Passez-y, puis connectez.",
+"Remboursements",
+"Virements",
+"Encaissé",
+"Chiffres d’exemple, tant que Stripe n’est pas connecté."
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
