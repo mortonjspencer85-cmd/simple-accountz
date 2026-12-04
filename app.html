@@ -268,12 +268,19 @@
   .dots i { width: 10px; height: 10px; border-radius: 999px; background: var(--lime); display: block; }
   .device.shell-windows .statusbar, .device.shell-pc .statusbar, .device.shell-mac .statusbar { display: none; }
   .device.shell-windows .tabs, .device.shell-pc .tabs, .device.shell-mac .tabs {
-    left: 10px; top: 52px; bottom: 12px; width: 108px; height: auto;
-    flex-direction: column; border-radius: 24px; padding: 8px;
+    left: 0; top: 40px; bottom: 0; width: 188px; height: auto;
+    flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 4px;
+    border-radius: 0; border: 0; border-right: 1px solid var(--fog);
+    background: #f6f7f4; padding: 16px 10px 12px; box-shadow: none;
   }
-  .device.shell-windows .tab, .device.shell-pc .tab, .device.shell-mac .tab { width: 100%; height: 64px; flex: none; }
+  .device.shell-windows .tab, .device.shell-pc .tab, .device.shell-mac .tab {
+    width: 100%; height: 44px; flex: none; flex-direction: row; justify-content: flex-start;
+    gap: 10px; padding: 0 12px; border-radius: 12px; font-size: 13px; letter-spacing: -0.01em;
+  }
+  .device.shell-windows .tab svg, .device.shell-pc .tab svg, .device.shell-mac .tab svg { width: 18px; height: 18px; }
+  .device.shell-windows .tab.on, .device.shell-pc .tab.on, .device.shell-mac .tab.on { background: var(--forest); color: var(--lime); }
   .device.shell-windows .screen, .device.shell-pc .screen, .device.shell-mac .screen {
-    left: 128px; top: 40px; padding-top: 16px; padding-bottom: 20px;
+    left: 188px; top: 40px; padding-top: 16px; padding-bottom: 20px;
   }
   .device.shell-windows .screen.has-footer, .device.shell-pc .screen.has-footer, .device.shell-mac .screen.has-footer { top: 40px; }
   .hero .kicker {
@@ -408,12 +415,18 @@
   }
   .paper-doc header {
     background: var(--forest); color: var(--paper); padding: 20px 16px 16px;
+    display: flex; justify-content: space-between; gap: 12px; align-items: flex-end;
+    border-bottom: 4px solid var(--lime);
   }
   .paper-doc header strong {
-    font-weight: 900; letter-spacing: -0.04em; font-size: 22px;
+    font-weight: 900; letter-spacing: -0.04em; font-size: 22px; display: block;
   }
   .paper-doc header p { margin: 4px 0 0; color: var(--linen); font-size: 13px; }
+  .paper-doc .paper-balance { margin: 0; text-align: right; font-weight: 800; font-size: 20px; letter-spacing: -0.03em; }
+  .paper-doc .paper-balance small { display: block; font-weight: 600; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--lime); }
   .paper-doc .body { padding: 16px; font-size: 14px; }
+  .paper-doc #dv-to { white-space: pre-line; margin: 0 0 8px; color: var(--obsidian); font-weight: 600; line-height: 1.45; }
+  .paper-doc .paper-facts { margin: 0 0 12px; color: var(--slate); font-size: 13px; font-weight: 600; }
   .paper-doc .tot { display: flex; justify-content: space-between; font-weight: 700; font-size: 18px; color: var(--obsidian); margin-top: 8px; }
 
   .bars { display: flex; align-items: flex-end; gap: 10px; height: 120px; margin: 12px 0; }
@@ -1076,17 +1089,27 @@
 
   /* ---- Sidebar menu (every device) ---- */
   .drawer-veil { position: absolute; inset: 0; z-index: 80; background: rgba(14,15,12,.38); opacity: 0; pointer-events: none; transition: opacity .2s; }
-  .drawer { position: absolute; top: 0; bottom: 0; left: 0; z-index: 81; width: min(300px, 84%); background: var(--paper);
-    padding: calc(18px + env(safe-area-inset-top)) 14px calc(18px + env(safe-area-inset-bottom)); overflow-y: auto;
-    transform: translateX(-105%); transition: transform .24s ease; box-shadow: 12px 0 40px rgba(0,0,0,.18); display: flex; flex-direction: column; gap: 2px; }
+  .drawer { position: absolute; top: 0; bottom: 0; left: 0; z-index: 81; width: min(320px, 86%); background: #fbfcfb;
+    padding: 0 0 calc(18px + env(safe-area-inset-bottom)); overflow-y: auto;
+    transform: translateX(-105%); transition: transform .24s ease; box-shadow: 16px 0 40px rgba(0,0,0,.2); display: flex; flex-direction: column; gap: 0; }
   .drawer.open { transform: none; }
   .drawer.open + .drawer-veil, .drawer-veil.open { opacity: 1; pointer-events: auto; }
-  .drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 0 6px 12px; font-size: 18px; }
-  .drawer-x { border: 0; background: var(--linen); width: 36px; height: 36px; border-radius: 50%; font-size: 20px; cursor: pointer; color: var(--forest); }
-  .drawer .go { border: 0; background: transparent; text-align: left; padding: 13px 12px; border-radius: 14px; font: 600 16px/1.2 inherit; color: var(--obsidian, #0e0f0c); cursor: pointer; }
+  .drawer-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 8px;
+    padding: calc(18px + env(safe-area-inset-top)) 16px 16px; background: var(--forest); color: #fff; font-size: 18px; letter-spacing: -0.03em; }
+  .drawer-head b { font-weight: 800; }
+  .drawer-x { border: 0; background: rgba(255,255,255,.16); width: 36px; height: 36px; border-radius: 50%; font-size: 20px; cursor: pointer; color: #fff; }
+  .drawer .go { border: 0; background: transparent; text-align: left; margin: 1px 10px; padding: 11px 12px; border-radius: 12px; font: 600 15px/1.2 inherit; color: var(--obsidian, #0e0f0c); cursor: pointer; }
   .drawer .go:hover, .drawer .go:focus-visible { background: var(--linen); }
-  .drawer .go.on { background: var(--lime); color: var(--forest); }
-  .drawer .drawer-label { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--pebble, #868685); padding: 14px 12px 4px; }
+  .drawer .go.on { background: var(--forest); color: var(--lime); }
+  .drawer .drawer-label { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--pebble, #868685); margin: 8px 10px 2px; padding: 10px 12px 2px; border-top: 1px solid var(--fog); }
+  /* The install card used to sit in normal flow under the left rail, so it showed through the sidebar. */
+  #install-prompt { position: absolute; z-index: 12; left: 12px; right: 12px; bottom: calc(88px + env(safe-area-inset-bottom));
+    margin: 0; background: var(--paper); border: 1px solid rgba(22, 51, 0, .16); border-radius: 16px;
+    box-shadow: 0 12px 32px rgba(14, 15, 12, .16); }
+  #install-prompt[hidden] { display: none !important; }
+  #install-prompt .install-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+  .drawer.open ~ #install-prompt { visibility: hidden; }
+  .device.shell-pc #install-prompt, .device.shell-mac #install-prompt, .device.shell-windows #install-prompt { left: 204px; right: 20px; top: 56px; bottom: auto; }
 
   /* ---- Location prompt ---- */
   .loc-ask { position: absolute; left: 12px; right: 12px; bottom: calc(92px + env(safe-area-inset-bottom)); z-index: 65; max-width: 460px; margin: 0 auto;
@@ -1132,10 +1155,11 @@
   html.live .tabs { bottom: calc(12px + env(safe-area-inset-bottom)); }
   html.live .cam-fab { bottom: calc(90px + env(safe-area-inset-bottom)); }
   html.live .device.shell-pc .screen, html.live .device.shell-mac .screen, html.live .device.shell-windows .screen {
-    top: 0; left: 132px; padding-top: 24px;
+    top: 0; left: 188px; padding-top: 24px;
     padding-left: max(24px, calc((100% - 760px) / 2)); padding-right: max(24px, calc((100% - 760px) / 2));
   }
-  html.live .device.shell-pc .tabs, html.live .device.shell-mac .tabs, html.live .device.shell-windows .tabs { top: 12px; }
+  html.live .device.shell-pc .tabs, html.live .device.shell-mac .tabs, html.live .device.shell-windows .tabs { top: 0; bottom: 0; border-radius: 0; }
+  html.live .device.shell-pc #install-prompt, html.live .device.shell-mac #install-prompt, html.live .device.shell-windows #install-prompt { left: 204px; top: 16px; }
   .dv-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
   .empty-state { text-align: center; padding: 28px 12px; color: var(--slate); }
   .empty-state b { display: block; color: var(--obsidian); font-size: 17px; margin-bottom: 6px; }
@@ -1283,9 +1307,11 @@
       <div class="toast" id="toast" hidden role="status" aria-live="polite"></div>
       <div class="card" id="install-prompt" hidden>
         <p class="note" id="install-text"></p>
-        <button type="button" class="pill-outline small" onclick="acceptInstall()">Install</button>
-        <button type="button" class="pill-outline small" onclick="dismissInstall('later')">Not now</button>
-        <button type="button" class="textlink" onclick="dismissInstall('never')">Don't show again</button>
+        <div class="install-actions">
+          <button type="button" class="pill-outline small" onclick="acceptInstall()">Install</button>
+          <button type="button" class="pill-outline small" onclick="dismissInstall('later')">Not now</button>
+          <button type="button" class="textlink" onclick="dismissInstall('never')">Don't show again</button>
+        </div>
       </div>
       <div class="undo-bar" id="undo-bar" hidden role="status"><span id="undo-text"></span><button id="undo-btn" type="button">Undo</button></div>
       <div class="run-bar" id="run-bar" hidden>
@@ -1659,9 +1685,13 @@
         <button class="back" onclick="show('documents')">Back</button>
         <div class="top"><h2 class="title" id="dv-title">Invoice</h2><span class="chip" id="dv-chip"></span></div>
         <article class="paper-doc">
-          <header><strong id="dv-biz"></strong><p id="dv-meta"></p></header>
+          <header>
+            <div><strong id="dv-biz"></strong><p id="dv-meta"></p></div>
+            <p class="paper-balance" id="dv-balance"></p>
+          </header>
           <div class="body">
             <p id="dv-to"></p>
+            <p class="paper-facts" id="dv-facts"></p>
             <div id="dv-lines"></div>
             <p class="note" id="dv-notes" hidden></p>
           </div>
@@ -4396,6 +4426,9 @@
     calc.lines.forEach((line) => {
       container.appendChild(moneyRow(line.name || "Line", line.extendedMinor, doc.currency));
     });
+    if (labels.subtotal) container.appendChild(moneyRow(labels.subtotal, calc.subtotalMinor, doc.currency));
+    if (calc.discountMinor && labels.discount) container.appendChild(moneyRow(labels.discount, calc.discountMinor, doc.currency));
+    if (calc.shippingMinor && labels.shipping) container.appendChild(moneyRow(labels.shipping, calc.shippingMinor, doc.currency));
     const taxLine = moneyRow(labels.tax, calc.taxMinor, doc.currency);
     if (labels.taxId) taxLine.querySelector("span").id = labels.taxId;
     container.appendChild(taxLine);
@@ -12010,12 +12043,23 @@
     const chip = document.getElementById("dv-chip");
     chip.className = "chip " + doc.chip;
     chip.textContent = doc.display;
+    const view = SA.invoiceView(doc, bizName(), SA.taxName(countryCode, "en"), "en", "en-US");
     document.getElementById("dv-biz").textContent = bizName().toUpperCase();
-    document.getElementById("dv-meta").textContent = "Invoice " + (doc.number || "") + (doc.poNumber ? " · PO " + doc.poNumber : "") + (doc.due ? " · Due " + shortDate(doc.due) : "");
-    document.getElementById("dv-to").textContent = "Bill to: " + [doc.name, doc.address, doc.email, SA.formatPhone(doc.phone)].filter(Boolean).join(" · ");
+    document.getElementById("dv-meta").textContent = ["Invoice " + (doc.number || ""), doc.poNumber ? "PO " + doc.poNumber : ""].filter(Boolean).join(" · ");
+    const balanceNode = document.getElementById("dv-balance");
+    if (balanceNode) balanceNode.innerHTML = "";
+    if (balanceNode) {
+      const small = document.createElement("small");
+      small.textContent = "Balance due";
+      balanceNode.appendChild(small);
+      balanceNode.appendChild(document.createTextNode(view.balance));
+    }
+    document.getElementById("dv-to").textContent = ["Bill to", doc.name, doc.address, doc.email, SA.formatPhone(doc.phone)].filter(Boolean).join("\n");
+    const facts = document.getElementById("dv-facts");
+    if (facts) facts.textContent = [doc.currency || "", view.terms, doc.created ? "Issued " + shortDate(doc.created) : "", doc.due ? "Due " + shortDate(doc.due) : ""].filter(Boolean).join(" · ");
     const notesNode = document.getElementById("dv-notes");
     if (notesNode) { notesNode.textContent = doc.notes || ""; notesNode.hidden = !doc.notes; }
-    renderBreakdown(document.getElementById("dv-lines"), doc, { tax: SA.taxName(countryCode, "en"), total: "Total", paid: "Paid", balance: "Balance due" });
+    renderBreakdown(document.getElementById("dv-lines"), doc, { tax: SA.taxName(countryCode, "en"), subtotal: "Subtotal", discount: "Discount", shipping: "Shipping", total: "Total", paid: "Paid", balance: "Balance due" });
     const draft = doc.stored === "draft";
     const open = SA.isOpenInvoice(doc);
     document.getElementById("dv-remind").hidden = !open;

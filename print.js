@@ -136,6 +136,8 @@
     meta.appendChild(box);
   });
   sheet.appendChild(meta);
+  const factBits = [view.status, view.terms, view.currency].filter(Boolean);
+  if (factBits.length) sheet.appendChild(el("div", "facts", factBits.join("   ·   ")));
 
   const table = el("table");
   const head = el("tr");
@@ -159,6 +161,8 @@
     totals.appendChild(row);
   };
   add(words.subtotal, view.subtotal);
+  if (view.discount) add(words.discount || "Discount", view.discount);
+  if (view.shipping) add(words.shipping || "Shipping", view.shipping);
   add(view.taxLabel || words.tax, view.tax);
   add(words.total, view.total, "strong");
   if (view.paid) add(words.paid, view.paid);
