@@ -1961,6 +1961,22 @@
         <button class="card tap-card" onclick="openInsight('clients')"><h3>Top client</h3><p id="report-top">Maria Chen · $2,430 viewed, not yet paid</p><span class="tap-more">Details &rsaquo;</span></button>
         <button class="card tap-card" onclick="openInsight('profit')"><h3 id="report-income">$1,640.00 in</h3><p id="report-expense">Expenses in this period</p><span class="tap-more">Details &rsaquo;</span></button>
         <button class="card tap-card" onclick="openInsight('tax')"><h3>Tax collected</h3><p id="report-tax">$0.00 this month</p><span class="tap-more">Details &rsaquo;</span></button>
+        <div class="card" id="books-desk">
+          <h3>Balance sheet</h3>
+          <p id="bs-line"></p>
+          <p class="note" id="kpi-line"></p>
+          <p class="note" id="desk-note"></p>
+          <p class="note">Bank rules only file a category. Stock is a count. A scheduled bill is a reminder. Simple Accountz does not pay it, move money, lend, or sign in to other apps. Personal and business books stay separate.</p>
+          <div class="field"><label>Name, vendor, or sku</label><input id="desk-name" placeholder="Harbor Lumber"></div>
+          <div class="field"><label>Amount</label><input id="desk-amt" inputmode="decimal" placeholder="0.00"></div>
+          <div class="field"><label>Category or quantity</label><input id="desk-extra" placeholder="Materials"></div>
+          <div class="quick-row">
+            <button type="button" class="pill-outline small" onclick="saveDeskRow('rule')">Add bank rule</button>
+            <button type="button" class="pill-outline small" onclick="saveDeskRow('stock')">Add stock</button>
+            <button type="button" class="pill-outline small" onclick="saveDeskRow('bill')">Schedule a bill</button>
+            <button type="button" class="pill-outline small" onclick="fileWithRules()">File with rules</button>
+          </div>
+        </div>
         <p class="note" id="report-export-note"></p>
         <div class="section-label">Use with other accounting software</div>
         <p class="note">Import these into QuickBooks, Xero, Sage, Wave, FreshBooks, Zoho Books, or MYOB. They cover the period picked above.</p>
@@ -5016,6 +5032,7 @@
   let stripeState = SA.cleanStripe(null);
   let payRuns = [];
   let paySettings = SA.cleanPaySettings(null);
+  let desk = SA.cleanDesk(null);
   let editingPayPerson = "";
   let viewingPayRun = "";
   const payMoney = (minor) => SA.formatMoney(minor || 0, businessCurrency);
@@ -7226,6 +7243,56 @@
     document.getElementById("report-top").textContent = open.length
       ? open[0].name + " · " + SA.formatMoney(SA.balanceOf(open[0]), open[0].currency) + " still open"
       : "Nothing open.";
+    const sheet = SA.balanceSheet(links, docs, desk.bills, businessCurrency);
+    const kpi = SA.booksKpi(docs, transactions, SA.LEDGER_TODAY, businessCurrency);
+    const bsLine = document.getElementById("bs-line");
+    if (bsLine) bsLine.textContent = "Assets " + SA.formatMoney(sheet.assets, businessCurrency) + " · owed " + SA.formatMoney(sheet.liabilities, businessCurrency) + " · left " + SA.formatMoney(sheet.equity, businessCurrency);
+    const kpiLine = document.getElementById("kpi-line");
+    if (kpiLine) kpiLine.textContent = "This year " + SA.formatMoney(kpi.profit, businessCurrency) + " profit · " + SA.formatMoney(kpi.ar, businessCurrency) + " still owed to you";
+    const deskNote = document.getElementById("desk-note");
+    if (deskNote) deskNote.textContent = desk.rules.length + " bank rules · " + desk.stock.length + " stock items · " + desk.bills.length + " bills you pay yourself";
+  }
+
+  function saveDeskRow(kind) {
+    const name = ((document.getElementById("desk-name") || {}).value || "").trim();
+    const extra = ((document.getElementById("desk-extra") || {}).value || "").trim();
+    const amount = SA.parseMoneyToken(((document.getElementById("desk-amt") || {}).value || "").trim());
+    desk = SA.cleanDesk(desk);
+    const id = "desk-" + Date.now().toString(36) + "-" + desk.rules.length + desk.stock.length + desk.bills.length;
+    if (kind === "rule") {
+      if (!name || !extra) { showPull("Type what the bank says, and a category."); return; }
+      desk.rules.push({ id, match: name, category: extra, tag: "" });
+    } else if (kind === "stock") {
+      const qty = parseInt(extra, 10);
+      if (!name || !Number.isSafeInteger(qty) || qty <= 0) { showPull("Type a sku and a whole quantity."); return; }
+      const moved = SA.stockMove(desk.stock, { sku: name, qtyDelta: qty, location: "", lot: "" });
+      if (!moved.ok) { showPull("That stock count was refused."); return; }
+      desk.stock = moved.items;
+    } else {
+      if (!name || !(amount > 0)) { showPull("Type who you pay, and the amount."); return; }
+      desk.bills.push({ id, name, amountMinor: amount, currency: businessCurrency, every: "month", next: SA.LEDGER_TODAY });
+    }
+    desk.updated = Date.now();
+    desk = SA.cleanDesk(desk);
+    saveBooks();
+    renderReports();
+    showPull(kind === "rule" ? "Rule saved. It files a category only." : kind === "stock" ? "Stock count saved." : "Bill saved. You still pay it from your bank.");
+  }
+
+  function fileWithRules() {
+    let filed = 0;
+    transactions.forEach((tx) => {
+      if (!tx || tx.kind !== "out" || tx.category) return;
+      const rule = SA.firstBankRule(desk.rules, tx.name);
+      if (!rule) return;
+      tx.category = rule.category;
+      if (rule.tag) tx.tag = rule.tag;
+      filed += 1;
+    });
+    if (!filed) { showPull("No open expense matched a rule."); return; }
+    saveBooks();
+    renderReports();
+    showPull(filed + " expenses filed from your rules.");
   }
 
   function renderTaxes() {
@@ -9520,6 +9587,7 @@
     paySettings = SA.cleanPaySettings(saved.paySettings);
     notifyPrefs = SA.cleanNotifyPrefs(saved.notifyPrefs);
     stripeState = SA.cleanStripe(saved.stripe);
+    desk = SA.cleanDesk(saved.desk);
     pendingKind = accountKind;
     transactions = accountKind === "personal" ? personalTransactions : businessTransactions;
     businessLinks = [];
@@ -9540,7 +9608,7 @@
     const business = accountKind === "business" ? transactions : businessTransactions;
     const personal = accountKind === "personal" ? transactions : personalTransactions;
     return {
-      businessName, accountKind, docs, business, personal, uploads, autoMode, autoHandled, autoSkip, deleted: deletedIds, activity: activityLog, budgets, itinerary, jobs, payPeople, payRuns, paySettings, notifyPrefs, stripe: stripeState
+      businessName, accountKind, docs, business, personal, uploads, autoMode, autoHandled, autoSkip, deleted: deletedIds, activity: activityLog, budgets, itinerary, jobs, payPeople, payRuns, paySettings, notifyPrefs, stripe: stripeState, desk
     };
   }
 

@@ -305,6 +305,146 @@ function invoiceAging(docs, today, currency) {
   return buckets;
 }
 
+// One currency. Checking is an asset. Credit, loan, and card balances are owed.
+// Open invoices are owed to you. A scheduled bill is a reminder, not a payment.
+function balanceSheet(accounts, docs, plannedBills, currency) {
+  let cash = 0;
+  let owedToYou = 0;
+  let cards = 0;
+  let bills = 0;
+  (Array.isArray(accounts) ? accounts : []).forEach((account) => {
+    if (!account || !Number.isSafeInteger(account.balanceMinor)) return;
+    if (currency && account.currency && account.currency !== currency) return;
+    const kind = String(account.kind || account.type || "");
+    if (/credit|loan|mortgage|card/i.test(kind)) cards += Math.abs(account.balanceMinor);
+    else cash += account.balanceMinor;
+  });
+  (Array.isArray(docs) ? docs : []).forEach((doc) => {
+    if (!isOpenInvoice(doc) || (currency && doc.currency !== currency)) return;
+    owedToYou += balanceOf(doc);
+  });
+  (Array.isArray(plannedBills) ? plannedBills : []).forEach((bill) => {
+    if (!bill || !Number.isSafeInteger(bill.amountMinor) || bill.amountMinor <= 0) return;
+    if (currency && bill.currency && bill.currency !== currency) return;
+    bills += bill.amountMinor;
+  });
+  const assets = cash + owedToYou;
+  const liabilities = cards + bills;
+  return { cash, owedToYou, cards, bills, assets, liabilities, equity: assets - liabilities, currency: currency || "" };
+}
+
+// First rule that has both a match and a category. A later rule is not used for the tag.
+function firstBankRule(rules, name) {
+  const text = String(name || "").toLowerCase();
+  const list = Array.isArray(rules) ? rules : [];
+  for (let i = 0; i < list.length; i++) {
+    const match = String(list[i] && list[i].match || "").trim().toLowerCase();
+    const category = String(list[i] && list[i].category || "").trim().slice(0, 40);
+    if (match && category && text.indexOf(match) !== -1) {
+      return { category, tag: String(list[i].tag || "").trim().slice(0, 40) };
+    }
+  }
+  return null;
+}
+
+// First matching rule wins. The transaction is left unchanged.
+function applyBankRules(rules, name) {
+  const hit = firstBankRule(rules, name);
+  return hit ? hit.category : "";
+}
+
+// Income and costs by the tag on each row. Other currencies stay out.
+function sumByTag(transactions, currency) {
+  const out = {};
+  (Array.isArray(transactions) ? transactions : []).forEach((tx) => {
+    if (!tx || (currency && tx.currency !== currency)) return;
+    const tag = String(tx.tag || tx.className || "").trim().slice(0, 40);
+    if (!tag || (tx.kind !== "in" && tx.kind !== "out")) return;
+    if (!Number.isSafeInteger(tx.amountMinor)) return;
+    if (!out[tag]) out[tag] = { inMinor: 0, outMinor: 0 };
+    out[tag][tx.kind === "in" ? "inMinor" : "outMinor"] += tx.amountMinor;
+  });
+  return out;
+}
+
+function stockKey(sku, location, lot) {
+  return String(sku || "").trim().slice(0, 40) + "\n" + String(location || "").slice(0, 40) + "\n" + String(lot || "").slice(0, 40);
+}
+
+// A count on the shelf. Quantity cannot go below zero. Nothing is shipped or sold here.
+function stockMove(items, move) {
+  const list = (Array.isArray(items) ? items : []).map((item) => Object.assign({}, item));
+  const sku = String(move && move.sku || "").trim().slice(0, 40);
+  const delta = move && move.qtyDelta;
+  const location = String(move && move.location || "").slice(0, 40);
+  const lot = String(move && move.lot || "").slice(0, 40);
+  if (!sku || !Number.isSafeInteger(delta) || delta === 0) return { ok: false, error: "bad_move", items: list };
+  const key = stockKey(sku, location, lot);
+  const idx = list.findIndex((item) => stockKey(item.sku, item.location, item.lot) === key);
+  if (idx === -1) {
+    if (delta < 0) return { ok: false, error: "no_stock", items: list };
+    list.push({ id: "stk-" + key.replace(/\n/g, "|").slice(0, 40), sku, name: sku, qty: delta, location, lot, reorderAt: 0 });
+    return { ok: true, items: list };
+  }
+  const next = list[idx].qty + delta;
+  if (!Number.isSafeInteger(next) || next < 0) return { ok: false, error: "short", items: list };
+  list[idx] = Object.assign({}, list[idx], { qty: next });
+  return { ok: true, items: list };
+}
+
+// The next date a bill is due. It does not pay the bill.
+function nextBillDate(bill, today) {
+  const day = isIso(today) ? today : todayIso();
+  const anchor = bill && isIso(bill.next) ? bill.next : "";
+  if (!anchor) return "";
+  if (anchor >= day) return anchor;
+  if (bill.every === "week") {
+    let date = anchor;
+    for (let i = 0; i < 520 && date < day; i++) date = shiftDate(date, 7);
+    return date;
+  }
+  if (bill.every !== "month") return anchor;
+  for (let n = 1; n <= 120; n++) {
+    const date = addMonthsIso(anchor, n);
+    if (date >= day) return date;
+  }
+  return anchor;
+}
+
+// Keeps the good rows and names the rest. It does not write them into the books.
+function batchExpenses(rows, currency) {
+  const kept = [];
+  const refused = [];
+  (Array.isArray(rows) ? rows : []).forEach((row, index) => {
+    const name = String(row && row.name || "").trim().slice(0, 80);
+    const amountMinor = row && row.amountMinor;
+    if (!name || !Number.isSafeInteger(amountMinor) || amountMinor <= 0) refused.push(index);
+    else kept.push({ name, amountMinor, currency: currency || String(row.currency || "").slice(0, 8), category: String(row.category || "").slice(0, 40), date: isIso(row.date) ? row.date : "" });
+  });
+  return { ok: refused.length === 0, rows: kept, refused };
+}
+
+// This calendar year, one currency. Profit is income minus expenses. Open invoices are still owed.
+function booksKpi(docs, transactions, today, currency) {
+  const day = isIso(today) ? today : todayIso();
+  const year = day.slice(0, 4);
+  let income = 0;
+  let expense = 0;
+  (Array.isArray(transactions) ? transactions : []).forEach((tx) => {
+    if (!tx || tx.currency !== currency || String(tx.date || "").slice(0, 4) !== year) return;
+    if (!Number.isSafeInteger(tx.amountMinor)) return;
+    if (tx.kind === "in") income += tx.amountMinor;
+    else if (tx.kind === "out") expense += tx.amountMinor;
+  });
+  const aging = invoiceAging(docs, day, currency);
+  const ar = aging.current + aging.d30 + aging.d60 + aging.d90 + aging.over;
+  return { income, expense, profit: income - expense, ar, overdue: ar - aging.current, currency: currency || "" };
+}
+
+function booksDoesNot() {
+  return { paysBills: false, movesMoney: false, lends: false, filesReturn: false, directDeposit: false, thirdPartySignIn: false };
+}
+
 function formatOutstanding(docs) {
   const totals = outstandingByCurrency(docs);
   const codes = Object.keys(totals);
@@ -2351,6 +2491,68 @@ function cleanNotifyPrefs(raw) {
   };
 }
 
+function cleanDeskRow(row, kind) {
+  if (!row || typeof row.id !== "string" || !row.id) return null;
+  const id = row.id.slice(0, 40);
+  if (kind === "rule") {
+    const match = String(row.match || "").trim().slice(0, 40);
+    const category = String(row.category || "").trim().slice(0, 40);
+    if (!match || !category) return null;
+    return { id, match, category, tag: String(row.tag || "").trim().slice(0, 40) };
+  }
+  if (kind === "stock") {
+    const sku = String(row.sku || "").trim().slice(0, 40);
+    if (!sku || !Number.isSafeInteger(row.qty) || row.qty < 0) return null;
+    return {
+      id, sku, name: String(row.name || sku).slice(0, 80), qty: row.qty,
+      location: String(row.location || "").slice(0, 40), lot: String(row.lot || "").slice(0, 40),
+      reorderAt: Number.isSafeInteger(row.reorderAt) && row.reorderAt >= 0 ? row.reorderAt : 0
+    };
+  }
+  const name = String(row.name || "").trim().slice(0, 80);
+  if (!name || !Number.isSafeInteger(row.amountMinor) || row.amountMinor <= 0) return null;
+  if (row.every !== "week" && row.every !== "month") return null;
+  if (!isIso(row.next)) return null;
+  return { id, name, amountMinor: row.amountMinor, currency: String(row.currency || "").slice(0, 8), every: row.every, next: row.next };
+}
+
+function cleanDeskList(list, kind) {
+  const seen = {};
+  return (Array.isArray(list) ? list : []).map((row) => cleanDeskRow(row, kind)).filter((row) => {
+    if (!row || seen[row.id]) return false;
+    seen[row.id] = true;
+    return true;
+  }).slice(0, 200);
+}
+
+function cleanDesk(raw) {
+  const src = raw && typeof raw === "object" ? raw : {};
+  return {
+    rules: cleanDeskList(src.rules, "rule"),
+    stock: cleanDeskList(src.stock, "stock"),
+    bills: cleanDeskList(src.bills, "bill"),
+    updated: Number.isSafeInteger(src.updated) ? src.updated : 0
+  };
+}
+
+function mergeDesk(a, b) {
+  const left = cleanDesk(a);
+  const right = cleanDesk(b);
+  const preferRight = right.updated >= left.updated;
+  const pick = (x, y) => {
+    const map = {};
+    x.forEach((item) => { map[item.id] = item; });
+    y.forEach((item) => { if (!map[item.id] || preferRight) map[item.id] = item; });
+    return Object.keys(map).map((id) => map[id]).slice(0, 200);
+  };
+  return cleanDesk({
+    rules: pick(left.rules, right.rules),
+    stock: pick(left.stock, right.stock),
+    bills: pick(left.bills, right.bills),
+    updated: Math.max(left.updated, right.updated)
+  });
+}
+
 function emptyBooks() {
   return {
     version: 1,
@@ -2372,7 +2574,8 @@ function emptyBooks() {
     payRuns: [],
     paySettings: cleanPaySettings(null),
     notifyPrefs: cleanNotifyPrefs(null),
-    stripe: cleanStripe(null)
+    stripe: cleanStripe(null),
+    desk: cleanDesk(null)
   };
 }
 
@@ -2399,7 +2602,8 @@ function serializeBooks(state) {
     payRuns: cleanPayRuns(s.payRuns),
     paySettings: cleanPaySettings(s.paySettings),
     notifyPrefs: cleanNotifyPrefs(s.notifyPrefs),
-    stripe: cleanStripe(s.stripe)
+    stripe: cleanStripe(s.stripe),
+    desk: cleanDesk(s.desk)
   });
 }
 
@@ -2430,7 +2634,8 @@ function restoreBooks(text) {
     payRuns: cleanPayRuns(raw.payRuns),
     paySettings: cleanPaySettings(raw.paySettings),
     notifyPrefs: cleanNotifyPrefs(raw.notifyPrefs),
-    stripe: cleanStripe(raw.stripe)
+    stripe: cleanStripe(raw.stripe),
+    desk: cleanDesk(raw.desk)
   };
 }
 
@@ -2674,7 +2879,11 @@ function mergeBooks(local, server) {
     paySettings: cleanPaySettings(mine.paySettings),
     // The newer choice wins, whichever device made it.
     notifyPrefs: cleanNotifyPrefs((theirs.notifyPrefs && theirs.notifyPrefs.updated > ((mine.notifyPrefs && mine.notifyPrefs.updated) || 0)) ? theirs.notifyPrefs : mine.notifyPrefs),
-    stripe: mergeStripe(mine.stripe, theirs.stripe)
+    stripe: mergeStripe(mine.stripe, theirs.stripe),
+    desk: mergeDesk(
+      { rules: withoutDeleted(mine.desk.rules, deleted), stock: withoutDeleted(mine.desk.stock, deleted), bills: withoutDeleted(mine.desk.bills, deleted), updated: mine.desk.updated },
+      { rules: withoutDeleted(theirs.desk.rules, deleted), stock: withoutDeleted(theirs.desk.stock, deleted), bills: withoutDeleted(theirs.desk.bills, deleted), updated: theirs.desk.updated }
+    )
   };
 }
 
@@ -7040,6 +7249,8 @@ const SA = {
   balanceOf,
   isOpenInvoice,
   outstandingByCurrency, invoiceAging,
+  balanceSheet, firstBankRule, applyBankRules, sumByTag, stockMove, nextBillDate, batchExpenses, booksKpi, booksDoesNot,
+  cleanDesk, mergeDesk,
   formatOutstanding,
   expenseTotal,
   filterDocuments,
