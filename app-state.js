@@ -2150,8 +2150,12 @@ function createInvoice(docs, fields, today) {
     go: "doc-view"
   };
   if (typeof f.jobId === "string" && f.jobId) doc.jobId = f.jobId.slice(0, 120);
+  // A discount is a percent (in basis points) or a fixed amount, never both, and never more than the subtotal.
+  if (Number.isSafeInteger(f.discountBps) && f.discountBps > 0) doc.discountBps = Math.min(f.discountBps, 10000);
+  else if (Number.isSafeInteger(f.discountMinor) && f.discountMinor > 0) doc.discountMinor = f.discountMinor;
   const calc = calculateDocument(doc);
   if (!calc.ok) return { ok: false, error: calc.error };
+  if (calc.totalMinor <= 0) return { ok: false, error: "discount_all" };
   Object.assign(doc, { totalMinor: calc.totalMinor, balanceMinor: calc.balanceMinor, taxMinor: calc.taxMinor }, statusFor(doc, day));
   return { ok: true, doc, docs: (docs || []).concat([doc]) };
 }
@@ -4926,6 +4930,116 @@ function clientStatement(docs, name, today, businessName) {
   const body = "Hi " + String(name || "").trim() + ",\n\nHere is what is open with " + from + " as of " + day + ":\n\n"
     + lines.join("\n") + "\n\nTotal: " + owedText(owed) + "\n\nThank you,\n" + from;
   return { ok: true, open: open.length, owed, subject, body };
+}
+
+// ---- Client statement as a PDF ----
+// What one client still owes, invoice by invoice, with how late each is. Made on the device, like an invoice.
+const STATEMENT_WORDS = {
+  en: { statement: "STATEMENT", asOf: "As of", current: "Current", late: "days late", over: "Over", allPaid: "Nothing is open. Thank you.", invoiceNo: "INVOICE", amount: "AMOUNT", balance: "BALANCE", otherCur: "Also open in" },
+  es: { statement: "ESTADO DE CUENTA", asOf: "Al", current: "Vigente", late: "días de retraso", over: "Más de", allPaid: "No hay nada pendiente. Gracias.", invoiceNo: "FACTURA", amount: "IMPORTE", balance: "SALDO", otherCur: "También abierto en" },
+  fr: { statement: "RELEVÉ DE COMPTE", asOf: "Au", current: "Non échu", late: "jours de retard", over: "Plus de", allPaid: "Rien n'est dû. Merci.", invoiceNo: "FACTURE", amount: "MONTANT", balance: "SOLDE", otherCur: "Aussi ouvert en" },
+  pt: { statement: "EXTRATO", asOf: "Em", current: "A vencer", late: "dias de atraso", over: "Mais de", allPaid: "Nada em aberto. Obrigado.", invoiceNo: "FATURA", amount: "VALOR", balance: "SALDO", otherCur: "Também em aberto em" },
+  de: { statement: "KONTOAUSZUG", asOf: "Stand", current: "Nicht fällig", late: "Tage überfällig", over: "Über", allPaid: "Nichts offen. Danke.", invoiceNo: "RECHNUNG", amount: "BETRAG", balance: "OFFEN", otherCur: "Auch offen in" },
+  zh: { statement: "对账单", asOf: "截至", current: "未到期", late: "天逾期", over: "超过", allPaid: "没有未付款项。谢谢。", invoiceNo: "发票", amount: "金额", balance: "余额", otherCur: "另有未付款项:" }
+};
+
+function statementView(docs, name, today, businessName, lang, locale, currency) {
+  const day = today || todayIso();
+  const key = clientKey(name);
+  const mine = (docs || []).filter((doc) => doc && doc.type === "invoice" && clientKey(doc.name) === key);
+  const open = mine.filter((doc) => isOpenInvoice(doc));
+  const owed = {};
+  open.forEach((doc) => { owed[doc.currency] = (owed[doc.currency] || 0) + balanceOf(doc); });
+  const cur = currency && owed[currency] ? currency : (Object.keys(owed).sort((a, b) => owed[b] - owed[a])[0] || currency || "USD");
+  const rows = open.filter((doc) => doc.currency === cur).sort((a, b) => (a.due || "") < (b.due || "") ? -1 : (a.due || "") > (b.due || "") ? 1 : 0);
+  const edges = [0, 30, 60, 90];
+  const buckets = [0, 0, 0, 0, 0];
+  rows.forEach((doc) => {
+    const late = doc.due && doc.due < day ? daysBetween(doc.due, day) : 0;
+    const slot = late <= 0 ? 0 : late <= edges[1] ? 1 : late <= edges[2] ? 2 : late <= edges[3] ? 3 : 4;
+    buckets[slot] += balanceOf(doc);
+  });
+  const w = STATEMENT_WORDS[lang] || STATEMENT_WORDS.en;
+  const last = mine.slice().reverse().find((doc) => doc.address || doc.email || doc.phone) || {};
+  const others = Object.keys(owed).filter((c) => c !== cur && owed[c] > 0).map((c) => formatMoney(owed[c], c)).join(" + ");
+  return {
+    business: String(businessName || "").trim() || "Simple Accountz", client: String(name || "").trim(), address: last.address || "", email: last.email || "", phone: last.phone || "",
+    asOf: day, locale, currency: cur, words: docWords(lang), sw: w,
+    rows: rows.map((doc) => ({ number: doc.number || "Invoice", issued: doc.created || "", due: doc.due || "", total: formatMoney(doc.totalMinor || 0, cur), balance: formatMoney(balanceOf(doc), cur), late: doc.due && doc.due < day ? daysBetween(doc.due, day) : 0 })),
+    buckets: buckets.map((m) => formatMoney(m, cur)), totalMinor: buckets.reduce((s, m) => s + m, 0), total: formatMoney(buckets.reduce((s, m) => s + m, 0), cur), others
+  };
+}
+
+function statementPdf(view, givenPen) {
+  const W = 612;
+  const H = 792;
+  const M = 48;
+  const pen = givenPen || pdfTextPen(W, H);
+  const w = view.words || DOC_WORDS.en;
+  const s = view.sw || STATEMENT_WORDS.en;
+  const date = (iso) => docDate(iso, view.locale);
+  const rect = (x, y, wd, h, c) => pen.rect(x, y, wd, h, c);
+  const text = (x, y, value, size, bold, c, align) => pen.text(x, y, value, size, bold, c, align);
+  const clip = (t, size, bold, width) => penClip(pen, t, size, bold, width);
+  const forest = [22, 51, 0];
+  const lime = [180, 255, 106];
+  const slate = [79, 82, 78];
+  rect(0, H - 120, W, 120, forest);
+  text(M, H - 62, clip(view.business, 22, true, 330), 22, true, [255, 255, 255]);
+  text(M, H - 86, s.statement + "  \u00b7  " + s.asOf + " " + date(view.asOf), 11, true, lime);
+  text(W - M, H - 62, view.total, 22, true, [255, 255, 255], "right");
+  text(W - M, H - 86, w.balanceDue + (view.currency ? "  \u00b7  " + view.currency : ""), 11, false, lime, "right");
+  let y = H - 160;
+  text(M, y, w.billTo, 9, true, slate);
+  y -= 18;
+  text(M, y, clip(view.client, 13, true, 330), 13, true);
+  [view.address, view.email, view.phone].filter(Boolean).forEach((extra) => { y -= 16; text(M, y, clip(extra, 11, false, 330), 11, false, slate); });
+  // How late: current, then up to 30, 60, 90 days, and over 90.
+  const labels = [s.current, "1-30 " + s.late, "31-60 " + s.late, "61-90 " + s.late, s.over + " 90 " + s.late];
+  y -= 34;
+  const boxW = (W - M * 2) / 5;
+  labels.forEach((label, i) => {
+    rect(M + i * boxW, y - 10, boxW - 4, 44, [238, 241, 236]);
+    text(M + i * boxW + 8, y + 22, clip(label, 7, true, boxW - 20), 7, true, slate);
+    text(M + i * boxW + 8, y + 4, clip(view.buckets[i], 11, true, boxW - 20), 11, true);
+  });
+  const head = (top) => {
+    rect(M, top - 6, W - M * 2, 24, [238, 241, 236]);
+    text(M + 10, top + 2, s.invoiceNo, 9, true, slate);
+    text(220, top + 2, w.issued, 9, true, slate);
+    text(300, top + 2, w.due, 9, true, slate);
+    text(450, top + 2, s.amount, 9, true, slate, "right");
+    text(W - M - 10, top + 2, s.balance, 9, true, slate, "right");
+    return top - 30;
+  };
+  y = head(y - 40);
+  if (!view.rows.length) text(M + 10, y, s.allPaid, 12, false);
+  view.rows.forEach((row) => {
+    if (y < 110) { text(W - M, 40, w.continued, 9, false, slate, "right"); pen.newPage(); y = head(H - 70); }
+    text(M + 10, y, clip(row.number, 11, false, 150), 11, false);
+    text(220, y, date(row.issued) || "\u2014", 11, false);
+    text(300, y, (date(row.due) || "\u2014") + (row.late ? "  (" + row.late + ")" : ""), 11, false, row.late ? [192, 22, 12] : null);
+    text(450, y, row.total, 11, false, null, "right");
+    text(W - M - 10, y, row.balance, 11, true, null, "right");
+    pen.rule(M, y - 9, W - M);
+    y -= 26;
+  });
+  y -= 8;
+  rect(300, y - 12, W - M - 300, 32, forest);
+  text(316, y, w.balanceDue, 12, true, lime);
+  text(W - M - 10, y, view.total, 13, true, [255, 255, 255], "right");
+  if (view.others) text(M, y - 30, s.otherCur + " " + view.others, 10, false, slate);
+  text(M, 56, w.thanks, 11, false, slate);
+  if (view.brand !== false) {
+    text(W - M, 56, w.made, 9, false, slate, "right");
+    text(W - M, 44, "simpleaccountz.com", 8, false, slate, "right");
+  }
+  return pen.finish();
+}
+
+function statementPdfName(view) {
+  const who = String(view.client || "client").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "client";
+  return "Statement-" + who + "-" + view.asOf + ".pdf";
 }
 
 // A drive becomes an expense: miles times the rate, rounded to the cent.
@@ -7986,7 +8100,7 @@ const SA = {
   PLAN_ORDER, PLAN_NAMES, PLAN_LIMITS, ADDONS, planLimits, planGate, annualSaving, trialDaysLeft, upgradeCopy,
   PERSONAL_CATEGORIES, BUSINESS_CATEGORIES, FLEXIBLE_CATEGORIES, budgetCategories, guessPersonalCategory, categoryOf, cleanBudget, cleanBudgets, budgetStatus, suggestBudget, findRecurring, goalProgress, budgetCoach, canAfford, mergeBudgets,
   textLooksReadable, mergeScans, scanIsComplete, fixLabelWords, consistentTotal,
-  checkDetails, mapWorld, mapLatLon, fitMap, mapLinks, periodBreakdown, previousBounds, auditBooks, setTextLocale, receiptItems, paymentLabel, receiptExtras, cleanItems, itemsCheck, shopKey, learnedCategory, updateExpense, itemsToText, itemsFromText, cashAndChange, DIGEST_WORDS, digestWords, cleanNotifyPrefs, DOC_WORDS, docWords, printWords, paperFor, monthShort, docDate, receiptBankMatch, attachReceipt, sameShop, daysApart, cleanStripe, mergeStripe, stripeBookEntries, linkStripePayments, markPayouts, stripeDashboard, pdfCanEncode, pdfTextPen, imagePdf, PAY_FREQUENCIES, PAY_FREQUENCY_NAMES, payrollRules, cleanPayPerson, cleanPayPeople, newPayPerson, payPersonEnded, payPersonRehired, monthEndIso, weekdayOf, payPeriodFrom, payPeriodLatest, payDayFor, nextPayDates, commonPayFrequency, payPersonHasHistory, removePayPerson, cleanPayRuns, cleanPaySettings, federalWithholding, payYearToDate, payLine, payRunTotals, createPayRun, payRunTransactions, ptoBalanceCenti, payrollQuarter, payrollDeadlines, payrollYearEnd, payStubPdf, payStubView, payStubName, securityWatch, securityCheckup, scamCheck, merchantKey, categorizeExpenses, answerReport, reportIntent, askPeriod,
+  checkDetails, mapWorld, mapLatLon, fitMap, mapLinks, periodBreakdown, previousBounds, auditBooks, setTextLocale, receiptItems, paymentLabel, receiptExtras, cleanItems, itemsCheck, shopKey, learnedCategory, updateExpense, itemsToText, itemsFromText, cashAndChange, DIGEST_WORDS, digestWords, cleanNotifyPrefs, DOC_WORDS, docWords, printWords, paperFor, monthShort, docDate, receiptBankMatch, attachReceipt, sameShop, daysApart, cleanStripe, mergeStripe, stripeBookEntries, linkStripePayments, markPayouts, stripeDashboard, pdfCanEncode, pdfTextPen, imagePdf, PAY_FREQUENCIES, PAY_FREQUENCY_NAMES, payrollRules, cleanPayPerson, cleanPayPeople, newPayPerson, statementView, statementPdf, statementPdfName, payPersonEnded, payPersonRehired, monthEndIso, weekdayOf, payPeriodFrom, payPeriodLatest, payDayFor, nextPayDates, commonPayFrequency, payPersonHasHistory, removePayPerson, cleanPayRuns, cleanPaySettings, federalWithholding, payYearToDate, payLine, payRunTotals, createPayRun, payRunTransactions, ptoBalanceCenti, payrollQuarter, payrollDeadlines, payrollYearEnd, payStubPdf, payStubView, payStubName, securityWatch, securityCheckup, scamCheck, merchantKey, categorizeExpenses, answerReport, reportIntent, askPeriod,
   padQuad,
   repairAmounts,
   placeText,

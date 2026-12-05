@@ -1745,6 +1745,7 @@
         <div class="field live-only"><label>Billing address (optional)</label><input id="draft-address" placeholder="123 Main St, City, State"></div>
         <div class="field live-only"><label>Payment terms</label><select id="draft-terms" onchange="pickTerms(this.value)"><option value="0">Due on receipt</option><option value="7">Net 7 (a week)</option><option value="14" selected>Net 14 (two weeks)</option><option value="30">Net 30</option><option value="45">Net 45</option><option value="60">Net 60</option><option value="90">Net 90</option><option value="">Pick a date</option></select></div>
         <div class="field live-only"><label>Due date</label><input id="draft-due" type="date" onchange="document.getElementById('draft-terms').value = ''"></div>
+        <div class="field"><label for="draft-discount">Discount (optional)</label><input id="draft-discount" inputmode="decimal" placeholder="10% or 25.00" oninput="applyDraftMath()"></div>
         <div class="field"><label>PO / reference number (optional)</label><input id="draft-po" placeholder="PO-1024"></div>
         <div id="draft-lines-list"></div>
         <div class="field" id="draft-item-field" hidden><label for="draft-item-pick">Fill in from your products and services</label><select id="draft-item-pick" onchange="pickDraftItem(this.value)"></select></div>
@@ -2212,6 +2213,7 @@
         <div class="card"><h3 id="cd-owed">All paid up</h3><p id="cd-sub"></p></div>
         <div class="stack-btns">
           <button class="pill" id="cd-statement" onclick="sendStatement()">Send statement</button>
+          <button class="pill-outline" id="cd-statement-pdf" onclick="sendStatementPdf()">Statement as a PDF</button>
           <button class="pill-outline" onclick="newInvoiceFor()">New invoice</button>
           <button class="pill-outline" onclick="timeFor()">Track time for this client</button>
         </div>
@@ -6288,7 +6290,7 @@
     };
   }
   function docPdf(kind, view) {
-    const draw = kind === "stub" ? SA.payStubPdf : SA.invoicePdf;
+    const draw = kind === "stub" ? SA.payStubPdf : kind === "statement" ? SA.statementPdf : SA.invoicePdf;
     if (SA.pdfCanEncode(JSON.stringify(view))) return draw(view);
     try { return draw(view, canvasPen(612, 792)); } catch (error) { return draw(view); }
   }
@@ -8341,22 +8343,37 @@
     return (d !== "Description" && d !== "") || q !== "1" || r !== "0";
   }
 
+  // "10%" is a percent off; "25.00" is an amount off. Blank is no discount.
+  function draftDiscount() {
+    const el = document.getElementById("draft-discount");
+    const raw = el ? el.value.trim() : "";
+    if (!raw) return { ok: true };
+    if (raw.slice(-1) === "%") {
+      const pct = typedNumber(raw.slice(0, -1).trim(), 2);
+      return pct.ok && pct.value > 0 && pct.value <= 10000 ? { ok: true, discountBps: pct.value } : { ok: false };
+    }
+    const amount = typedNumber(raw, curExponent());
+    return amount.ok && amount.value > 0 ? { ok: true, discountMinor: amount.value } : { ok: false };
+  }
+
   function draftDocumentFromInputs() {
     const exponent = SA.CURRENCIES[businessCurrency] ? SA.CURRENCIES[businessCurrency].exponent : 2;
     const qty = typedNumber(document.getElementById("draft-qty").value, 4);
     const rate = typedNumber(document.getElementById("draft-rate").value, exponent);
     const tax = draftTaxes();
-    if (!tax.ok) return { ok: false };
+    const discount = draftDiscount();
+    if (!tax.ok || !discount.ok) return { ok: false };
     const skip = draftLines.length > 0 && !currentLineTouched();
     if (!skip && (!qty.ok || !rate.ok)) return { ok: false };
     const current = !skip ? [{ name: document.getElementById("draft-desc").value.trim() || "Description", qtyBps: qty.value, rateMinor: rate.value }] : [];
     const lines = draftLines.concat(current).map((l) => Object.assign({}, l, { taxes: tax.taxes }));
     if (!lines.length) return { ok: false };
-    return { ok: true, doc: { lines } };
+    return { ok: true, doc: Object.assign({ lines }, discount.discountBps ? { discountBps: discount.discountBps } : {}, discount.discountMinor ? { discountMinor: discount.discountMinor } : {}) };
   }
 
   function resetDraftLines() {
     draftLines = [];
+    setField("draft-discount", "");
     renderDraftLinesList();
   }
 
@@ -8402,7 +8419,7 @@
     if (!math || !total) return;
     const built = draftDocumentFromInputs();
     if (!built.ok) {
-      math.textContent = "Enter a quantity and a rate, using numbers only.";
+      math.textContent = !draftDiscount().ok ? "Check the discount: like 10% or 25.00." : "Enter a quantity and a rate, using numbers only.";
       return;
     }
     const calc = SA.calculateDocument(built.doc);
@@ -8412,6 +8429,7 @@
     }
     total.textContent = SA.formatMoney(calc.totalMinor, businessCurrency);
     math.textContent = "Subtotal " + SA.formatMoney(calc.subtotalMinor, businessCurrency)
+      + (calc.discountMinor ? " · Discount -" + SA.formatMoney(calc.discountMinor, businessCurrency) : "")
       + " · Tax " + SA.formatMoney(calc.taxMinor, businessCurrency)
       + " · Total " + SA.formatMoney(calc.totalMinor, businessCurrency);
     const draft = docs.find(doc => doc.id === "draft");
@@ -13142,6 +13160,7 @@
       return;
     }
     const built = draftDocumentFromInputs();
+    if (!draftDiscount().ok) { math.textContent = "Check the discount: like 10% or 25.00."; return; }
     const lines = built.ok ? built.doc.lines : [{ name: document.getElementById("draft-desc").value.trim() || "Description", qtyBps: qty.value, rateMinor: rate.value, taxes: tax.taxes }];
     const result = SA.createInvoice(docs, {
       name: document.getElementById("draft-client").value,
@@ -13151,6 +13170,8 @@
       poNumber: document.getElementById("draft-po").value,
       notes: document.getElementById("draft-notes").value,
       lines,
+      discountBps: built.ok ? built.doc.discountBps : undefined,
+      discountMinor: built.ok ? built.doc.discountMinor : undefined,
       taxes: tax.taxes,
       taxName: SA.taxName(countryCode, "en"),
       jobId: (document.getElementById("draft-job") || {}).value || "",
@@ -13158,7 +13179,7 @@
       currency: businessCurrency
     }, SA.LEDGER_TODAY);
     if (!result.ok) {
-      math.textContent = result.error === "client" ? "Add the client's name first." : "Add a quantity and a rate above zero.";
+      math.textContent = result.error === "client" ? "Add the client's name first." : result.error === "discount_all" ? "The discount takes off the whole invoice. Lower it." : "Add a quantity and a rate above zero.";
       return;
     }
     docs = result.docs;
@@ -13496,6 +13517,16 @@
     const st = SA.clientStatement(docs, row.name, SA.LEDGER_TODAY, bizName());
     if (!row.email && row.phone) { window.location.href = SA.smsLink(row.phone, st.subject + "\n\n" + st.body); return; }
     shareLive(st.subject, st.body, row.email);
+  }
+
+  // The statement as a PDF: every open invoice for this client and how late each is.
+  async function sendStatementPdf() {
+    const row = currentClient();
+    if (!row) return;
+    const view = Object.assign(SA.statementView(docs, row.name, SA.LEDGER_TODAY, bizName(), docLang(), appLocale(), businessCurrency), { brand: brandOn() });
+    if (!view.rows.length) { showPull(row.name + " is all paid up. There is nothing to put on a statement."); return; }
+    const subject = "Statement from " + view.business;
+    await shareOrDownloadPdf(SA.statementPdfName(view), docPdf("statement", view), subject, subject + ": " + view.total + " open as of " + view.asOf + ".");
   }
 
   function setField(id, value) {
