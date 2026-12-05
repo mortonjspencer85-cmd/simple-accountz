@@ -1339,9 +1339,66 @@ const MILE_COUNTRIES = ["US", "PR", "GU", "VI", "AS", "MP", "UM", "GB", "LR", "M
 // Official rates per mile or km where one fixed rate is set by the tax office and well known, as a
 // starting value the person can change: the IRS rate in the US and its territories, HMRC's 45p a
 // mile in the UK, and 0.30 euro a km in Germany. Elsewhere it is left for the person's own rate.
-const MILE_RATES = { US: "0.70", PR: "0.70", GU: "0.70", VI: "0.70", AS: "0.70", MP: "0.70", UM: "0.70", GB: "0.45", DE: "0.30" };
-function mileRateFor(country) {
-  return MILE_RATES[country] || "";
+// Official standard mileage rates, by the date each starts: per mile in the US and UK, per km in Germany.
+// US: IRS, 70 cents for 2025 and 72.5 cents from January 1, 2026 (Notice 2026-10). The US territories use
+// the same rate. UK: HMRC approved mileage allowance for cars and vans, 45p a mile for the first 10,000
+// business miles in a tax year (April 6 to April 5) and 25p after; the first 10,000 rose to 55p from
+// April 6, 2026 (announced May 21, 2026, backdated). Germany: 0.30 euro per km for business trips in
+// your own car. Nowhere else has one official rate, so nothing is guessed there.
+const MILE_RATE_TABLE = {
+  US: [["2025-01-01", "0.70"], ["2026-01-01", "0.725"]],
+  GB: [["2011-04-06", "0.45"], ["2026-04-06", "0.55"]],
+  DE: [["2014-01-01", "0.30"]]
+};
+const MILE_RATE_SAME = { PR: "US", GU: "US", VI: "US", AS: "US", MP: "US", UM: "US" };
+const UK_MILE_TIER = { hundredths: 1000000, rate: "0.25" };
+
+function mileRateFor(country, date) {
+  const table = MILE_RATE_TABLE[MILE_RATE_SAME[country] || country];
+  if (!table) return "";
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(date || "")) ? date : todayIso();
+  const row = table.filter((r) => r[0] <= day).pop() || table[0];
+  return row[1];
+}
+
+// True when a rate is (or was) one of the country's official rates, so a rate remembered from an
+// earlier year can give way to the one for the drive's date.
+function isOfficialMileRate(country, rate, mark) {
+  const table = MILE_RATE_TABLE[MILE_RATE_SAME[country] || country];
+  const got = parseDecimalToScale(plainTypedNumber(rate, mark) || "x", 3);
+  if (!table || !got.ok || !got.value) return false;
+  return table.some((r) => parseDecimalToScale(r[1], 3).value === got.value)
+    || (country === "GB" && parseDecimalToScale(UK_MILE_TIER.rate, 3).value === got.value);
+}
+
+// The UK tax year a date falls in starts on April 6.
+function ukTaxYearStart(date) {
+  const y = Number(String(date).slice(0, 4));
+  return (String(date).slice(5) >= "04-06" ? y : y - 1) + "-04-06";
+}
+
+// Business distance already logged from one date through another (both included), in hundredths.
+function mileageSoFar(transactions, from, through, unit) {
+  return (transactions || []).reduce((sum, tx) => {
+    const m = tx && tx.kind === "out" && tx.mileage;
+    if (!m || (m.unit === "km" ? "km" : "mi") !== (unit === "km" ? "km" : "mi")) return sum;
+    const d = String(tx.date || "");
+    return d >= from && d <= through && Number.isSafeInteger(m.milesHundredths) && m.milesHundredths > 0 ? sum + m.milesHundredths : sum;
+  }, 0);
+}
+
+// How a drive's distance is priced: [[hundredths, rate in tenths of a minor unit], ...]. In the UK, at
+// HMRC's own rate, the miles past 10,000 in the tax year are priced at 25p; everywhere else one rate.
+function mileageParts(country, date, milesHundredths, priorHundredths, rateTenths) {
+  if (!Number.isSafeInteger(milesHundredths) || milesHundredths <= 0 || !Number.isSafeInteger(rateTenths) || rateTenths <= 0) return [];
+  const official = parseDecimalToScale(mileRateFor(country, date), 3);
+  if (country === "GB" && official.ok && official.value === rateTenths) {
+    const left = Math.max(0, UK_MILE_TIER.hundredths - Math.max(0, priorHundredths || 0));
+    const first = Math.min(milesHundredths, left);
+    const lower = parseDecimalToScale(UK_MILE_TIER.rate, 3).value;
+    return [[first, rateTenths], [milesHundredths - first, lower]].filter((p) => p[0] > 0);
+  }
+  return [[milesHundredths, rateTenths]];
 }
 
 function distanceUnit(country) {
@@ -1604,7 +1661,7 @@ function exportWorkbook(docs, transactions, period, today, currency, country, bu
   drives.forEach((tx) => {
     mileageMinor += tx.amountMinor;
     mileage.push([tx.date, tx.name || "", { n: String(tx.mileage.milesHundredths / 100) }, tx.mileage.unit === "km" ? "km" : "mi",
-      money(tx.mileage.rateMinor), money(tx.amountMinor),
+      tx.mileage.rateTenths ? { n: boxScaled(tx.mileage.rateTenths, (CURRENCIES[tx.currency] ? CURRENCIES[tx.currency].exponent : 2) + 1, ".") } : money(tx.mileage.rateMinor), money(tx.amountMinor),
       placeText(tx.mileage.start), placeText(tx.mileage.end), mapLink(tx.mileage.start, tx.mileage.end, false)]);
   });
   mileage.push([{ t: "Total", s: 1 }, "", "", "", "", Object.assign(money(mileageMinor), { s: 3 })]);
@@ -1929,6 +1986,91 @@ function parseDecimalToScale(text, scale) {
   return { ok: true, value };
 }
 
+// ---- Numbers people type ----
+// How a decimal is written depends on where a person lives: 12.50 in the US, UK, India, China, and
+// Japan; 12,50 across most of Europe, Latin America, and Africa. Phone number pads show the device's
+// own mark, so that is what people type. A typed number is read with the device's decimal mark, and
+// shapes that can only mean one thing decide on their own: "1.234,56" and "1,234.56" are both one
+// thousand two hundred thirty-four and 56 hundredths, "1,23,456" is Indian grouping, and a mark that
+// is not the device's own followed by exactly three digits ("1.500" on a US phone is still 1.5, but
+// on a German phone it is 1500) is a thousands separator.
+function decimalMarkFor(locale) {
+  try {
+    const part = new Intl.NumberFormat(locale || undefined).formatToParts(1.5).find((p) => p.type === "decimal");
+    return part && part.value === "," ? "," : ".";
+  } catch (error) {
+    return ".";
+  }
+}
+
+// "1.234,56" -> "1234.56"; null when it is not a number at all.
+function plainTypedNumber(text, mark) {
+  const own = mark === "," ? "," : ".";
+  // A currency code or sign may lead or trail ("USD 12", "$12", "12,50 €", "1234 kr"), but letters stuck to
+  // the digits are a typo ("15o"), refused, never read as 15.
+  const raw = String(text == null ? "" : text).trim()
+    .replace(/^(?:[A-Z]{3}|\p{L}{1,3}\.?(?=\s)|\p{L}{1,2}(?=\p{Sc}))?\s*\p{Sc}?\s*/u, "")
+    .replace(/\s*\p{Sc}?\s*(?:[A-Z]{3}|(?<=\s)\p{L}{1,3}\.?)?$/u, "")
+    .replace(/[\s\u00a0\u202f'\u2019]/g, "");
+  if (!/^[\d.,]+$/.test(raw) || !/\d/.test(raw)) return null;
+  const dots = (raw.match(/\./g) || []).length;
+  const commas = (raw.match(/,/g) || []).length;
+  let dec = "";
+  if (dots && commas) dec = raw.lastIndexOf(".") > raw.lastIndexOf(",") ? "." : ",";
+  else if (dots + commas === 1) {
+    const m = dots ? "." : ",";
+    const after = raw.length - raw.indexOf(m) - 1;
+    dec = m === own || after !== 3 ? m : "";
+  }
+  if (dec && raw.split(dec).length !== 2) return null;
+  const at = dec ? raw.lastIndexOf(dec) : raw.length;
+  let whole = raw.slice(0, at);
+  const frac = dec ? raw.slice(at + 1) : "";
+  const group = dec === "." ? "," : (dec === "," ? "." : (dots ? "." : ","));
+  if (whole.indexOf(group) !== -1) {
+    const parts = whole.split(group);
+    const rest = parts.slice(1);
+    const western = /^\d{1,3}$/.test(parts[0]) && rest.every((g) => /^\d{3}$/.test(g));
+    const indian = group === "," && /^\d{1,2}$/.test(parts[0]) && rest.length >= 2
+      && rest.slice(0, -1).every((g) => /^\d{2}$/.test(g)) && /^\d{3}$/.test(rest[rest.length - 1]);
+    if (!western && !indian) return null;
+    whole = parts.join("");
+  }
+  if (!/^\d*$/.test(whole) || !/^\d*$/.test(frac) || (whole === "" && frac === "")) return null;
+  return (whole || "0") + (frac ? "." + frac : "");
+}
+
+// A typed number at a fixed scale, rounded half up past it: ("12,50", 2, ",") -> 1250.
+function parseTypedNumber(text, scale, mark) {
+  const raw = String(text == null ? "" : text).trim();
+  if (raw === "") return { ok: true, value: 0 };
+  const plain = plainTypedNumber(raw, mark);
+  if (plain == null) return { ok: false, error: "bad_amount" };
+  return parseDecimalToScale(plain, scale);
+}
+
+// A number written into a box the person can edit: plain digits with the device's decimal mark and
+// no grouping, so reading it back with parseTypedNumber gives exactly the same amount.
+function boxText(plain, mark) {
+  const text = String(plain == null ? "" : plain);
+  return mark === "," ? text.replace(".", ",") : text;
+}
+
+// A scaled whole number (1250 at scale 2) as box text ("12.5" or "12,5"); "" for zero when asked.
+function boxScaled(value, scale, mark, blankZero) {
+  if (!Number.isSafeInteger(value) || (blankZero && value === 0)) return "";
+  const neg = value < 0;
+  const digits = String(Math.abs(value)).padStart(scale + 1, "0");
+  let text = scale ? digits.slice(0, -scale) + "." + digits.slice(-scale) : digits;
+  if (scale) text = text.replace(/0+$/, "").replace(/\.$/, "");
+  return boxText((neg ? "-" : "") + text, mark);
+}
+
+// An amount of money as box text, in the currency's own decimals ("1250.00" / "1250,00" / "1250" for yen).
+function boxMoney(minor, currency, mark) {
+  return boxText(minorText(minor, currency), mark);
+}
+
 function formatQty(qtyBps) {
   const qty = qtyBps > 0 ? Math.round(qtyBps) : 0;
   const whole = Math.floor(qty / 10000);
@@ -2104,12 +2246,12 @@ function invoiceSms(doc, businessName, today, payUrl) {
 // ---- Invoice layout shared by the PDF and the print page ----
 // ---- Words on invoices and pay stubs, in the person's language ----
 const DOC_WORDS = {
-  en: { invoice: "INVOICE", po: "PO", balanceDue: "Balance due", billTo: "BILL TO", issued: "ISSUED", due: "DUE", description: "DESCRIPTION", qty: "QTY", rate: "RATE", amount: "AMOUNT", continued: "Continued on the next page", subtotal: "Subtotal", tax: "Tax", salesTax: "Sales tax", vat: "VAT", gst: "GST", total: "Total", paid: "Paid", thanks: "Thank you for your business.", made: "Made with Simple Accountz", printPreview: "Print preview", previewHint: "This is how it will look on paper. Tap Print, or choose “Save as PDF” in the print dialog.", print: "Print", close: "Close", paper: "Paper", letter: "Letter", a4: "A4", stub: "Pay stub", earningsStatement: "Earnings statement", paymentStatement: "Payment statement", paidOn: "Paid", period: "Period", to: "to", thisPeriod: "This period", ytd: "Year to date", earnings: "Earnings", payment: "Payment", salary: "Salary", regular: "Regular ({1} hours)", overtime: "Overtime ({1} hours at 1.5x)", pto: "Paid time off ({1} hours)", bonus: "Bonus", gross: "Gross pay", deductions: "Taxes and deductions", fit: "Federal income tax", ss: "Social Security", social: "Social contributions", medicare: "Medicare", stateTax: "State income tax", incomeTax: "Income tax", retirement: "Retirement (pre-tax)", health: "Health benefits (pre-tax)", reimb: "Reimbursements (not taxed)", net: "Net pay", ptoLeft: "Paid time off left: {1} hours", contractorNote: "No taxes were withheld. Contractors pay their own taxes.", estimateNote: "Tax amounts are estimates from the information on file. Check them with your payroll adviser.", dueOnReceipt: "Due on receipt", netDays: "Net {1}", discount: "Discount", shipping: "Shipping", payBy: "Pay by card", employerCost: "Employer cost (not taken from pay)", employerShare: "employer share", confidential: "Confidential. This pay record is not a tax form." },
-  es: { invoice: "FACTURA", po: "OC", balanceDue: "Saldo pendiente", billTo: "FACTURAR A", issued: "EMITIDA", due: "VENCE", description: "DESCRIPCIÓN", qty: "CANT.", rate: "PRECIO", amount: "IMPORTE", continued: "Continúa en la página siguiente", subtotal: "Subtotal", tax: "Impuesto", salesTax: "Impuesto sobre las ventas", vat: "IVA", gst: "GST", total: "Total", paid: "Pagado", thanks: "Gracias por su preferencia.", made: "Hecho con Simple Accountz", printPreview: "Vista previa de impresión", previewHint: "Así se verá en papel. Toca Imprimir o elige “Guardar como PDF” en el cuadro de impresión.", print: "Imprimir", close: "Cerrar", paper: "Papel", letter: "Carta", a4: "A4", stub: "Recibo de nómina", earningsStatement: "Recibo de salario", paymentStatement: "Comprobante de pago", paidOn: "Pagado el", period: "Período", to: "a", thisPeriod: "Este período", ytd: "En el año", earnings: "Ingresos", payment: "Pago", salary: "Salario", regular: "Normal ({1} horas)", overtime: "Horas extra ({1} horas a 1,5x)", pto: "Tiempo libre pagado ({1} horas)", bonus: "Bono", gross: "Pago bruto", deductions: "Impuestos y deducciones", fit: "Impuesto federal sobre la renta", ss: "Seguro Social", social: "Cotizaciones sociales", medicare: "Medicare", stateTax: "Impuesto estatal sobre la renta", incomeTax: "Impuesto sobre la renta", retirement: "Jubilación (antes de impuestos)", health: "Beneficios de salud (antes de impuestos)", reimb: "Reembolsos (no gravados)", net: "Pago neto", ptoLeft: "Tiempo libre pagado restante: {1} horas", contractorNote: "No se retuvieron impuestos. Los contratistas pagan sus propios impuestos.", estimateNote: "Los importes de impuestos son estimaciones con la información registrada. Revísalos con tu asesor de nómina.", dueOnReceipt: "Vence al recibo", netDays: "Neto {1} días", discount: "Descuento", shipping: "Envío", payBy: "Pagar con tarjeta", employerCost: "Costo del empleador (no se descuenta del pago)", employerShare: "parte del empleador", confidential: "Confidencial. Este recibo no es un formulario de impuestos." },
-  fr: { invoice: "FACTURE", po: "BC", balanceDue: "Solde dû", billTo: "FACTURER À", issued: "ÉMISE", due: "ÉCHÉANCE", description: "DESCRIPTION", qty: "QTÉ", rate: "PRIX", amount: "MONTANT", continued: "Suite à la page suivante", subtotal: "Sous-total", tax: "Taxe", salesTax: "Taxe de vente", vat: "TVA", gst: "TPS", total: "Total", paid: "Payé", thanks: "Merci de votre confiance.", made: "Réalisé avec Simple Accountz", printPreview: "Aperçu avant impression", previewHint: "Voici le rendu sur papier. Touchez Imprimer, ou choisissez « Enregistrer au format PDF » dans la fenêtre d’impression.", print: "Imprimer", close: "Fermer", paper: "Papier", letter: "Lettre US", a4: "A4", stub: "Bulletin de paie", earningsStatement: "Bulletin de salaire", paymentStatement: "Relevé de paiement", paidOn: "Payé le", period: "Période", to: "au", thisPeriod: "Cette période", ytd: "Cumul annuel", earnings: "Gains", payment: "Paiement", salary: "Salaire", regular: "Heures normales ({1} heures)", overtime: "Heures supplémentaires ({1} heures à 1,5x)", pto: "Congés payés ({1} heures)", bonus: "Prime", gross: "Salaire brut", deductions: "Impôts et retenues", fit: "Impôt fédéral sur le revenu", ss: "Sécurité sociale (États-Unis)", social: "Cotisations sociales", medicare: "Medicare", stateTax: "Impôt sur le revenu de l’État", incomeTax: "Impôt sur le revenu", retirement: "Retraite (avant impôt)", health: "Avantages santé (avant impôt)", reimb: "Remboursements (non imposés)", net: "Salaire net", ptoLeft: "Congés payés restants : {1} heures", contractorNote: "Aucun impôt retenu. Les prestataires paient leurs propres impôts.", estimateNote: "Les montants d’impôt sont des estimations d’après les informations enregistrées. Vérifiez-les avec votre conseiller en paie.", dueOnReceipt: "Payable à réception", netDays: "Net {1} jours", discount: "Remise", shipping: "Livraison", payBy: "Payer par carte", employerCost: "Coût employeur (non déduit du salaire)", employerShare: "part employeur", confidential: "Confidentiel. Ce bulletin n’est pas un formulaire fiscal." },
-  pt: { invoice: "FATURA", po: "PC", balanceDue: "Saldo devedor", billTo: "COBRAR DE", issued: "EMITIDA", due: "VENCIMENTO", description: "DESCRIÇÃO", qty: "QTD.", rate: "VALOR UNIT.", amount: "VALOR", continued: "Continua na próxima página", subtotal: "Subtotal", tax: "Imposto", salesTax: "Imposto sobre vendas", vat: "IVA", gst: "GST", total: "Total", paid: "Pago", thanks: "Obrigado pela preferência.", made: "Feito com Simple Accountz", printPreview: "Visualizar impressão", previewHint: "É assim que vai ficar no papel. Toque em Imprimir ou escolha “Salvar como PDF” na janela de impressão.", print: "Imprimir", close: "Fechar", paper: "Papel", letter: "Carta", a4: "A4", stub: "Holerite", earningsStatement: "Demonstrativo de pagamento", paymentStatement: "Comprovante de pagamento", paidOn: "Pago em", period: "Período", to: "a", thisPeriod: "Este período", ytd: "No ano", earnings: "Proventos", payment: "Pagamento", salary: "Salário", regular: "Normal ({1} horas)", overtime: "Horas extras ({1} horas a 1,5x)", pto: "Folga remunerada ({1} horas)", bonus: "Bônus", gross: "Salário bruto", deductions: "Impostos e descontos", fit: "Imposto de renda federal", ss: "Seguro Social", social: "Contribuições sociais", medicare: "Medicare", stateTax: "Imposto de renda estadual", incomeTax: "Imposto de renda", retirement: "Aposentadoria (antes dos impostos)", health: "Benefícios de saúde (antes dos impostos)", reimb: "Reembolsos (não tributados)", net: "Salário líquido", ptoLeft: "Folga remunerada restante: {1} horas", contractorNote: "Nenhum imposto foi retido. Prestadores pagam seus próprios impostos.", estimateNote: "Os valores de impostos são estimativas com base nas informações cadastradas. Confira com seu consultor de folha.", dueOnReceipt: "Vence no recebimento", netDays: "Líquido {1} dias", discount: "Desconto", shipping: "Frete", payBy: "Pagar com cartão", employerCost: "Custo do empregador (não sai do pagamento)", employerShare: "parte do empregador", confidential: "Confidencial. Este holerite não é um formulário fiscal." },
-  de: { invoice: "RECHNUNG", po: "Bestellnr.", balanceDue: "Offener Betrag", billTo: "RECHNUNG AN", issued: "AUSGESTELLT", due: "FÄLLIG", description: "BESCHREIBUNG", qty: "MENGE", rate: "PREIS", amount: "BETRAG", continued: "Fortsetzung auf der nächsten Seite", subtotal: "Zwischensumme", tax: "Steuer", salesTax: "Umsatzsteuer", vat: "MwSt.", gst: "GST", total: "Summe", paid: "Bezahlt", thanks: "Vielen Dank für Ihren Auftrag.", made: "Erstellt mit Simple Accountz", printPreview: "Druckvorschau", previewHint: "So sieht es auf Papier aus. Tippe auf Drucken oder wähle im Druckdialog „Als PDF speichern“.", print: "Drucken", close: "Schließen", paper: "Papier", letter: "US Letter", a4: "A4", stub: "Gehaltsabrechnung", earningsStatement: "Verdienstabrechnung", paymentStatement: "Zahlungsnachweis", paidOn: "Bezahlt am", period: "Zeitraum", to: "bis", thisPeriod: "Dieser Zeitraum", ytd: "Seit Jahresbeginn", earnings: "Bezüge", payment: "Zahlung", salary: "Gehalt", regular: "Regulär ({1} Stunden)", overtime: "Überstunden ({1} Stunden zu 1,5x)", pto: "Bezahlter Urlaub ({1} Stunden)", bonus: "Bonus", gross: "Bruttolohn", deductions: "Steuern und Abzüge", fit: "Bundeseinkommensteuer", ss: "Sozialversicherung (USA)", social: "Sozialabgaben", medicare: "Medicare", stateTax: "Einkommensteuer des Bundesstaats", incomeTax: "Einkommensteuer", retirement: "Altersvorsorge (vor Steuern)", health: "Gesundheitsleistungen (vor Steuern)", reimb: "Erstattungen (steuerfrei)", net: "Nettolohn", ptoLeft: "Verbleibender bezahlter Urlaub: {1} Stunden", contractorNote: "Es wurden keine Steuern einbehalten. Auftragnehmer zahlen ihre Steuern selbst.", estimateNote: "Steuerbeträge sind Schätzungen anhand der hinterlegten Angaben. Prüfe sie mit deinem Lohnberater.", dueOnReceipt: "Zahlbar bei Erhalt", netDays: "Netto {1} Tage", discount: "Rabatt", shipping: "Versand", payBy: "Mit Karte zahlen", employerCost: "Arbeitgeberkosten (nicht vom Lohn abgezogen)", employerShare: "Arbeitgeberanteil", confidential: "Vertraulich. Diese Abrechnung ist kein Steuerformular." },
-  zh: { invoice: "发票", po: "采购单号", balanceDue: "应付余额", billTo: "开票给", issued: "开具日期", due: "到期日", description: "描述", qty: "数量", rate: "单价", amount: "金额", continued: "续下页", subtotal: "小计", tax: "税", salesTax: "销售税", vat: "增值税", gst: "商品及服务税", total: "总计", paid: "已付款", thanks: "感谢惠顾。", made: "由 Simple Accountz 制作", printPreview: "打印预览", previewHint: "这是打印在纸上的样子。点按“打印”，或在打印对话框中选择“存储为 PDF”。", print: "打印", close: "关闭", paper: "纸张", letter: "Letter", a4: "A4", stub: "工资单", earningsStatement: "工资明细", paymentStatement: "付款凭证", paidOn: "发薪日期", period: "期间", to: "至", thisPeriod: "本期", ytd: "年初至今", earnings: "收入", payment: "付款", salary: "薪水", regular: "正常工时（{1} 小时）", overtime: "加班（{1} 小时，1.5 倍）", pto: "带薪休假（{1} 小时）", bonus: "奖金", gross: "税前工资", deductions: "税款和扣除", fit: "联邦所得税", ss: "社会保障税", social: "社保缴费", medicare: "联邦医疗保险", stateTax: "州所得税", incomeTax: "所得税", retirement: "退休金（税前）", health: "健康福利（税前）", reimb: "报销（免税）", net: "实发工资", ptoLeft: "剩余带薪休假：{1} 小时", contractorNote: "未预扣税款。承包商自行缴税。", estimateNote: "税额是根据存档信息的估算。请与你的薪资顾问核对。", dueOnReceipt: "收到即付", netDays: "净 {1} 天", discount: "折扣", shipping: "运费", payBy: "刷卡付款", employerCost: "雇主成本（不从工资扣除）", employerShare: "雇主承担", confidential: "保密。此工资单不是税务表格。" }
+  en: { invoice: "INVOICE", po: "PO", balanceDue: "Balance due", billTo: "BILL TO", issued: "ISSUED", due: "DUE", description: "DESCRIPTION", qty: "QTY", rate: "RATE", amount: "AMOUNT", continued: "Continued on the next page", subtotal: "Subtotal", tax: "Tax", salesTax: "Sales tax", vat: "VAT", gst: "GST", total: "Total", paid: "Paid", thanks: "Thank you for your business.", made: "Made with Simple Accountz", printPreview: "Print preview", previewHint: "This is how it will look on paper. Tap Print, or choose “Save as PDF” in the print dialog.", print: "Print", close: "Close", paper: "Paper", letter: "Letter", a4: "A4", stub: "Pay stub", earningsStatement: "Earnings statement", paymentStatement: "Payment statement", paidOn: "Paid", period: "Period", to: "to", thisPeriod: "This period", ytd: "Year to date", earnings: "Earnings", payment: "Payment", salary: "Salary", regular: "Regular ({1} hours)", overtime: "Overtime ({1} hours at 1.5x)", pto: "Paid time off ({1} hours)", bonus: "Bonus", gross: "Gross pay", deductions: "Taxes and deductions", fit: "Federal income tax", ss: "Social Security", social: "Social contributions", medicare: "Medicare", stateTax: "State income tax", incomeTax: "Income tax", retirement: "Retirement (pre-tax)", health: "Health benefits (pre-tax)", reimb: "Reimbursements (not taxed)", net: "Net pay", ptoLeft: "Paid time off left: {1} hours", contractorNote: "No taxes were withheld. Contractors pay their own taxes.", estimateNote: "Tax amounts are estimates from the information on file. Check them with your payroll adviser.", dueOnReceipt: "Due on receipt", netDays: "Net {1}", discount: "Discount", shipping: "Shipping", payBy: "Pay by card", employerCost: "Employer cost (not taken from pay)", employerShare: "employer share", confidential: "Confidential. This pay record is not a tax form.", stubRate: "Rate", stubHours: "Hours", statutory: "Statutory deductions", otherDed: "Other deductions", filingStatus: "Filing status", benefitsInfo: "Other benefits and information", notes: "Important notes", advice: "Pay advice", adviceNo: "Advice number", nonNegotiable: "NON-NEGOTIABLE. THIS IS NOT A CHECK.", payDate: "Pay date", periodBegin: "Period beginning", periodEnd: "Period ending", filingsingle: "Single", filingmarried: "Married filing jointly", filinghead: "Head of household", regularPlain: "Regular", overtimePlain: "Overtime (1.5x)", ptoPlain: "Paid time off", payTo: "Paid to" },
+  es: { invoice: "FACTURA", po: "OC", balanceDue: "Saldo pendiente", billTo: "FACTURAR A", issued: "EMITIDA", due: "VENCE", description: "DESCRIPCIÓN", qty: "CANT.", rate: "PRECIO", amount: "IMPORTE", continued: "Continúa en la página siguiente", subtotal: "Subtotal", tax: "Impuesto", salesTax: "Impuesto sobre las ventas", vat: "IVA", gst: "GST", total: "Total", paid: "Pagado", thanks: "Gracias por su preferencia.", made: "Hecho con Simple Accountz", printPreview: "Vista previa de impresión", previewHint: "Así se verá en papel. Toca Imprimir o elige “Guardar como PDF” en el cuadro de impresión.", print: "Imprimir", close: "Cerrar", paper: "Papel", letter: "Carta", a4: "A4", stub: "Recibo de nómina", earningsStatement: "Recibo de salario", paymentStatement: "Comprobante de pago", paidOn: "Pagado el", period: "Período", to: "a", thisPeriod: "Este período", ytd: "En el año", earnings: "Ingresos", payment: "Pago", salary: "Salario", regular: "Normal ({1} horas)", overtime: "Horas extra ({1} horas a 1,5x)", pto: "Tiempo libre pagado ({1} horas)", bonus: "Bono", gross: "Pago bruto", deductions: "Impuestos y deducciones", fit: "Impuesto federal sobre la renta", ss: "Seguro Social", social: "Cotizaciones sociales", medicare: "Medicare", stateTax: "Impuesto estatal sobre la renta", incomeTax: "Impuesto sobre la renta", retirement: "Jubilación (antes de impuestos)", health: "Beneficios de salud (antes de impuestos)", reimb: "Reembolsos (no gravados)", net: "Pago neto", ptoLeft: "Tiempo libre pagado restante: {1} horas", contractorNote: "No se retuvieron impuestos. Los contratistas pagan sus propios impuestos.", estimateNote: "Los importes de impuestos son estimaciones con la información registrada. Revísalos con tu asesor de nómina.", dueOnReceipt: "Vence al recibo", netDays: "Neto {1} días", discount: "Descuento", shipping: "Envío", payBy: "Pagar con tarjeta", employerCost: "Costo del empleador (no se descuenta del pago)", employerShare: "parte del empleador", confidential: "Confidencial. Este recibo no es un formulario de impuestos.", stubRate: "Tarifa", stubHours: "Horas", statutory: "Deducciones obligatorias", otherDed: "Otras deducciones", filingStatus: "Estado civil para impuestos", benefitsInfo: "Otros beneficios e información", notes: "Notas importantes", advice: "Aviso de pago", adviceNo: "Número de aviso", nonNegotiable: "NO NEGOCIABLE. ESTO NO ES UN CHEQUE.", payDate: "Fecha de pago", periodBegin: "Inicio del período", periodEnd: "Fin del período", filingsingle: "Soltero", filingmarried: "Casado, declaración conjunta", filinghead: "Cabeza de familia", regularPlain: "Normal", overtimePlain: "Horas extra (1,5x)", ptoPlain: "Tiempo libre pagado", payTo: "Pagado a" },
+  fr: { invoice: "FACTURE", po: "BC", balanceDue: "Solde dû", billTo: "FACTURER À", issued: "ÉMISE", due: "ÉCHÉANCE", description: "DESCRIPTION", qty: "QTÉ", rate: "PRIX", amount: "MONTANT", continued: "Suite à la page suivante", subtotal: "Sous-total", tax: "Taxe", salesTax: "Taxe de vente", vat: "TVA", gst: "TPS", total: "Total", paid: "Payé", thanks: "Merci de votre confiance.", made: "Réalisé avec Simple Accountz", printPreview: "Aperçu avant impression", previewHint: "Voici le rendu sur papier. Touchez Imprimer, ou choisissez « Enregistrer au format PDF » dans la fenêtre d’impression.", print: "Imprimer", close: "Fermer", paper: "Papier", letter: "Lettre US", a4: "A4", stub: "Bulletin de paie", earningsStatement: "Bulletin de salaire", paymentStatement: "Relevé de paiement", paidOn: "Payé le", period: "Période", to: "au", thisPeriod: "Cette période", ytd: "Cumul annuel", earnings: "Gains", payment: "Paiement", salary: "Salaire", regular: "Heures normales ({1} heures)", overtime: "Heures supplémentaires ({1} heures à 1,5x)", pto: "Congés payés ({1} heures)", bonus: "Prime", gross: "Salaire brut", deductions: "Impôts et retenues", fit: "Impôt fédéral sur le revenu", ss: "Sécurité sociale (États-Unis)", social: "Cotisations sociales", medicare: "Medicare", stateTax: "Impôt sur le revenu de l’État", incomeTax: "Impôt sur le revenu", retirement: "Retraite (avant impôt)", health: "Avantages santé (avant impôt)", reimb: "Remboursements (non imposés)", net: "Salaire net", ptoLeft: "Congés payés restants : {1} heures", contractorNote: "Aucun impôt retenu. Les prestataires paient leurs propres impôts.", estimateNote: "Les montants d’impôt sont des estimations d’après les informations enregistrées. Vérifiez-les avec votre conseiller en paie.", dueOnReceipt: "Payable à réception", netDays: "Net {1} jours", discount: "Remise", shipping: "Livraison", payBy: "Payer par carte", employerCost: "Coût employeur (non déduit du salaire)", employerShare: "part employeur", confidential: "Confidentiel. Ce bulletin n’est pas un formulaire fiscal.", stubRate: "Taux", stubHours: "Heures", statutory: "Retenues obligatoires", otherDed: "Autres retenues", filingStatus: "Situation fiscale", benefitsInfo: "Autres avantages et informations", notes: "Remarques importantes", advice: "Avis de paie", adviceNo: "Numéro d’avis", nonNegotiable: "NON NÉGOCIABLE. CECI N’EST PAS UN CHÈQUE.", payDate: "Date de paie", periodBegin: "Début de période", periodEnd: "Fin de période", filingsingle: "Célibataire", filingmarried: "Marié, déclaration commune", filinghead: "Chef de famille", regularPlain: "Heures normales", overtimePlain: "Heures supplémentaires (1,5x)", ptoPlain: "Congés payés", payTo: "Payé à" },
+  pt: { invoice: "FATURA", po: "PC", balanceDue: "Saldo devedor", billTo: "COBRAR DE", issued: "EMITIDA", due: "VENCIMENTO", description: "DESCRIÇÃO", qty: "QTD.", rate: "VALOR UNIT.", amount: "VALOR", continued: "Continua na próxima página", subtotal: "Subtotal", tax: "Imposto", salesTax: "Imposto sobre vendas", vat: "IVA", gst: "GST", total: "Total", paid: "Pago", thanks: "Obrigado pela preferência.", made: "Feito com Simple Accountz", printPreview: "Visualizar impressão", previewHint: "É assim que vai ficar no papel. Toque em Imprimir ou escolha “Salvar como PDF” na janela de impressão.", print: "Imprimir", close: "Fechar", paper: "Papel", letter: "Carta", a4: "A4", stub: "Holerite", earningsStatement: "Demonstrativo de pagamento", paymentStatement: "Comprovante de pagamento", paidOn: "Pago em", period: "Período", to: "a", thisPeriod: "Este período", ytd: "No ano", earnings: "Proventos", payment: "Pagamento", salary: "Salário", regular: "Normal ({1} horas)", overtime: "Horas extras ({1} horas a 1,5x)", pto: "Folga remunerada ({1} horas)", bonus: "Bônus", gross: "Salário bruto", deductions: "Impostos e descontos", fit: "Imposto de renda federal", ss: "Seguro Social", social: "Contribuições sociais", medicare: "Medicare", stateTax: "Imposto de renda estadual", incomeTax: "Imposto de renda", retirement: "Aposentadoria (antes dos impostos)", health: "Benefícios de saúde (antes dos impostos)", reimb: "Reembolsos (não tributados)", net: "Salário líquido", ptoLeft: "Folga remunerada restante: {1} horas", contractorNote: "Nenhum imposto foi retido. Prestadores pagam seus próprios impostos.", estimateNote: "Os valores de impostos são estimativas com base nas informações cadastradas. Confira com seu consultor de folha.", dueOnReceipt: "Vence no recebimento", netDays: "Líquido {1} dias", discount: "Desconto", shipping: "Frete", payBy: "Pagar com cartão", employerCost: "Custo do empregador (não sai do pagamento)", employerShare: "parte do empregador", confidential: "Confidencial. Este holerite não é um formulário fiscal.", stubRate: "Taxa", stubHours: "Horas", statutory: "Descontos obrigatórios", otherDed: "Outros descontos", filingStatus: "Situação fiscal", benefitsInfo: "Outros benefícios e informações", notes: "Observações importantes", advice: "Aviso de pagamento", adviceNo: "Número do aviso", nonNegotiable: "NÃO NEGOCIÁVEL. ISTO NÃO É UM CHEQUE.", payDate: "Data de pagamento", periodBegin: "Início do período", periodEnd: "Fim do período", filingsingle: "Solteiro", filingmarried: "Casado, declaração conjunta", filinghead: "Chefe de família", regularPlain: "Normal", overtimePlain: "Horas extras (1,5x)", ptoPlain: "Folga remunerada", payTo: "Pago a" },
+  de: { invoice: "RECHNUNG", po: "Bestellnr.", balanceDue: "Offener Betrag", billTo: "RECHNUNG AN", issued: "AUSGESTELLT", due: "FÄLLIG", description: "BESCHREIBUNG", qty: "MENGE", rate: "PREIS", amount: "BETRAG", continued: "Fortsetzung auf der nächsten Seite", subtotal: "Zwischensumme", tax: "Steuer", salesTax: "Umsatzsteuer", vat: "MwSt.", gst: "GST", total: "Summe", paid: "Bezahlt", thanks: "Vielen Dank für Ihren Auftrag.", made: "Erstellt mit Simple Accountz", printPreview: "Druckvorschau", previewHint: "So sieht es auf Papier aus. Tippe auf Drucken oder wähle im Druckdialog „Als PDF speichern“.", print: "Drucken", close: "Schließen", paper: "Papier", letter: "US Letter", a4: "A4", stub: "Gehaltsabrechnung", earningsStatement: "Verdienstabrechnung", paymentStatement: "Zahlungsnachweis", paidOn: "Bezahlt am", period: "Zeitraum", to: "bis", thisPeriod: "Dieser Zeitraum", ytd: "Seit Jahresbeginn", earnings: "Bezüge", payment: "Zahlung", salary: "Gehalt", regular: "Regulär ({1} Stunden)", overtime: "Überstunden ({1} Stunden zu 1,5x)", pto: "Bezahlter Urlaub ({1} Stunden)", bonus: "Bonus", gross: "Bruttolohn", deductions: "Steuern und Abzüge", fit: "Bundeseinkommensteuer", ss: "Sozialversicherung (USA)", social: "Sozialabgaben", medicare: "Medicare", stateTax: "Einkommensteuer des Bundesstaats", incomeTax: "Einkommensteuer", retirement: "Altersvorsorge (vor Steuern)", health: "Gesundheitsleistungen (vor Steuern)", reimb: "Erstattungen (steuerfrei)", net: "Nettolohn", ptoLeft: "Verbleibender bezahlter Urlaub: {1} Stunden", contractorNote: "Es wurden keine Steuern einbehalten. Auftragnehmer zahlen ihre Steuern selbst.", estimateNote: "Steuerbeträge sind Schätzungen anhand der hinterlegten Angaben. Prüfe sie mit deinem Lohnberater.", dueOnReceipt: "Zahlbar bei Erhalt", netDays: "Netto {1} Tage", discount: "Rabatt", shipping: "Versand", payBy: "Mit Karte zahlen", employerCost: "Arbeitgeberkosten (nicht vom Lohn abgezogen)", employerShare: "Arbeitgeberanteil", confidential: "Vertraulich. Diese Abrechnung ist kein Steuerformular.", stubRate: "Satz", stubHours: "Stunden", statutory: "Gesetzliche Abzüge", otherDed: "Sonstige Abzüge", filingStatus: "Steuerstatus", benefitsInfo: "Weitere Leistungen und Informationen", notes: "Wichtige Hinweise", advice: "Zahlungsavis", adviceNo: "Avis-Nummer", nonNegotiable: "NICHT ÜBERTRAGBAR. DIES IST KEIN SCHECK.", payDate: "Zahltag", periodBegin: "Periodenbeginn", periodEnd: "Periodenende", filingsingle: "Ledig", filingmarried: "Verheiratet, gemeinsame Erklärung", filinghead: "Haushaltsvorstand", regularPlain: "Regulär", overtimePlain: "Überstunden (1,5x)", ptoPlain: "Bezahlter Urlaub", payTo: "Gezahlt an" },
+  zh: { invoice: "发票", po: "采购单号", balanceDue: "应付余额", billTo: "开票给", issued: "开具日期", due: "到期日", description: "描述", qty: "数量", rate: "单价", amount: "金额", continued: "续下页", subtotal: "小计", tax: "税", salesTax: "销售税", vat: "增值税", gst: "商品及服务税", total: "总计", paid: "已付款", thanks: "感谢惠顾。", made: "由 Simple Accountz 制作", printPreview: "打印预览", previewHint: "这是打印在纸上的样子。点按“打印”，或在打印对话框中选择“存储为 PDF”。", print: "打印", close: "关闭", paper: "纸张", letter: "Letter", a4: "A4", stub: "工资单", earningsStatement: "工资明细", paymentStatement: "付款凭证", paidOn: "发薪日期", period: "期间", to: "至", thisPeriod: "本期", ytd: "年初至今", earnings: "收入", payment: "付款", salary: "薪水", regular: "正常工时（{1} 小时）", overtime: "加班（{1} 小时，1.5 倍）", pto: "带薪休假（{1} 小时）", bonus: "奖金", gross: "税前工资", deductions: "税款和扣除", fit: "联邦所得税", ss: "社会保障税", social: "社保缴费", medicare: "联邦医疗保险", stateTax: "州所得税", incomeTax: "所得税", retirement: "退休金（税前）", health: "健康福利（税前）", reimb: "报销（免税）", net: "实发工资", ptoLeft: "剩余带薪休假：{1} 小时", contractorNote: "未预扣税款。承包商自行缴税。", estimateNote: "税额是根据存档信息的估算。请与你的薪资顾问核对。", dueOnReceipt: "收到即付", netDays: "净 {1} 天", discount: "折扣", shipping: "运费", payBy: "刷卡付款", employerCost: "雇主成本（不从工资扣除）", employerShare: "雇主承担", confidential: "保密。此工资单不是税务表格。", stubRate: "费率", stubHours: "工时", statutory: "法定扣除", otherDed: "其他扣除", filingStatus: "报税身份", benefitsInfo: "其他福利和信息", notes: "重要说明", advice: "工资通知", adviceNo: "通知编号", nonNegotiable: "不可转让。此非支票。", payDate: "发薪日", periodBegin: "期间开始", periodEnd: "期间结束", filingsingle: "单身", filingmarried: "已婚联合申报", filinghead: "户主", regularPlain: "正常工时", overtimePlain: "加班（1.5 倍）", ptoPlain: "带薪休假", payTo: "支付给" }
 };
 
 function docWords(lang) { return DOC_WORDS[lang] || DOC_WORDS.en; }
@@ -2371,7 +2513,11 @@ function invoicePdf(view, givenPen) {
     noteLines.slice(0, 4).forEach((lineText, i) => text(M, 86 - i * 13, lineText, 10, false, slate));
   }
   text(M, 56, w.thanks, 11, false, slate);
-  text(W - M, 56, w.made, 9, false, slate, "right");
+  // On Free every invoice carries a small line back to Simple Accountz; a paid plan can turn it off.
+  if (view.brand !== false) {
+    text(W - M, 56, w.made, 9, false, slate, "right");
+    text(W - M, 44, "simpleaccountz.com", 8, false, slate, "right");
+  }
   return pen.finish();
 }
 
@@ -4786,10 +4932,18 @@ function clientStatement(docs, name, today, businessName) {
 function mileageExpense(fields) {
   const f = fields || {};
   const milesHundredths = f.milesHundredths;
-  const rateMinor = f.rateMinor;
   if (!Number.isSafeInteger(milesHundredths) || milesHundredths <= 0) return { ok: false, error: "miles" };
-  if (!Number.isSafeInteger(rateMinor) || rateMinor <= 0) return { ok: false, error: "rate" };
-  const amountMinor = Number(divRoundHalfUp(BigInt(milesHundredths) * BigInt(rateMinor), 100n));
+  // The rate in tenths of the currency's smallest unit (the IRS's 72.5 cents is 725), so it is exact;
+  // a whole-cent rateMinor still works. In the UK the miles past 10,000 in the tax year come as a
+  // second part at HMRC's lower rate (mileageParts).
+  const rateTenths = Number.isSafeInteger(f.rateTenths) && f.rateTenths > 0 ? f.rateTenths
+    : (Number.isSafeInteger(f.rateMinor) && f.rateMinor > 0 ? f.rateMinor * 10 : 0);
+  if (!rateTenths) return { ok: false, error: "rate" };
+  const given = Array.isArray(f.parts) ? f.parts.filter((p) => Array.isArray(p) && Number.isSafeInteger(p[0]) && p[0] > 0 && Number.isSafeInteger(p[1]) && p[1] > 0) : [];
+  const parts = given.length && given.reduce((sum, p) => sum + p[0], 0) === milesHundredths ? given : [[milesHundredths, rateTenths]];
+  const amountMinor = Number(divRoundHalfUp(parts.reduce((sum, p) => sum + BigInt(p[0]) * BigInt(p[1]), 0n), 1000n));
+  const rateMinor = Number(divRoundHalfUp(BigInt(rateTenths), 10n));
+  const exact = rateTenths % 10 ? { rateTenths } : {};
   const miles = String(milesHundredths / 100);
   const unit = f.unit === "km" ? "km" : "mi";
   const purpose = String(f.purpose || "").trim().slice(0, 80);
@@ -4801,7 +4955,7 @@ function mileageExpense(fields) {
       amountMinor,
       currency: f.currency || "USD",
       category: "Car and travel",
-      mileage: Object.assign({ milesHundredths, rateMinor, unit }, cleanTrip(f.trip))
+      mileage: Object.assign({ milesHundredths, rateMinor, unit }, exact, parts.length > 1 ? { parts } : {}, cleanTrip(f.trip))
     }
   };
 }
@@ -4927,12 +5081,15 @@ const TAX_RATES = {
   HK: 0, MO: 0, QA: 0, KW: 0
 };
 
-// US state rates (the state's own part; cities and counties often add more). Most states do not
-// tax most services; these four tax services broadly.
+// US state rates (the state's own part; cities and counties often add more), in basis points. Four
+// states set theirs in thousandths of a percent (Minnesota 6.875%, New Jersey 6.625%, New Mexico
+// 4.875%, Missouri 4.225%), so those carry a half basis point and the line tax uses the exact rate.
+// The District of Columbia stays at 6% until its delayed move to 7% (now set for October 1, 2027).
+// Most states do not tax most services; these four tax services broadly.
 const US_STATE_RATES = {
   AL: 400, AK: 0, AZ: 560, AR: 650, CA: 725, CO: 290, CT: 635, DE: 0, DC: 600, FL: 600, GA: 400, HI: 400, ID: 600,
-  IL: 625, IN: 700, IA: 600, KS: 650, KY: 600, LA: 500, ME: 550, MD: 600, MA: 625, MI: 600, MN: 688, MS: 700,
-  MO: 423, MT: 0, NE: 550, NV: 685, NH: 0, NJ: 663, NM: 488, NY: 400, NC: 475, ND: 500, OH: 575, OK: 450, OR: 0,
+  IL: 625, IN: 700, IA: 600, KS: 650, KY: 600, LA: 500, ME: 550, MD: 600, MA: 625, MI: 600, MN: 687.5, MS: 700,
+  MO: 422.5, MT: 0, NE: 550, NV: 685, NH: 0, NJ: 662.5, NM: 487.5, NY: 400, NC: 475, ND: 500, OH: 575, OK: 450, OR: 0,
   PA: 600, RI: 700, SC: 600, SD: 420, TN: 700, TX: 625, UT: 610, VT: 600, VA: 530, WA: 650, WV: 600, WI: 500, WY: 400
 };
 const US_SERVICE_TAX_STATES = ["HI", "NM", "SD", "WV"];
@@ -4979,7 +5136,7 @@ function taxRateRule(settings) {
     const state = US_STATE_NAMES[st];
     if (!US_STATE_RATES[st]) return { bps: 0, known: true, label: "No sales tax", note: state + " has no state sales tax." };
     if (kind === "service" && US_SERVICE_TAX_STATES.indexOf(st) === -1) return { bps: 0, known: true, label: "Services not taxed", note: state + " does not tax most services. Switch to Goods for materials or products." };
-    return { bps: US_STATE_RATES[st], taxes: [{ name: state + " sales tax", bps: US_STATE_RATES[st] }], known: true, label: state + " " + taxPercentText(US_STATE_RATES[st]), note: state + "'s state rate. Many cities and counties add more; if yours does, type your full rate." };
+    return { bps: US_STATE_RATES[st], taxes: [Number.isInteger(US_STATE_RATES[st]) ? { name: state + " sales tax", bps: US_STATE_RATES[st] } : { name: state + " sales tax", milli: Math.round(US_STATE_RATES[st] * 10) }], known: true, label: state + " " + taxPercentText(US_STATE_RATES[st]), note: state + "'s state rate. Many cities and counties add more; if yours does, type your full rate." };
   }
   if (country === "CA") {
     const pr = String(s.region || "");
@@ -5701,7 +5858,10 @@ function cleanPayPerson(raw) {
   const name = String(raw.name || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 80);
   if (!name) return null;
   const w = raw.w4 && typeof raw.w4 === "object" ? raw.w4 : {};
-  return {
+  // Earlier stretches of work, kept when someone is rehired: [{ start, end }].
+  const history = (Array.isArray(raw.history) ? raw.history : [])
+    .filter((h) => h && isIso(h.start)).slice(-20).map((h) => ({ start: h.start, end: isIso(h.end) ? h.end : "" }));
+  return Object.assign({
     id: raw.id.slice(0, 60),
     name,
     email: String(raw.email || "").trim().slice(0, 120),
@@ -5728,7 +5888,46 @@ function cleanPayPerson(raw) {
     start: isIso(raw.start) ? raw.start : "",
     active: raw.active !== false,
     updated: Number(raw.updated) || 0
-  };
+  },
+  // The last day worked, earlier stretches, and "deleted but has pay history" only when there are any.
+  raw.active === false && isIso(raw.end) ? { end: raw.end } : {},
+  history.length ? { history } : {},
+  raw.removed === true ? { removed: true, active: false } : {});
+}
+
+// Someone stops working here. Their pay runs, stubs, and year-end figures are all kept.
+function payPersonEnded(person, endDate) {
+  const p = cleanPayPerson(person);
+  if (!p) return null;
+  return cleanPayPerson(Object.assign({}, p, { active: false, end: isIso(endDate) ? endDate : todayIso(), updated: Date.now() }));
+}
+
+// Someone comes back: the earlier stretch of work moves into their history, and they start again.
+function payPersonRehired(person, startDate) {
+  const p = cleanPayPerson(person);
+  if (!p) return null;
+  const start = isIso(startDate) ? startDate : todayIso();
+  const history = (p.history || []).concat(p.start ? [{ start: p.start, end: p.end || start }] : []);
+  const next = Object.assign({}, p, { active: true, start, history, updated: Date.now() });
+  delete next.end;
+  delete next.removed;
+  return cleanPayPerson(next);
+}
+
+// True when anyone was ever paid through payroll under this person.
+function payPersonHasHistory(runs, personId) {
+  return cleanPayRuns(runs).some((run) => run.lines.some((l) => l.personId === personId));
+}
+
+// Deleting someone: with no pay history they are gone; with pay history they leave every list but the
+// record stays (hidden), because pay stubs and W-2 and 1099 figures still need their name and address.
+function removePayPerson(people, runs, personId) {
+  const list = cleanPayPeople(people);
+  const p = list.find((x) => x.id === personId);
+  if (!p) return { people: list, gone: false, kept: false };
+  if (!payPersonHasHistory(runs, personId)) return { people: list.filter((x) => x.id !== personId), gone: true, kept: false };
+  const kept = cleanPayPerson(Object.assign({}, p, { removed: true, active: false, end: p.end || todayIso(), updated: Date.now() }));
+  return { people: list.map((x) => (x.id === personId ? kept : x)), gone: false, kept: true };
 }
 
 function cleanPayPeople(list) {
@@ -5744,7 +5943,7 @@ function cleanPayRun(raw) {
   if (!raw || typeof raw !== "object" || typeof raw.id !== "string" || !isIso(raw.payDate) || !Array.isArray(raw.lines)) return null;
   const lines = raw.lines.filter((l) => l && typeof l.personId === "string").slice(0, 500).map((l) => {
     const out = { personId: l.personId, name: String(l.name || "").slice(0, 80), kind: l.kind === "contractor" ? "contractor" : "employee" };
-    ["hoursCenti", "overtimeCenti", "ptoCenti", "ptoAccruedCenti", "regularMinor", "overtimeMinor", "ptoMinor", "bonusMinor", "reimburseMinor", "grossMinor",
+    ["rateMinor", "hoursCenti", "overtimeCenti", "ptoCenti", "ptoAccruedCenti", "regularMinor", "overtimeMinor", "ptoMinor", "bonusMinor", "reimburseMinor", "grossMinor",
       "retirementMinor", "healthMinor", "ssMinor", "medicareMinor", "fitMinor", "stateMinor", "netMinor", "employerSsMinor", "employerMedicareMinor",
       "futaMinor", "sutaMinor", "ssWagesMinor", "medicareWagesMinor", "futaWagesMinor", "sutaWagesMinor", "fitWagesMinor"].forEach((key) => { out[key] = centsOf(l[key], 1e12); });
     return out;
@@ -5838,6 +6037,7 @@ function payLine(person, entry, ytd, year, settings) {
   const periods = PAY_FREQUENCIES[p.frequency];
   if (p.payType === "salary") line.regularMinor = Math.round(p.rateMinor / periods);
   else {
+    line.rateMinor = p.rateMinor;
     line.regularMinor = Math.round(p.rateMinor * line.hoursCenti / 100);
     line.overtimeMinor = Math.round(p.rateMinor * 1.5 * line.overtimeCenti / 100);
     line.ptoMinor = Math.round(p.rateMinor * line.ptoCenti / 100);
@@ -6020,54 +6220,139 @@ function payrollYearEnd(people, runs, year, country) {
   }).filter(Boolean);
 }
 
-// A one-page pay stub as a PDF.
+// A one-page earnings statement as a PDF, laid out the way payroll statements usually are: who and
+// when at the top; earnings with rate, hours, this period, and year to date; statutory and other
+// deductions; net pay; a side panel for time off, employer cost, and notes; and a non-negotiable pay
+// advice at the foot of the page.
 function payStubPdf(view, givenPen) {
   const v = view || {};
-  const W = 612, H = 792, M = 48;
+  const W = 612, H = 792, M = 36;
   const pen = givenPen || pdfTextPen(W, H);
-  const w = v.words || DOC_WORDS.en;
-  const date = (iso) => docDate(iso, v.locale);
-  const money = (minor) => formatMoney(minor || 0, v.currency || "USD");
-  const text = (x, y, value, size, bold, c, align) => pen.text(x, y, value, size, bold, c, align);
-  const rule = (y) => pen.rule(M, y, W - M);
+  const w = Object.assign({}, DOC_WORDS.en, v.words || {});
+  const cur = CURRENCIES[v.currency] ? v.currency : "USD";
+  const exp = CURRENCIES[cur].exponent;
+  const date = (iso) => docDate(iso, v.locale) || "";
+  const money = (minor) => formatMoney(minor || 0, cur);
+  const minus = (minor) => (minor ? "-" + money(minor) : money(0));
+  // An hourly rate to a tenth of a cent when it needs it (time and a half of $25.25 is $37.875).
+  const rateText = (tenths) => {
+    if (!tenths) return "";
+    if (tenths % 10 === 0) return money(tenths / 10);
+    return new Intl.NumberFormat("en", { style: "currency", currency: cur, currencyDisplay: "narrowSymbol", minimumFractionDigits: exp + 1, maximumFractionDigits: exp + 1 }).format(tenths / 10 / 10 ** exp);
+  };
+  const ink = [14, 15, 12];
   const slate = [90, 98, 92];
-  pen.rect(0, H - 96, W, 96, [22, 51, 0]);
-  text(M, H - 52, penClip(pen, v.business || w.stub, 20, true, 330), 20, true, [255, 255, 255]);
-  text(M, H - 74, v.kind === "contractor" ? w.paymentStatement : w.earningsStatement, 11, false, [180, 255, 106]);
-  text(W - M, H - 52, w.paidOn + " " + (date(v.payDate) || ""), 12, true, [255, 255, 255], "right");
-  text(W - M, H - 74, w.period + " " + (date(v.periodStart) || "") + " " + w.to + " " + (date(v.periodEnd) || ""), 10, false, [255, 255, 255], "right");
-  let y = H - 130;
-  text(M, y, penClip(pen, v.name || "", 14, true, 300), 14, true);
-  if (v.title) text(M, y - 16, penClip(pen, v.title, 10, false, 300), 10, false, slate);
-  y -= 46;
-  const head = (label) => { text(M, y, label, 11, true); text(W - M - 120, y, w.thisPeriod, 9, true, slate, "right"); text(W - M, y, w.ytd, 9, true, slate, "right"); y -= 8; rule(y); y -= 16; };
-  const row = (label, now, ytd) => { text(M, y, label, 10, false); text(W - M - 120, y, money(now), 10, false, null, "right"); text(W - M, y, ytd == null ? "" : money(ytd), 10, false, slate, "right"); y -= 16; };
-  head(w.earnings);
-  (v.earnings || []).forEach((e) => row(e.label, e.minor, e.ytdMinor));
-  row(w.gross, v.grossMinor, v.ytd && v.ytd.grossMinor);
+  const panel = [244, 246, 241];
+  const text = (x, y, value, size, bold, c, align) => pen.text(x, y, value, size, bold, c || ink, align);
+  const clip = (t, size, bold, width) => penClip(pen, t, size, bold, width);
+  const strong = (x1, y, x2) => pen.rect(x1, y, x2 - x1, 0.9, ink);
+  const wrap = (t, size, width) => {
+    const out = [];
+    let line = "";
+    String(t || "").split(/\s+/).filter(Boolean).forEach((word) => {
+      let rest = word;
+      while (pen.measure(rest, size, false) > width && rest.length > 1) {
+        let n = rest.length - 1;
+        while (n > 1 && pen.measure(rest.slice(0, n), size, false) > width) n--;
+        if (line) { out.push(line); line = ""; }
+        out.push(rest.slice(0, n));
+        rest = rest.slice(n);
+      }
+      const next = line ? line + " " + rest : rest;
+      if (line && pen.measure(next, size, false) > width) { out.push(line); line = rest; } else line = next;
+    });
+    if (line) out.push(line);
+    return out;
+  };
+  const contractor = v.kind === "contractor";
+
+  // Who and when.
+  text(M, H - 48, clip(v.business || w.stub, 15, true, 300), 15, true);
+  text(W - M, H - 48, contractor ? w.paymentStatement : w.earningsStatement, 16, true, null, "right");
+  strong(M, H - 60, W - M);
+  let ly = H - 80;
+  if (v.filing && w["filing" + v.filing]) { text(M, ly, clip(w.filingStatus + ": " + w["filing" + v.filing], 9, false, 300), 9, false); ly -= 13; }
+  if (v.adviceNo) { text(M, ly, w.adviceNo + ": " + v.adviceNo, 9, false, slate); ly -= 13; }
+  if (v.title) text(M, ly, clip(v.title, 9, false, 300), 9, false, slate);
+  const RX = 372;
+  [[w.periodBegin, date(v.periodStart)], [w.periodEnd, date(v.periodEnd)], [w.payDate, date(v.payDate)]].forEach(([label, value], i) => {
+    text(RX, H - 80 - i * 13, label + ":", 9, false, slate);
+    text(W - M, H - 80 - i * 13, value, 9, true, null, "right");
+  });
+  text(RX, H - 132, clip(v.name || "", 12, true, W - M - RX), 12, true);
+  wrap(v.address, 9, W - M - RX).slice(0, 3).forEach((line, i) => text(RX, H - 146 - i * 12, line, 9, false));
+
+  // Earnings and deductions, on the left.
+  const L2 = 360;
+  const C = { rate: M + 160, hours: M + 205, now: M + 268, ytd: L2 };
+  let y = H - 200;
+  const head = (label, withRate) => {
+    text(M, y, label, 10, true);
+    if (withRate) { text(C.rate, y, w.stubRate, 8, true, slate, "right"); text(C.hours, y, w.stubHours, 8, true, slate, "right"); }
+    text(C.now, y, w.thisPeriod, 8, true, slate, "right");
+    text(C.ytd, y, w.ytd, 8, true, slate, "right");
+    y -= 5; strong(M, y, L2); y -= 13;
+  };
+  const row = (label, cells, bold) => {
+    text(M, y, clip(label, 9, bold, cells.rate || cells.hours ? 120 : 175), 9, bold);
+    if (cells.rate) text(C.rate, y, cells.rate, 9, false, null, "right");
+    if (cells.hours) text(C.hours, y, cells.hours, 9, false, null, "right");
+    text(C.now, y, cells.now, 9, bold, null, "right");
+    text(C.ytd, y, cells.ytd == null ? "" : cells.ytd, 9, bold, slate, "right");
+    y -= 13;
+  };
+  head(w.earnings, !contractor);
+  (v.earnings || []).forEach((e) => row(e.label, { rate: rateText(e.rateTenths), hours: e.hours ? String(e.hours) : "", now: money(e.minor), ytd: e.ytdMinor == null ? null : money(e.ytdMinor) }));
+  y += 4; strong(M, y, L2); y -= 12;
+  row(w.gross, { now: money(v.grossMinor), ytd: v.ytd ? money(v.ytd.grossMinor) : null }, true);
   y -= 10;
-  if ((v.deductions || []).length) {
-    head(w.deductions);
-    v.deductions.forEach((d) => row(d.label, d.minor, d.ytdMinor));
-    y -= 10;
+  if ((v.statutory || []).length) {
+    head(w.statutory, false);
+    v.statutory.forEach((d) => row(d.label, { now: minus(d.minor), ytd: minus(d.ytdMinor) }));
+    y -= 8;
   }
-  if (v.reimburseMinor) { row(w.reimb, v.reimburseMinor, v.ytd && v.ytd.reimburseMinor); y -= 6; }
-  rule(y + 6);
-  y -= 8;
-  pen.rect(M, y - 14, W - M * 2, 36, [22, 51, 0]);
-  text(M + 14, y - 2, w.net, 13, true, [180, 255, 106]);
-  text(W - M - 14, y - 2, money(v.netMinor), 16, true, [255, 255, 255], "right");
-  y -= 48;
+  const other = (v.other || []).map((d) => ({ label: d.label, now: minus(d.minor), ytd: minus(d.ytdMinor) }));
+  if (v.reimburseMinor) other.push({ label: w.reimb, now: money(v.reimburseMinor), ytd: v.ytd ? money(v.ytd.reimburseMinor) : null });
+  if (other.length) {
+    head(w.otherDed, false);
+    other.forEach((d) => row(d.label, { now: d.now, ytd: d.ytd }));
+    y -= 8;
+  }
+  y += 4; strong(M, y, L2); strong(M, y - 2.5, L2); y -= 16;
+  text(M, y, w.net, 11, true);
+  text(C.now, y, money(v.netMinor), 11, true, null, "right");
+  if (v.ytd) text(C.ytd, y, money(v.ytd.netMinor), 9, true, slate, "right");
+
+  // Time off, employer cost, and notes, on the right.
+  const PX = 380, PW = W - M - PX;
+  const top = H - 186, bottom = 292;
+  pen.rect(PX, bottom, PW, top - bottom, panel);
+  let py = top - 16;
+  const px = PX + 9, pw = PW - 18;
+  text(px, py, clip(w.benefitsInfo, 9, true, pw), 9, true); py -= 16;
+  if (v.ptoBalance != null) { wrap(fill(w.ptoLeft, v.ptoBalance), 8.5, pw).forEach((line) => { text(px, py, line, 8.5, false); py -= 11; }); py -= 6; }
   if ((v.employer || []).length) {
-    text(M, y, w.employerCost, 11, true);
-    y -= 16;
-    v.employer.forEach((item) => { text(M, y, item.label, 10, false, slate); text(W - M, y, money(item.minor), 10, false, null, "right"); y -= 16; });
-    y -= 6;
+    text(px, py, clip(w.employerCost, 8, true, pw), 8, true); py -= 12;
+    v.employer.forEach((item) => { text(px, py, clip(item.label, 8, false, pw - 62), 8, false, slate); text(px + pw, py, money(item.minor), 8, false, null, "right"); py -= 11; });
+    py -= 6;
   }
-  if (v.ptoBalance != null) { text(M, y, fill(w.ptoLeft, v.ptoBalance), 10, false, slate); y -= 16; }
-  text(M, 86, v.kind === "contractor" ? w.contractorNote : w.estimateNote, 9, false, slate);
-  text(M, 72, w.confidential, 9, false, slate);
-  text(W - M, 56, w.made, 9, false, slate, "right");
+  text(px, py, clip(w.notes, 9, true, pw), 9, true); py -= 13;
+  wrap(contractor ? w.contractorNote : w.estimateNote, 8, pw).forEach((line) => { if (py > bottom + 8) { text(px, py, line, 8, false, slate); py -= 10.5; } });
+
+  // The pay advice: a record of the payment, never a check.
+  for (let x = M; x < W - M; x += 8) pen.rect(x, 262, 4, 0.7, slate);
+  text(M, 236, clip(v.business || "", 11, true, 300), 11, true);
+  text(W - M, 236, w.advice, 11, true, null, "right");
+  if (v.adviceNo) text(W - M, 222, w.adviceNo + ": " + v.adviceNo, 8, false, slate, "right");
+  text(W - M, 210, w.payDate + ": " + date(v.payDate), 8, false, slate, "right");
+  text(M, 188, w.payTo, 8, false, slate);
+  text(M, 174, clip(v.name || "", 11, true, 300), 11, true);
+  pen.rect(W - M - 190, 160, 190, 36, panel);
+  text(W - M - 180, 183, w.net, 8, false, slate);
+  text(W - M - 10, 168, money(v.netMinor), 15, true, null, "right");
+  text(M, 140, clip(w.nonNegotiable, 10, true, W - M * 2), 10, true, slate);
+  text(M, 74, clip(w.confidential, 8, false, W - M * 2 - 120), 8, false, slate);
+  text(W - M, 58, w.made, 8, false, slate, "right");
   return pen.finish();
 }
 
@@ -6083,27 +6368,38 @@ function payStubView(run, personId, people, runs, business, lang, locale) {
   const before = payYearToDate(runs, personId, r.payDate.slice(0, 4), r.payDate);
   const ytd = {};
   Object.keys(before).forEach((k) => { ytd[k] = before[k] + (l[k] || 0); });
+  // Year to date for each kind of earning, through this run (earlier runs this year, then this one).
+  const kinds = { regularMinor: 0, overtimeMinor: 0, ptoMinor: 0, bonusMinor: 0 };
+  cleanPayRuns(runs).forEach((run) => {
+    if (run.payDate.slice(0, 4) !== r.payDate.slice(0, 4) || run.payDate >= r.payDate) return;
+    run.lines.forEach((x) => { if (x.personId === personId) Object.keys(kinds).forEach((k) => { kinds[k] += x[k] || 0; }); });
+  });
+  Object.keys(kinds).forEach((k) => { kinds[k] += l[k] || 0; });
+  // The hourly rate paid: kept on the line since this version; for older lines, worked out only when exact.
+  const hourly = l.rateMinor || (l.hoursCenti && (l.regularMinor * 100) % l.hoursCenti === 0 ? (l.regularMinor * 100) / l.hoursCenti : 0);
   const earnings = [];
-  const deductions = [];
   if (l.kind === "contractor") earnings.push({ label: w.payment, minor: l.grossMinor - l.bonusMinor, ytdMinor: null });
   else {
-    if (l.regularMinor) earnings.push({ label: person && person.payType === "salary" ? w.salary : fill(w.regular, l.hoursCenti / 100), minor: l.regularMinor });
-    if (l.overtimeMinor) earnings.push({ label: fill(w.overtime, l.overtimeCenti / 100), minor: l.overtimeMinor });
-    if (l.ptoMinor) earnings.push({ label: fill(w.pto, l.ptoCenti / 100), minor: l.ptoMinor });
+    const salaried = person && person.payType === "salary" && !l.rateMinor;
+    if (l.regularMinor) earnings.push({ label: salaried ? w.salary : w.regularPlain, rateTenths: salaried ? 0 : hourly * 10, hours: salaried ? 0 : l.hoursCenti / 100, minor: l.regularMinor, ytdMinor: kinds.regularMinor });
+    if (l.overtimeMinor) earnings.push({ label: w.overtimePlain, rateTenths: hourly * 15, hours: l.overtimeCenti / 100, minor: l.overtimeMinor, ytdMinor: kinds.overtimeMinor });
+    if (l.ptoMinor) earnings.push({ label: w.ptoPlain, rateTenths: hourly * 10, hours: l.ptoCenti / 100, minor: l.ptoMinor, ytdMinor: kinds.ptoMinor });
   }
-  if (l.bonusMinor) earnings.push({ label: w.bonus, minor: l.bonusMinor });
+  if (l.bonusMinor) earnings.push({ label: w.bonus, minor: l.bonusMinor, ytdMinor: kinds.bonusMinor });
   const us = r.country === "US";
-  [[w.fit, "fitMinor"], [us ? w.ss : w.social, "ssMinor"], [w.medicare, "medicareMinor"], [us ? w.stateTax : w.incomeTax, "stateMinor"],
-    [w.retirement, "retirementMinor"], [w.health, "healthMinor"]].forEach(([label, key]) => {
-    if (l[key]) deductions.push({ label, minor: l[key], ytdMinor: ytd[key] });
-  });
+  const pick = (pairs) => pairs.filter(([, key]) => l[key]).map(([label, key]) => ({ label, minor: l[key], ytdMinor: ytd[key] }));
+  const statutory = pick([[w.fit, "fitMinor"], [us ? w.ss : w.social, "ssMinor"], [w.medicare, "medicareMinor"], [us ? w.stateTax : w.incomeTax, "stateMinor"]]);
+  const other = pick([[w.retirement, "retirementMinor"], [w.health, "healthMinor"]]);
+  const deductions = statutory.concat(other);
   const employer = [];
   [[us ? w.ss : w.social, "employerSsMinor"], [w.medicare, "employerMedicareMinor"], ["FUTA", "futaMinor"], ["SUTA", "sutaMinor"]].forEach(([label, key]) => {
     if (l[key]) employer.push({ label: label + " \u00b7 " + w.employerShare, minor: l[key] });
   });
   return {
     business: business || "", name: l.name, title: person ? person.title : "", kind: l.kind, currency: r.currency, words: w, locale: locale || "",
-    payDate: r.payDate, periodStart: r.periodStart, periodEnd: r.periodEnd, earnings, deductions,
+    address: person ? person.address : "", filing: us && l.kind !== "contractor" && person ? person.w4.filing : "",
+    adviceNo: String(r.id).replace(/[^A-Za-z0-9]/g, "").slice(-8).toUpperCase(),
+    payDate: r.payDate, periodStart: r.periodStart, periodEnd: r.periodEnd, earnings, deductions, statutory, other,
     grossMinor: l.grossMinor, netMinor: l.netMinor, reimburseMinor: l.reimburseMinor, ytd, employer,
     ptoBalance: person && l.kind !== "contractor" && (person.ptoPer40Centi || person.ptoStartCenti) ? ptoBalanceCenti(person, runs) / 100 : null
   };
@@ -7430,6 +7726,11 @@ function upgradeCopy(reason, context) {
       body: "Spreadsheet, CSV, and accounting-software files save hours at tax time. Essentials includes them.",
       bullets: ["Spreadsheet and CSV", "QuickBooks, Xero, and bank files", "Everything for your accountant in one tap"]
     },
+    brand: {
+      title: "Send invoices with only your name on them",
+      body: "On Free, each invoice PDF ends with a small \u201cMade with Simple Accountz\u201d line. Any paid plan lets you turn it off.",
+      bullets: ["Invoices that carry only your business", "Auto-fill from every receipt and invoice", "Spreadsheet and accounting exports"]
+    },
     chart: {
       title: "See a longer history on Plus",
       body: "Free shows the last " + planLimits("free").chartMonths + " months. Plus shows a full year, so seasons and trends stand out.",
@@ -7557,7 +7858,7 @@ const SA = {
   linkDeposit,
   suggestDepositMatch,
   recordCustomerPayment,
-  parseDecimalToScale,
+  parseDecimalToScale, decimalMarkFor, plainTypedNumber, parseTypedNumber, boxText, boxScaled, boxMoney,
   formatQty,
   LATE_FEE_BPS,
   daysBetween,
@@ -7614,14 +7915,14 @@ const SA = {
   PLAN_ORDER, PLAN_NAMES, PLAN_LIMITS, ADDONS, planLimits, planGate, annualSaving, trialDaysLeft, upgradeCopy,
   PERSONAL_CATEGORIES, BUSINESS_CATEGORIES, FLEXIBLE_CATEGORIES, budgetCategories, guessPersonalCategory, categoryOf, cleanBudget, cleanBudgets, budgetStatus, suggestBudget, findRecurring, goalProgress, budgetCoach, canAfford, mergeBudgets,
   textLooksReadable, mergeScans, scanIsComplete, fixLabelWords, consistentTotal,
-  checkDetails, mapWorld, mapLatLon, fitMap, mapLinks, periodBreakdown, previousBounds, auditBooks, setTextLocale, receiptItems, paymentLabel, receiptExtras, cleanItems, itemsCheck, shopKey, learnedCategory, updateExpense, itemsToText, itemsFromText, cashAndChange, DIGEST_WORDS, digestWords, cleanNotifyPrefs, DOC_WORDS, docWords, printWords, paperFor, monthShort, docDate, receiptBankMatch, attachReceipt, sameShop, daysApart, cleanStripe, mergeStripe, stripeBookEntries, linkStripePayments, markPayouts, stripeDashboard, pdfCanEncode, pdfTextPen, imagePdf, PAY_FREQUENCIES, PAY_FREQUENCY_NAMES, payrollRules, cleanPayPerson, cleanPayPeople, newPayPerson, cleanPayRuns, cleanPaySettings, federalWithholding, payYearToDate, payLine, payRunTotals, createPayRun, payRunTransactions, ptoBalanceCenti, payrollQuarter, payrollDeadlines, payrollYearEnd, payStubPdf, payStubView, payStubName, securityWatch, securityCheckup, scamCheck, merchantKey, categorizeExpenses, answerReport, reportIntent, askPeriod,
+  checkDetails, mapWorld, mapLatLon, fitMap, mapLinks, periodBreakdown, previousBounds, auditBooks, setTextLocale, receiptItems, paymentLabel, receiptExtras, cleanItems, itemsCheck, shopKey, learnedCategory, updateExpense, itemsToText, itemsFromText, cashAndChange, DIGEST_WORDS, digestWords, cleanNotifyPrefs, DOC_WORDS, docWords, printWords, paperFor, monthShort, docDate, receiptBankMatch, attachReceipt, sameShop, daysApart, cleanStripe, mergeStripe, stripeBookEntries, linkStripePayments, markPayouts, stripeDashboard, pdfCanEncode, pdfTextPen, imagePdf, PAY_FREQUENCIES, PAY_FREQUENCY_NAMES, payrollRules, cleanPayPerson, cleanPayPeople, newPayPerson, payPersonEnded, payPersonRehired, payPersonHasHistory, removePayPerson, cleanPayRuns, cleanPaySettings, federalWithholding, payYearToDate, payLine, payRunTotals, createPayRun, payRunTransactions, ptoBalanceCenti, payrollQuarter, payrollDeadlines, payrollYearEnd, payStubPdf, payStubView, payStubName, securityWatch, securityCheckup, scamCheck, merchantKey, categorizeExpenses, answerReport, reportIntent, askPeriod,
   padQuad,
   repairAmounts,
   placeText,
   mapLink,
   cleanTrip,
   cleanItineraryEntry, cleanItinerary, mergeItinerary, newItineraryEntry, upcomingItinerary, travelSearchLinks,
-  icsEscape, icsDate, icsFold, icsEvent, icsCalendar, calendarEntries, calendarFileLink, parseBookingText, CALENDAR_MAX, googleCalendarLink, outlookCalendarLink, gmailComposeLink, outlookComposeLink, pointInQuad, orderQuad, reduceHull, paperCore, addMonthsIso, billDates, upcomingBills, cashFlowWeeks, safeToSpend, parseSpokenExpense, taxTips, mapScale, drivesInPeriod, drivesSummary, mileRateFor, photoQuality, scanAdvice, searchBooks, INDUSTRIES, setIndustry, industryOf, businessCategoriesFor, taxRateFor, taxRegions, taxPercentText, taxMilli, cleanJob, cleanJobs, mergeJobs, newJob, openJobs, jobSummary, jobCostLines, quarterBounds, taxSetAside, taxDueEntries, reimbursementsOwed, SET_ASIDE_DEFAULT_BPS, TAX_RATES, US_STATE_RATES, CA_PROVINCE_RATES,
+  icsEscape, icsDate, icsFold, icsEvent, icsCalendar, calendarEntries, calendarFileLink, parseBookingText, CALENDAR_MAX, googleCalendarLink, outlookCalendarLink, gmailComposeLink, outlookComposeLink, pointInQuad, orderQuad, reduceHull, paperCore, addMonthsIso, billDates, upcomingBills, cashFlowWeeks, safeToSpend, parseSpokenExpense, taxTips, mapScale, drivesInPeriod, drivesSummary, mileRateFor, isOfficialMileRate, ukTaxYearStart, mileageSoFar, mileageParts, MILE_RATE_TABLE, photoQuality, scanAdvice, searchBooks, INDUSTRIES, setIndustry, industryOf, businessCategoriesFor, taxRateFor, taxRegions, taxPercentText, taxMilli, cleanJob, cleanJobs, mergeJobs, newJob, openJobs, jobSummary, jobCostLines, quarterBounds, taxSetAside, taxDueEntries, reimbursementsOwed, SET_ASIDE_DEFAULT_BPS, TAX_RATES, US_STATE_RATES, CA_PROVINCE_RATES,
   convexHull,
   minAreaRect,
   DEMO_AUTH_CODE,

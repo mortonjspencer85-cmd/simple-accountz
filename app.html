@@ -303,6 +303,7 @@
     border-bottom: 1px solid var(--fog); padding: 14px 0;
     display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center;
   }
+  a.set-row { text-decoration: none; color: inherit; }
   .doc .name, .set-row .name, .exp .name { font-weight: 600; color: var(--obsidian); font-size: 16px; }
   .doc .sub, .set-row .sub, .exp .sub { grid-column: 1; color: var(--slate); font-size: 13px; }
   .doc .amt, .exp .amt { font-weight: 600; color: var(--charcoal); font-size: 16px; }
@@ -1315,8 +1316,10 @@
       <div class="toast" id="toast" hidden role="status" aria-live="polite"></div>
       <div class="card" id="install-prompt" hidden>
         <p class="note" id="install-text"></p>
+        <p class="note" id="install-steps" hidden></p>
         <div class="install-actions">
-          <button type="button" class="pill-outline small" onclick="acceptInstall()">Install</button>
+          <button type="button" class="pill small" id="install-store" onclick="openStore()" hidden>Get the app</button>
+          <button type="button" class="pill-outline small" id="install-go" onclick="acceptInstall()">Install</button>
           <button type="button" class="pill-outline small" onclick="dismissInstall('later')">Not now</button>
           <button type="button" class="textlink" onclick="dismissInstall('never')">Don't show again</button>
         </div>
@@ -2083,6 +2086,10 @@
         <button class="set-row" id="loc-row" onclick="toggleLocation()"><span class="name">Share my location</span><span class="switch" id="loc-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="loc-sub"></span></button>
         <button class="set-row" id="cam-perm-row" onclick="togglePerm('camera')"><span class="name">Use the camera</span><span class="switch" id="cam-perm-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="cam-perm-sub"></span></button>
         <button class="set-row" id="mic-perm-row" onclick="togglePerm('mic')"><span class="name">Use the microphone</span><span class="switch" id="mic-perm-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="mic-perm-sub"></span></button>
+        <button class="set-row" id="install-row" onclick="openInstallHelp()"><span class="name">Get the app</span><span class="sub">Add Simple Accountz to your Home Screen or desktop</span></button>
+        <button class="set-row live-only" id="invite-row" onclick="shareInvite()"><span class="name">Invite a business</span><span class="sub" id="invite-sub">Share your link with someone who sends invoices</span></button>
+        <button class="set-row" id="brand-row" onclick="toggleBrand()"><span class="name">&ldquo;Made with Simple Accountz&rdquo; on invoices</span><span class="switch" id="brand-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="brand-sub">On</span></button>
+        <div id="offers-box" hidden></div>
         <button class="set-row live-only" id="share-row" onclick="toggleSharing()"><span class="name">Share device and usage info</span><span class="switch" id="share-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="share-sub">On</span></button>
         <button class="set-row live-only" id="notify-test-row" onclick="sendPushTest()"><span class="name">Send a test notification</span><span class="sub" id="notify-test-sub">Checks that this device can hear from Simple Accountz</span></button>
         <button class="set-row live-only" id="updates-row" onclick="openUpdates()"><span class="name">Updates from your assistant</span><span class="sub" id="updates-sub">Off · tap to choose how your assistant keeps you posted</span></button>
@@ -2220,7 +2227,7 @@
         <div class="field"><label id="mile-rate-label">Rate per mile</label><input id="mile-rate" inputmode="decimal" placeholder="0.00" oninput="mileMath()"></div>
         <div class="field"><label>What for</label><input id="mile-purpose" placeholder="Site visit, supply run" maxlength="80"></div>
         <div class="field"><label>Job (optional)</label><select id="mile-job"></select></div>
-        <div class="field"><label>Date</label><input id="mile-date" type="date"></div>
+        <div class="field"><label>Date</label><input id="mile-date" type="date" onchange="mileDateChanged()"></div>
         <p class="note" id="mile-math"></p>
         <div class="section-label">Recent drives</div>
         <button class="pill-outline small" type="button" onclick="openDrivesMap()" style="margin:4px 0 10px">See every drive on a map</button>
@@ -2473,9 +2480,14 @@
           <div class="field"><label for="pp-pto-start">Paid time off they start with (hours)</label><input id="pp-pto-start" inputmode="decimal" placeholder="0"></div>
         </div>
         <p class="note" id="pp-note">Never store anyone's Social Security number here. Keep their signed W-4 or W-9 with your records.</p>
+        <p class="note" id="pp-status" hidden></p>
+        <div class="field" id="pp-end-row" hidden><label for="pp-end-date">Last day worked</label><input id="pp-end-date" type="date"></div>
+        <div class="field" id="pp-rehire-row" hidden><label for="pp-rehire-date">Start date when rehired</label><input id="pp-rehire-date" type="date"></div>
         <div class="stack-btns">
           <button class="pill" onclick="savePayPerson()">Save</button>
+          <button class="pill-outline" id="pp-rehire" onclick="rehirePayPerson()" hidden>Rehire</button>
           <button class="textlink" id="pp-end" onclick="endPayPerson()" hidden>No longer works here</button>
+          <button class="textlink" id="pp-delete" onclick="deletePayPerson()" hidden>Delete from payroll</button>
         </div>
       </section>
 
@@ -3075,6 +3087,14 @@
   let docType = "all";
   let regionName = "United States";
   let businessCurrency = "USD";
+  // Numbers typed into boxes are read with the device's own decimal mark (12,50 in Germany, 12.50 in
+  // the US), and amounts put into boxes are written the same way with no grouping, so they read back
+  // exactly the same in every country and currency.
+  const DECIMAL_MARK = SA.decimalMarkFor((navigator.languages && navigator.languages[0]) || navigator.language);
+  const curExponent = (cur) => (SA.CURRENCIES[cur || businessCurrency] ? SA.CURRENCIES[cur || businessCurrency].exponent : 2);
+  const typedNumber = (text, scale) => SA.parseTypedNumber(text, scale, DECIMAL_MARK);
+  const moneyBoxText = (minor, cur) => SA.boxMoney(minor, cur || businessCurrency, DECIMAL_MARK);
+  const numberBoxText = (value, scale, blankZero) => SA.boxScaled(value, scale, DECIMAL_MARK, blankZero);
   let countryCode = "US";
   let customerLang = "en";
   let customerCountry = "US";
@@ -5204,9 +5224,9 @@
   const payVal = (id) => ((document.getElementById(id) || {}).value || "").trim();
   // A decimal entry (hours, percents) as hundredths: "7.5" -> 750.
   function payHundredths(id) {
-    const raw = payVal(id).replace(/[^\d.]/g, "");
+    const raw = payVal(id).replace(/%/g, "");
     if (!raw) return { ok: true, value: 0 };
-    return SA.parseDecimalToScale(raw, 2);
+    return typedNumber(raw, 2);
   }
 
   // Payroll follows the business's country: United States rules are built in; anywhere else only
@@ -5224,7 +5244,7 @@
     if (setNote) setNote.textContent = us ? "Your state tells you both when you register as an employer."
       : "Payroll tax rules for your country are not built in. Enter the income tax and social contribution rates from your tax authority, for each person and here; nothing else is withheld.";
     const es = document.getElementById("pay-employer-social");
-    if (es && document.activeElement !== es) es.value = paySettings.employerSocialBps ? String(paySettings.employerSocialBps / 100) : "";
+    if (es && document.activeElement !== es) es.value = numberBoxText(paySettings.employerSocialBps, 2, true);
     const people = SA.cleanPayPeople(payPeople);
     const runs = SA.cleanPayRuns(payRuns);
     const card = document.getElementById("card-payroll");
@@ -5236,13 +5256,22 @@
     document.getElementById("pay-ytd").textContent = payMoney(wages);
     document.getElementById("pay-ytd-sub").textContent = "paid in wages in " + year + " \u00b7 " + runs.length + " pay run" + (runs.length === 1 ? "" : "s");
     host.innerHTML = "";
-    if (!people.length) { const p = document.createElement("p"); p.className = "note"; p.textContent = "Add the people you pay: employees and contractors."; host.appendChild(p); }
-    people.forEach((p) => {
+    const listed = people.filter((p) => !p.removed);
+    if (!listed.length) { const p = document.createElement("p"); p.className = "note"; p.textContent = "Add the people you pay: employees and contractors."; host.appendChild(p); }
+    const current = listed.filter((p) => p.active);
+    const former = listed.filter((p) => !p.active);
+    current.concat(former).forEach((p, i) => {
+      if (former.length && i === current.length) {
+        const label = document.createElement("div");
+        label.className = "section-label";
+        label.textContent = "Former (tap to rehire)";
+        host.appendChild(label);
+      }
       const row = document.createElement("button");
       row.className = "card";
       row.style.textAlign = "left";
       row.innerHTML = "<h3></h3><p></p>";
-      row.querySelector("h3").textContent = p.name + (p.active ? "" : " (no longer works here)");
+      row.querySelector("h3").textContent = p.name + (p.active ? "" : p.end ? " (last day " + shortDate(p.end) + ")" : " (no longer works here)");
       const pto = p.kind === "employee" && (p.ptoPer40Centi || p.ptoStartCenti) ? " \u00b7 " + (SA.ptoBalanceCenti(p, runs) / 100) + " h time off" : "";
       row.querySelector("p").textContent = (p.kind === "contractor" ? "Contractor" : "Employee") + " \u00b7 " + (p.payType === "salary" ? payMoney(p.rateMinor) + " a year" : payMoney(p.rateMinor) + " an hour") + pto;
       row.onclick = () => openPayPerson(p.id);
@@ -5320,9 +5349,9 @@
       });
     }
     const suta = document.getElementById("pay-suta");
-    if (suta && document.activeElement !== suta) suta.value = paySettings.sutaBps ? String(paySettings.sutaBps / 100) : "";
+    if (suta && document.activeElement !== suta) suta.value = numberBoxText(paySettings.sutaBps, 2, true);
     const base = document.getElementById("pay-suta-base");
-    if (base && document.activeElement !== base) base.value = SA.formatMoney(paySettings.sutaBaseMinor, businessCurrency).replace(/[^\d.,]/g, "");
+    if (base && document.activeElement !== base) base.value = moneyBoxText(paySettings.sutaBaseMinor);
   }
 
   const PAY_FORM_KINDS = ["W-2", "1099-NEC", "W-3", "1096", "W-4", "W-9", "941", "940"];
@@ -5391,8 +5420,8 @@
     editingPayPerson = id || "";
     const p = SA.cleanPayPeople(payPeople).find((x) => x.id === id) || SA.cleanPayPerson({ id: "new", name: "New" });
     const put = (fid, v) => { const n = document.getElementById(fid); if (n) n.value = v; };
-    const money = (minor) => (minor ? (minor / 100).toFixed(2) : "");
-    const hund = (v) => (v ? String(v / 100) : "");
+    const money = (minor) => (minor ? moneyBoxText(minor) : "");
+    const hund = (v) => numberBoxText(v, 2, true);
     document.getElementById("pp-title").textContent = id ? p.name : "Add a person";
     put("pp-name", id ? p.name : "");
     put("pp-kind", p.kind); put("pp-job", p.title); put("pp-email", p.email); put("pp-address", p.address);
@@ -5400,7 +5429,18 @@
     put("pp-filing", p.w4.filing); document.getElementById("pp-step2").checked = p.w4.step2;
     put("pp-dependents", money(p.w4.dependentsMinor)); put("pp-other", money(p.w4.otherIncomeMinor)); put("pp-deduct", money(p.w4.deductionsMinor)); put("pp-extra", money(p.w4.extraMinor));
     put("pp-state", hund(p.stateBps)); put("pp-social", hund(p.socialBps)); put("pp-retire", hund(p.retirementBps)); put("pp-health", money(p.healthMinor)); put("pp-pto", hund(p.ptoPer40Centi)); put("pp-pto-start", hund(p.ptoStartCenti));
-    document.getElementById("pp-end").hidden = !id || !p.active;
+    const endBtn = document.getElementById("pp-end");
+    endBtn.hidden = !id || !p.active;
+    endBtn.textContent = "No longer works here";
+    document.getElementById("pp-end-row").hidden = true;
+    document.getElementById("pp-rehire").hidden = !id || p.active;
+    document.getElementById("pp-rehire-row").hidden = !id || p.active;
+    put("pp-rehire-date", SA.LEDGER_TODAY);
+    document.getElementById("pp-delete").hidden = !id;
+    const status = document.getElementById("pp-status");
+    const before = (p.history || []).map((h) => shortDate(h.start) + " to " + (h.end ? shortDate(h.end) : "?")).join(", ");
+    status.hidden = !id || (p.active && !before);
+    status.textContent = (p.active ? "" : "No longer works here" + (p.end ? " since " + shortDate(p.end) : "") + ". ") + (before ? "Worked here before: " + before + "." : "");
     renderPayPersonForm();
     show("pay-person");
   }
@@ -5444,14 +5484,57 @@
     showPull(name + (existing ? " updated." : " added. Tap Run payroll to pay them."));
   }
 
+  // First tap asks for the last day worked; the second saves it.
   function endPayPerson() {
     const p = SA.cleanPayPeople(payPeople).find((x) => x.id === editingPayPerson);
     if (!p) return;
-    payPeople = SA.cleanPayPeople(payPeople).map((x) => (x.id === p.id ? SA.cleanPayPerson(Object.assign({}, x, { active: false, updated: Date.now() })) : x));
+    const row = document.getElementById("pp-end-row");
+    if (row.hidden) {
+      row.hidden = false;
+      setField("pp-end-date", SA.LEDGER_TODAY);
+      document.getElementById("pp-end").textContent = "Save last day worked";
+      return;
+    }
+    const end = payVal("pp-end-date");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(end)) { showPull("Pick their last day worked."); return; }
+    if (p.start && end < p.start) { showPull("The last day can't be before they started."); return; }
+    const ended = SA.payPersonEnded(p, end);
+    payPeople = SA.cleanPayPeople(payPeople).map((x) => (x.id === p.id ? ended : x));
     saveBooks();
     renderPayroll();
     show("payroll");
-    showPull(p.name + " is marked as no longer working here. Their pay history is kept for year-end forms.");
+    showPull(p.name + "'s last day is saved. Their pay history is kept for year-end forms, and you can rehire them any time.");
+  }
+
+  function rehirePayPerson() {
+    const p = SA.cleanPayPeople(payPeople).find((x) => x.id === editingPayPerson);
+    if (!p) return;
+    const start = payVal("pp-rehire-date");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) { showPull("Pick the date they start again."); return; }
+    if (p.end && start < p.end) { showPull("They can't start again before their last day."); return; }
+    const back = SA.payPersonRehired(p, start);
+    payPeople = SA.cleanPayPeople(payPeople).map((x) => (x.id === p.id ? back : x));
+    saveBooks();
+    renderPayroll();
+    openPayPerson(p.id);
+    showPull(p.name + " is rehired from " + shortDate(start) + ". Check their pay and W-4, then Save.");
+  }
+
+  function deletePayPerson() {
+    const p = SA.cleanPayPeople(payPeople).find((x) => x.id === editingPayPerson);
+    if (!p) return;
+    const history = SA.payPersonHasHistory(payRuns, p.id);
+    const ask = history
+      ? "Delete " + p.name + " from payroll? They have been paid, so their pay stubs and year-end " + (p.kind === "contractor" ? "1099" : "W-2") + " figures keep their name; they leave your lists."
+      : "Delete " + p.name + "? This cannot be undone.";
+    if (!window.confirm(ask)) return;
+    const result = SA.removePayPerson(payPeople, payRuns, p.id);
+    payPeople = result.people;
+    if (result.gone) tombstone(p.id);
+    saveBooks();
+    renderPayroll();
+    show("payroll");
+    showPull(p.name + " is deleted from payroll." + (result.kept ? " Their pay history stays for year-end forms." : ""));
   }
 
   function openPayRun() {
@@ -5506,11 +5589,12 @@
     document.querySelectorAll("#pr-people [data-person]").forEach((box) => {
       const e = {};
       box.querySelectorAll("input[data-key]").forEach((input) => {
-        const raw = input.value.trim().replace(/[^\d.,]/g, "");
+        const raw = input.value.trim();
         if (!raw) return;
-        const parsed = SA.parseDecimalToScale(raw.replace(/,/g, ""), 2);
-        if (!parsed.ok) { bad = true; return; }
         const key = input.dataset.key;
+        // Hours in hundredths; money in the currency's own decimals (none for yen, three for dinars).
+        const parsed = typedNumber(raw, key === "hours" || key === "overtime" || key === "pto" ? 2 : curExponent());
+        if (!parsed.ok) { bad = true; return; }
         if (key === "hours") e.hoursCenti = parsed.value;
         else if (key === "overtime") e.overtimeCenti = parsed.value;
         else if (key === "pto") e.ptoCenti = parsed.value;
@@ -5631,10 +5715,9 @@
   }
 
   function moneyInput(id) {
-    const exponent = SA.CURRENCIES[businessCurrency] ? SA.CURRENCIES[businessCurrency].exponent : 2;
     const raw = ((document.getElementById(id) || {}).value || "").trim();
     if (!raw) return { ok: true, value: 0 };
-    return SA.parseDecimalToScale(raw.replace(/[^\d.,]/g, ""), exponent);
+    return typedNumber(raw, curExponent());
   }
 
   function addJob() {
@@ -5643,7 +5726,7 @@
     if (!gate("jobs", SA.openJobs(jobs).length, "jobs")) return;
     const budget = moneyInput("job-budget");
     const retainer = moneyInput("job-retainer");
-    const markup = SA.parseDecimalToScale(((document.getElementById("job-markup") || {}).value || "0").trim() || "0", 2);
+    const markup = typedNumber(((document.getElementById("job-markup") || {}).value || "").replace(/%/g, ""), 2);
     if (!budget.ok || !retainer.ok || !markup.ok) { showPull("Use numbers only for the budget, retainer, and markup."); return; }
     const job = SA.newJob({ name, client: (document.getElementById("job-client") || {}).value, budgetMinor: budget.value, retainerMinor: retainer.value, markupBps: markup.value }, SA.LEDGER_TODAY);
     if (!job) return;
@@ -5769,7 +5852,7 @@
     try { const raw = localStorage.getItem(SETASIDE_KEY); const v = raw == null || raw === "" ? NaN : Number(raw); return Number.isSafeInteger(v) && v >= 0 && v <= 6000 ? v : SA.SET_ASIDE_DEFAULT_BPS; } catch (error) { return SA.SET_ASIDE_DEFAULT_BPS; }
   }
   function saveSetAsideRate(text) {
-    const parsed = SA.parseDecimalToScale(String(text || "").trim() || "0", 2);
+    const parsed = typedNumber(String(text || "").replace(/%/g, ""), 2);
     if (!parsed.ok || parsed.value > 6000) { showPull("Use a percent from 0 to 60."); renderSetAside(); return; }
     try { localStorage.setItem(SETASIDE_KEY, String(parsed.value)); } catch (error) {}
     renderSetAside();
@@ -5782,7 +5865,7 @@
     put("setaside-amount", SA.formatMoney(r.setAsideMinor, businessCurrency));
     put("setaside-sub", "to set aside for tax: " + SA.taxPercentText(r.bps) + " of " + SA.formatMoney(r.inMinor, businessCurrency) + " in since " + shortDate(r.start));
     const rate = document.getElementById("setaside-rate");
-    if (rate && document.activeElement !== rate) rate.value = String(r.bps / 100);
+    if (rate && document.activeElement !== rate) rate.value = numberBoxText(r.bps, 2);
   }
 
   function reimburseFromForm() {
@@ -5920,7 +6003,7 @@
     set("trip-end", found.endDate);
     set("trip-confirm", found.confirmation);
     const kinds = { flight: "Flight", hotel: "Hotel", stay: "Airbnb stay" };
-    const paid = found.costMinor ? (found.costMinor / 100).toFixed(2) : "";
+    const paid = found.costMinor ? moneyBoxText(found.costMinor, SA.CURRENCIES[found.currency] ? found.currency : businessCurrency) : "";
     // A cost in another currency is noted, not logged, since expenses are kept in the business currency.
     const sameMoney = !found.currency || found.currency === businessCurrency;
     if (paid && sameMoney) set("trip-cost", paid);
@@ -5940,7 +6023,7 @@
     const notes = (document.getElementById("trip-notes") || {}).value || "";
     const costField = document.getElementById("trip-cost");
     const exponent = SA.CURRENCIES[businessCurrency] ? SA.CURRENCIES[businessCurrency].exponent : 2;
-    const parsedCost = costField && costField.value ? SA.parseDecimalToScale(costField.value, exponent) : { ok: true, value: 0 };
+    const parsedCost = costField && costField.value ? typedNumber(costField.value, exponent) : { ok: true, value: 0 };
     if (!SA.cleanAddress(destination)) { showPull("Enter where you're going."); return; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) { showPull("Enter the date you're leaving."); return; }
     const entry = SA.newItineraryEntry(destination, startDate, endDate, notes, confirmation, parsedCost.ok && parsedCost.value > 0 ? parsedCost.value : 0, businessCurrency);
@@ -6616,7 +6699,7 @@
 
   function moneyIn(text) {
     const exponent = SA.CURRENCIES[businessCurrency] ? SA.CURRENCIES[businessCurrency].exponent : 2;
-    const parsed = SA.parseDecimalToScale(String(text || "").replace(/,/g, ""), exponent);
+    const parsed = typedNumber(String(text || ""), exponent);
     return parsed.ok && parsed.value > 0 ? parsed.value : 0;
   }
 
@@ -7394,12 +7477,12 @@
   }
 
   // ---- Money boxes on the new pages: "1,500.00" or "1500" into whole cents; blank is allowed ----
-  function moneyFromBox(id) {
+  function moneyFromBox(id, cur) {
     const box = document.getElementById(id);
     const text = box ? box.value.trim() : "";
     if (!text) return { empty: true, ok: true, value: 0 };
-    const value = SA.parseMoneyToken(text);
-    return { empty: false, ok: Number.isSafeInteger(value) && value >= 0, value: Number.isSafeInteger(value) ? value : 0 };
+    const parsed = typedNumber(text, curExponent(cur));
+    return { empty: false, ok: parsed.ok && parsed.value >= 0, value: parsed.ok ? parsed.value : 0 };
   }
 
   function deskRoom(list, msgId, what) {
@@ -7575,11 +7658,11 @@
     setField("be-email", g ? g.email : "");
     setField("be-date", g ? g.date : "");
     setField("be-venue", g ? g.venue : "");
-    setField("be-fee", g ? SA.minorText(g.feeMinor, cur) : "");
-    setField("be-deposit", g && g.depositMinor ? SA.minorText(g.depositMinor, cur) : "");
+    setField("be-fee", g ? moneyBoxText(g.feeMinor, cur) : "");
+    setField("be-deposit", g && g.depositMinor ? moneyBoxText(g.depositMinor, cur) : "");
     setField("be-ref", g ? g.ref : "");
     setField("be-artist", g ? g.artist : "");
-    setField("be-split", g && g.splitBps ? String(g.splitBps / 100) : "");
+    setField("be-split", g ? numberBoxText(g.splitBps, 2, true) : "");
     setField("be-notes", g ? g.notes : "");
     const state = g ? SA.gigState(g, docs, SA.LEDGER_TODAY) : "";
     document.getElementById("be-head").textContent = g ? g.title : "New booking";
@@ -7600,7 +7683,7 @@
     if (fee.empty || !fee.ok || fee.value <= 0) return { ok: false, error: "fee" };
     if (!dep.ok) return { ok: false, error: "deposit" };
     const splitText = document.getElementById("be-split").value.replace(/%/g, "").trim();
-    const split = splitText ? SA.parseDecimalToScale(splitText, 2) : { ok: true, value: 0 };
+    const split = splitText ? typedNumber(splitText, 2) : { ok: true, value: 0 };
     if (!split.ok) return { ok: false, error: "split" };
     const prior = (desk.gigs || []).find((x) => x.id === editingGigId) || {};
     const read = (id) => document.getElementById(id).value;
@@ -7866,11 +7949,11 @@
     if (!it) return;
     // A line already typed in is kept: it moves up to the list, and the picked item fills a new line.
     const desc = document.getElementById("draft-desc").value.trim();
-    const typedRate = SA.parseMoneyToken(document.getElementById("draft-rate").value);
-    if (desc && desc !== "Description" && Number.isSafeInteger(typedRate) && typedRate > 0) addDraftLine();
+    const typedRate = typedNumber(document.getElementById("draft-rate").value, curExponent());
+    if (desc && desc !== "Description" && typedRate.ok && typedRate.value > 0) addDraftLine();
     setField("draft-desc", it.name);
     setField("draft-qty", "1");
-    setField("draft-rate", SA.minorText(it.rateMinor, it.currency || businessCurrency));
+    setField("draft-rate", moneyBoxText(it.rateMinor, it.currency || businessCurrency));
     setDraftKind(it.kind === "goods" ? "goods" : "service");
     document.getElementById("draft-rate").dispatchEvent(new Event("input"));
   }
@@ -7961,7 +8044,8 @@
   function saveDeskRow(kind) {
     const name = ((document.getElementById("desk-name") || {}).value || "").trim();
     const extra = ((document.getElementById("desk-extra") || {}).value || "").trim();
-    const amount = SA.parseMoneyToken(((document.getElementById("desk-amt") || {}).value || "").trim());
+    const typedAmount = typedNumber(((document.getElementById("desk-amt") || {}).value || "").trim(), curExponent());
+    const amount = typedAmount.ok ? typedAmount.value : 0;
     desk = SA.cleanDesk(desk);
     const id = "desk-" + Date.now().toString(36) + "-" + desk.rules.length + desk.stock.length + desk.bills.length;
     if (kind === "rule") {
@@ -8189,7 +8273,7 @@
     if (!draftTaxManual) {
       draftAutoTaxes = rule.taxes;
       const input = document.getElementById("draft-tax");
-      if (input) input.value = String(Math.round(rule.bps * 10) / 1000);
+      if (input) input.value = numberBoxText(Math.round(rule.bps * 10), 3);
     }
     if (tag) tag.textContent = draftTaxManual ? "Your rate" : (rule.known ? "Automatic \u00b7 " + rule.label : rule.label);
     if (note) note.textContent = draftTaxManual ? "You typed this rate. The automatic one would be " + rule.label + "." : rule.note;
@@ -8200,7 +8284,7 @@
   // The line's taxes: the automatic ones, or the rate the person typed (up to three decimals).
   function draftTaxes() {
     if (!draftTaxManual) return { ok: true, taxes: draftAutoTaxes.map((t) => Object.assign({}, t)) };
-    const typed = SA.parseDecimalToScale(document.getElementById("draft-tax").value, 3);
+    const typed = typedNumber(document.getElementById("draft-tax").value.replace(/%/g, ""), 3);
     if (!typed.ok) return { ok: false };
     return { ok: true, taxes: typed.value > 0 ? [{ name: SA.taxName(countryCode, "en"), milli: typed.value }] : [] };
   }
@@ -8219,8 +8303,8 @@
 
   function draftDocumentFromInputs() {
     const exponent = SA.CURRENCIES[businessCurrency] ? SA.CURRENCIES[businessCurrency].exponent : 2;
-    const qty = SA.parseDecimalToScale(document.getElementById("draft-qty").value, 4);
-    const rate = SA.parseDecimalToScale(document.getElementById("draft-rate").value, exponent);
+    const qty = typedNumber(document.getElementById("draft-qty").value, 4);
+    const rate = typedNumber(document.getElementById("draft-rate").value, exponent);
     const tax = draftTaxes();
     if (!tax.ok) return { ok: false };
     const skip = draftLines.length > 0 && !currentLineTouched();
@@ -9178,7 +9262,7 @@
     const tx = editingExpenseId ? transactions.find((row) => row.id === editingExpenseId) : null;
     const currency = tx ? tx.currency : businessCurrency;
     const exponent = SA.CURRENCIES[currency] ? SA.CURRENCIES[currency].exponent : 2;
-    const total = SA.parseDecimalToScale(document.getElementById("expense-total").value, exponent);
+    const total = typedNumber(document.getElementById("expense-total").value, exponent);
     const f = facts || { subtotalMinor: receiptExtra.subtotalMinor || 0, taxMinor: receiptTaxMinor };
     const check = SA.itemsCheck(SA.itemsFromText(area.value, currency), { subtotalMinor: f.subtotalMinor || 0, taxMinor: f.taxMinor || 0, totalMinor: total.ok ? total.value : 0 });
     const money = (minor) => SA.formatMoney(Math.abs(minor), currency);
@@ -9236,7 +9320,7 @@
     const filled = [];
     if (scan.merchant && open("expense-merchant")) { document.getElementById("expense-merchant").value = scan.merchant; filled.push("merchant"); }
     if (scan.totalMinor > 0 && open("expense-total")) {
-      document.getElementById("expense-total").value = SA.formatMoney(scan.totalMinor, businessCurrency);
+      document.getElementById("expense-total").value = moneyBoxText(scan.totalMinor);
       filled.push("total");
     }
     if (scan.date && (!onlyEmpty || document.getElementById("expense-date").dataset.iso === SA.LEDGER_TODAY)) {
@@ -9273,7 +9357,7 @@
     const filled = [];
     if (scan.client && open("invoice-client")) { document.getElementById("invoice-client").value = scan.client; filled.push("client"); }
     if (scan.totalMinor > 0 && open("invoice-total")) {
-      document.getElementById("invoice-total").value = SA.formatMoney(scan.totalMinor, businessCurrency);
+      document.getElementById("invoice-total").value = moneyBoxText(scan.totalMinor);
       filled.push("total");
     }
     if (note) {
@@ -9556,7 +9640,7 @@
     document.getElementById("expense-merchant").value = tx.name;
     document.getElementById("expense-date").value = shortDate(tx.date);
     document.getElementById("expense-date").dataset.iso = tx.date;
-    document.getElementById("expense-total").value = SA.formatMoney(tx.amountMinor, tx.currency);
+    document.getElementById("expense-total").value = moneyBoxText(tx.amountMinor, tx.currency);
     setExpenseCategory(tx.category || "");
     document.getElementById("expense-currency").textContent = tx.currency;
     expenseEditing = false;
@@ -9618,7 +9702,7 @@
     const note = document.getElementById("expense-note");
     const name = document.getElementById("expense-merchant").value.trim();
     const exponent = SA.CURRENCIES[tx.currency] ? SA.CURRENCIES[tx.currency].exponent : 2;
-    const parsed = SA.parseDecimalToScale(document.getElementById("expense-total").value, exponent);
+    const parsed = typedNumber(document.getElementById("expense-total").value, exponent);
     if (!name || !parsed.ok || parsed.value <= 0) {
       note.textContent = "Enter the merchant and the total before saving.";
       return;
@@ -9656,7 +9740,7 @@
     }
     const name = document.getElementById("expense-merchant").value.trim();
     const exponent = SA.CURRENCIES[businessCurrency] ? SA.CURRENCIES[businessCurrency].exponent : 2;
-    const parsed = SA.parseDecimalToScale(document.getElementById("expense-total").value, exponent);
+    const parsed = typedNumber(document.getElementById("expense-total").value, exponent);
     if (!name || !parsed.ok || parsed.value <= 0) {
       note.textContent = "Enter the merchant and the total before saving.";
       return;
@@ -9871,7 +9955,7 @@
       : null;
     setInvoiceEditable(false);
     document.getElementById("invoice-client").value = doc.name;
-    document.getElementById("invoice-total").value = SA.formatMoney(doc.totalMinor, doc.currency);
+    document.getElementById("invoice-total").value = moneyBoxText(doc.totalMinor, doc.currency);
     document.getElementById("invoice-currency").textContent = doc.currency;
     const img = document.getElementById("invoice-photo");
     const card = document.getElementById("invoice-card");
@@ -9906,7 +9990,7 @@
     }
     const name = document.getElementById("invoice-client").value.trim();
     const exponent = SA.CURRENCIES[businessCurrency] ? SA.CURRENCIES[businessCurrency].exponent : 2;
-    const parsed = SA.parseDecimalToScale(document.getElementById("invoice-total").value, exponent);
+    const parsed = typedNumber(document.getElementById("invoice-total").value, exponent);
     if (!name || !parsed.ok || parsed.value <= 0) {
       note.textContent = "Enter a client and a total before saving.";
       return;
@@ -10140,57 +10224,120 @@
     if (bar) bar.hidden = true;
   }
 
+  // Store listings. The Play listing works for everyone once the app is out of closed testing; until
+  // there is an App Store listing, iPhone and iPad people are offered Add to Home Screen only.
+  const PLAY_LINK = "https://play.google.com/store/apps/details?id=com.simpleaccountz.app";
+  const APP_STORE_LINK = "";
+  const INSTALL_LATER_MS = 14 * 86400000;
+  const INSTALL_DONE_MS = 30 * 86400000;
+
   function installKind() {
     if (window.SA_NATIVE) return "";
     const standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone;
     if (standalone) return "";
     const ua = navigator.userAgent || "";
-    if (/iPhone|iPad|iPod/.test(ua)) return "ios";
+    if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return "ios";
     if (/Android/.test(ua)) return "android";
     return "desktop";
   }
 
-  function offerInstall() {
+  // Which browser, since each one adds an app to the Home Screen or desktop its own way.
+  function installBrowser() {
+    const ua = navigator.userAgent || "";
+    if (/FBAN|FBAV|Instagram|Line\/|LinkedInApp|Twitter|Snapchat|TikTok|; wv\)|GSA\//.test(ua)) return "inapp";
+    if (/EdgiOS|EdgA|Edg\//.test(ua)) return "edge";
+    if (/SamsungBrowser/.test(ua)) return "samsung";
+    if (/CriOS/.test(ua)) return "chrome";
+    if (/FxiOS|Firefox\//.test(ua)) return "firefox";
+    if (/OPR\/|OPiOS/.test(ua)) return "opera";
+    if (/Chrome\//.test(ua)) return "chrome";
+    if (/Safari\//.test(ua)) return "safari";
+    return "other";
+  }
+
+  // The steps for this device and browser, in plain words.
+  function installSteps(kind, browser) {
+    if (kind === "ios") {
+      if (browser === "inapp") return "This page is open inside another app. Tap the ••• or Share button and choose Open in Safari, then tap Share and Add to Home Screen.";
+      if (browser === "chrome") return "Tap the Share button in the address bar, then Add to Home Screen.";
+      if (browser === "firefox") return "Tap the menu (☰), then Share, then Add to Home Screen.";
+      if (browser === "edge") return "Tap the menu (…), then Share, then Add to Home Screen.";
+      return "Tap the Share button (the square with an arrow) at the bottom of Safari, then Add to Home Screen.";
+    }
+    if (kind === "android") {
+      if (browser === "inapp") return "This page is open inside another app. Open it in Chrome first (menu, then Open in browser), then choose Add to Home screen.";
+      if (browser === "samsung") return "Tap the menu (≡), then Add page to, then Home screen.";
+      if (browser === "firefox") return "Tap the menu (⋮), then Install or Add to Home screen.";
+      return "Tap the menu (⋮) in Chrome, then Add to Home screen or Install app.";
+    }
+    if (browser === "safari") return "On a Mac, choose File, then Add to Dock. Simple Accountz opens in its own window from your Dock.";
+    if (browser === "firefox") return "Firefox cannot install apps. Bookmark this page, or open it in Chrome or Edge and choose Install.";
+    if (browser === "edge") return "Click the App available icon in the address bar, or open the menu (…), then Apps, then Install Simple Accountz.";
+    return "Click the install icon at the right of the address bar, or open the menu (⋮), then Cast, save, and share, then Install page as app.";
+  }
+
+  // Shown once, then again 14 days after Not now (30 after a trip to the store) while this is still
+  // a browser tab. Don't show again is final; Settings can still bring it back.
+  function offerInstall(force) {
     const bar = document.getElementById("install-prompt");
     if (!bar || !LIVE || DEMO) return;
     const kind = installKind();
     if (!kind) { bar.hidden = true; return; }
     const saved = installChoice();
-    if (saved && (saved.choice === "never" || saved.choice === "later" || saved.choice === "done")) { bar.hidden = true; return; }
+    const age = saved ? Date.now() - (Number(saved.at) || 0) : Infinity;
+    if (!force && saved && (saved.choice === "never" || (saved.choice === "later" && age < INSTALL_LATER_MS) || (saved.choice === "done" && age < INSTALL_DONE_MS))) { bar.hidden = true; return; }
+    const browser = installBrowser();
     const text = document.getElementById("install-text");
-    const go = bar.querySelector("button");
+    const steps = document.getElementById("install-steps");
+    const go = document.getElementById("install-go");
+    const store = document.getElementById("install-store");
+    steps.hidden = true;
+    steps.textContent = installSteps(kind, browser);
+    const storeUrl = kind === "android" ? PLAY_LINK : kind === "ios" ? APP_STORE_LINK : "";
+    store.hidden = !storeUrl;
     if (kind === "ios") {
-      text.textContent = "Add Simple Accountz to your Home Screen. The same app is on this site and in the store apps.";
-      if (go) go.textContent = "Add to Home Screen";
+      store.textContent = "Get it on the App Store";
+      text.textContent = APP_STORE_LINK ? "Get the Simple Accountz app, or add this site to your Home Screen. Either way it is the same app, with your books." : "Add Simple Accountz to your Home Screen. It opens like an app, full screen, with your books.";
+      go.textContent = "Add to Home Screen";
     } else if (kind === "android") {
-      text.textContent = "Get the Simple Accountz app, or add this site to your Home Screen.";
-      if (go) go.textContent = "Get the app";
+      store.textContent = "Get it on Google Play";
+      text.textContent = "Get the Simple Accountz app from Google Play, or add this site to your Home screen. Either way it is the same app, with your books.";
+      go.textContent = "Add to Home screen";
     } else {
-      text.textContent = "Install Simple Accountz on this computer. It is the same app as on your phone.";
-      if (go) go.textContent = "Install";
+      text.textContent = "Add Simple Accountz to this computer. It opens in its own window from your desktop, taskbar, or Dock, the same app as on your phone.";
+      go.textContent = deferredInstall ? "Install" : "Show me how";
     }
     bar.hidden = false;
+  }
+
+  function openInstallHelp() {
+    if (!installKind()) { showPull(window.SA_NATIVE ? "You are using the app." : "Simple Accountz is already installed on this device."); return; }
+    offerInstall(true);
   }
 
   function dismissInstall(choice) {
     saveInstallChoice(choice === "never" ? "never" : "later");
   }
 
-  async function acceptInstall() {
-    const kind = installKind();
+  function openStore() {
+    const url = installKind() === "android" ? PLAY_LINK : APP_STORE_LINK;
+    if (!url) return;
     saveInstallChoice("done");
-    if (kind === "android") {
-      window.open("https://play.google.com/store/apps/details?id=com.simpleaccountz.app", "_blank", "noopener");
-      return;
-    }
-    if (kind === "ios") { showPull("Tap Share, then Add to Home Screen."); return; }
+    window.open(url, "_blank", "noopener");
+  }
+
+  async function acceptInstall() {
     if (deferredInstall) {
-      deferredInstall.prompt();
-      try { await deferredInstall.userChoice; } catch (error) {}
+      const prompt = deferredInstall;
       deferredInstall = null;
+      prompt.prompt();
+      let outcome = "";
+      try { outcome = (await prompt.userChoice).outcome; } catch (error) {}
+      if (outcome === "accepted") saveInstallChoice("done");
       return;
     }
-    showPull("Open the browser menu and choose Install app.");
+    const steps = document.getElementById("install-steps");
+    if (steps) steps.hidden = false;
   }
 
   function startLive() {
@@ -10223,6 +10370,9 @@
       return;
     }
     offerInstall();
+    countSession();
+    setTimeout(() => helloStats(false), 4000);
+    setTimeout(loadOffers, 2500);
     loadSync();
     handleEmailLink();
     window.addEventListener("online", () => syncNow(false));
@@ -10237,6 +10387,7 @@
       else syncBanks(false);
       checkIdentity();
       reportDevice(false);
+      helloStats(false);
       // Back from Stripe's page in the phone app, or a while away: look again.
       if (stripePending || Date.now() - stripeCheckedAt > 30 * 60000) refreshStripe(stripePending);
     });
@@ -11259,7 +11410,8 @@
     sub.textContent = on ? (name ? "Connected \u00b7 " + name : "Connected") : (off ? "Coming soon" : "Not connected \u00b7 tap to connect your Stripe");
     status.textContent = !sync.signedIn ? "Sign in first, so Stripe links to your Simple Accountz account."
       : (!on && accountKind !== "business") ? "Stripe links to your business account. The button below switches you to it."
-      : (on ? (name ? "Connected to " + name + "." : "Connected.") : (off ? "Linking Stripe is being switched on. It will be ready here soon." : "Not connected."));
+      : (on ? (name ? "Connected to " + name + "." : "Connected.") : (off ? "Linking Stripe is being switched on. It will be ready here soon." : "Not connected."))
+      + (stripeConfig && stripeConfig.feeBps > 0 ? " Simple Accountz keeps " + SA.taxPercentText(stripeConfig.feeBps) + " of each card payment, on top of Stripe's own fee." : "");
     const last = document.getElementById("stripe-last");
     last.hidden = !(on && stripeState.importedAt);
     if (!last.hidden) last.textContent = "Last brought in " + new Date(stripeState.importedAt * 1000).toLocaleString(appLocale(), { dateStyle: "medium", timeStyle: "short" }) + ".";
@@ -12147,15 +12299,264 @@
     const turnOff = sharingOn();
     try { localStorage.setItem(SHARE_KEY, turnOff ? "off" : "on"); } catch (error) {}
     if (turnOff) { if (LIVE && sync.signedIn) await call("POST", "/api/device", { optOut: true }); showPull("Device and usage info is off, and what was shared is deleted."); }
-    else { reportDevice(true); showPull("Thanks. This helps us fix problems on your kind of device."); }
+    else { reportDevice(true); helloStats(true); showPull("Thanks. This helps us fix problems on your kind of device."); }
+    if (turnOff) forgetStats();
     renderSharingRow();
+  }
+
+  // ---- What kind of device this is, for the owner's dashboard (the helpers' /stats/hello) ----
+  // Signed in or not, at most every six hours, and never when sharing is off under Settings or the
+  // browser sends Global Privacy Control. Keyed by this device's random id, never by account: the
+  // device type, system, app version, language, the business's country and currency, its plan, where
+  // it first came from, and a few counts. No names, amounts, photos, addresses, or anything in the books.
+  const STATS_PING_KEY = "simpleaccountz.statsping";
+  const SOURCE_KEY = "simpleaccountz.source";
+  const SESSIONS_KEY = "simpleaccountz.sessions";
+  const gpcOn = () => navigator.globalPrivacyControl === true;
+
+  // Where this device first came from: a campaign tag, the site that linked here, the app store, or direct.
+  function firstSource() {
+    let saved = "";
+    try { saved = localStorage.getItem(SOURCE_KEY) || ""; } catch (error) {}
+    if (saved) return saved;
+    let src = "direct";
+    try {
+      const q = new URLSearchParams(location.search);
+      const ref = document.referrer ? new URL(document.referrer).hostname.replace(/^www\./, "") : "";
+      if (q.get("utm_source") || q.get("ref")) src = String(q.get("utm_source") || q.get("ref"));
+      else if (window.SA_NATIVE) src = "app store";
+      else if (ref && ref !== location.hostname.replace(/^www\./, "")) src = ref;
+    } catch (error) {}
+    src = src.toLowerCase().replace(/[^a-z0-9. _-]/g, "").slice(0, 60) || "direct";
+    try { localStorage.setItem(SOURCE_KEY, src); } catch (error) {}
+    return src;
+  }
+
+  function countSession() {
+    try { localStorage.setItem(SESSIONS_KEY, String((Number(localStorage.getItem(SESSIONS_KEY)) || 0) + 1)); } catch (error) {}
+  }
+
+  async function helloStats(force) {
+    if (!LIVE || !sharingOn() || gpcOn()) return;
+    let last = 0;
+    try { last = Number(localStorage.getItem(STATS_PING_KEY)) || 0; } catch (error) {}
+    if (!force && Date.now() - last < 6 * 3600000) return;
+    try { localStorage.setItem(STATS_PING_KEY, String(Date.now())); } catch (error) {}
+    let sessions = 0;
+    try { sessions = Number(localStorage.getItem(SESSIONS_KEY)) || 0; } catch (error) {}
+    const conn = navigator.connection || {};
+    const body = Object.assign(await deviceInfo(), {
+      signedIn: !!sync.signedIn, lang: docLang(), country: countryCode, currency: businessCurrency, kind: accountKind, plan: currentTier(), source: firstSource(),
+      dark: !!(window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches), touch: navigator.maxTouchPoints > 0,
+      cores: navigator.hardwareConcurrency || 0, memory: navigator.deviceMemory || 0, net: conn.effectiveType || "",
+      counts: Object.assign(usageCounts(), { people: SA.cleanPayPeople(payPeople).filter((p) => !p.removed).length, payRuns: payRuns.length, jobs: jobs.length, sessions })
+    });
+    try { await fetch(HELPERS_URL + "stats/hello", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) }); } catch (error) {}
+  }
+
+  function forgetStats() {
+    try { fetch(HELPERS_URL + "stats/forget", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: deviceId() }), signal: AbortSignal.timeout(8000) }).catch(() => {}); } catch (error) {}
+  }
+
+  // ---- Ways Simple Accountz grows: invites, the line on Free invoices, and partner deals ----
+  const BRAND_KEY = "simpleaccountz.brand";
+  // Free plans always carry the line; a paid plan may turn it off.
+  function brandOn() {
+    if (currentTier() === "free") return true;
+    try { return localStorage.getItem(BRAND_KEY) !== "off"; } catch (error) { return true; }
+  }
+  function toggleBrand() {
+    if (currentTier() === "free") { openUpgrade("brand"); return; }
+    try { localStorage.setItem(BRAND_KEY, brandOn() ? "off" : "on"); } catch (error) {}
+    renderEarnRows();
+  }
+  // An invite link names who sent it by a code made from their email (never the email itself).
+  async function inviteLink() {
+    let code = "";
+    try {
+      if (sync.signedIn && sync.email) {
+        const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(sync.email).trim().toLowerCase())));
+        code = "ref-" + Array.from(bytes.slice(0, 5), (b) => b.toString(16).padStart(2, "0")).join("");
+      }
+    } catch (error) {}
+    return "https://simpleaccountz.com/app.html" + (code ? "?ref=" + code : "");
+  }
+  async function shareInvite() {
+    const url = await inviteLink();
+    const text = "I use Simple Accountz for invoices, receipts, and payroll. It's free to start:";
+    try {
+      if (navigator.share) { await navigator.share({ title: "Simple Accountz", text, url }); return; }
+    } catch (error) { if (error && error.name === "AbortError") return; }
+    try { await navigator.clipboard.writeText(text + " " + url); showPull("Your invite link is copied. Paste it in a message or email."); }
+    catch (error) { showPull(url); }
+  }
+  let offers = [];
+  async function loadOffers() {
+    try {
+      const got = await fetch(HELPERS_URL + "offers", { signal: AbortSignal.timeout(8000) }).then((r) => r.json());
+      offers = Array.isArray(got && got.offers) ? got.offers.filter((o) => o && o.title && /^https:\/\//.test(String(o.url || ""))) : [];
+    } catch (error) { offers = []; }
+    renderEarnRows();
+  }
+  function renderEarnRows() {
+    const installRow = document.getElementById("install-row");
+    if (installRow) installRow.hidden = !installKind();
+    const sw = document.getElementById("brand-switch");
+    const sub = document.getElementById("brand-sub");
+    if (sw) sw.classList.toggle("off", !brandOn());
+    if (sub) sub.textContent = currentTier() === "free" ? "On · any paid plan can turn it off" : brandOn() ? "On · a small line at the foot of each invoice PDF" : "Off · your invoices carry only your business";
+    const box = document.getElementById("offers-box");
+    if (!box) return;
+    box.hidden = !offers.length;
+    box.innerHTML = "";
+    if (!offers.length) return;
+    const label = document.createElement("div");
+    label.className = "section-label";
+    label.textContent = "Deals for your business";
+    box.appendChild(label);
+    offers.forEach((o) => {
+      const a = document.createElement("a");
+      a.className = "set-row";
+      a.href = o.url;
+      a.target = "_blank";
+      a.rel = "noopener sponsored";
+      a.innerHTML = '<span class="name"></span><span class="sub"></span>';
+      a.querySelector(".name").textContent = o.title + (o.tag ? " \u00b7 " + o.tag : "");
+      a.querySelector(".sub").textContent = o.text || "";
+      box.appendChild(a);
+    });
+    box.appendChild(Object.assign(document.createElement("p"), { className: "note", textContent: "Partner offers. Simple Accountz may earn a commission if you sign up; it never changes your price, and nothing about you or your books is shared with them." }));
+  }
+
+  // ---- The admin dashboard's devices, revenue, and support (from the helpers' /admin/overview) ----
+  // The helpers know who is asking the way they do for Stripe: this account's email and the private
+  // key kept in its own synced books. They check the role against the same accounts as the main API.
+  let adStats = null;
+
+  async function helperKey() {
+    if (!stripeState.stripeKey) {
+      const bytes = crypto.getRandomValues(new Uint8Array(32));
+      setStripeState({ stripeKey: Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(""), connected: false });
+      await syncNow(true);
+    }
+    return stripeState.stripeKey;
+  }
+
+  function adminAsk(path, extra) {
+    return helperKey().then((key) => fetch(HELPERS_URL + path, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.assign({ email: sync.email, key }, extra || {})),
+      signal: AbortSignal.timeout(20000)
+    })).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) })).catch(() => ({ status: 0, body: null }));
+  }
+
+  async function loadAdminStats() {
+    if (!LIVE || !sync.signedIn || !sync.email || !mayAdmin("reports")) { adStats = null; return; }
+    const got = await adminAsk("admin/overview");
+    adStats = got.status === 200 && got.body ? got.body : { error: got.status };
+    if (adTab === "overview") renderAdminStats();
+  }
+
+  function renderAdminStats() {
+    const overview = el("ad-overview");
+    if (!overview) return;
+    let host = el("ad-stats");
+    if (!host) { host = document.createElement("div"); host.id = "ad-stats"; overview.appendChild(host); }
+    host.innerHTML = "";
+    const label = (text) => { const d = document.createElement("div"); d.className = "section-label"; d.textContent = text; host.appendChild(d); };
+    const note = (text) => host.appendChild(Object.assign(document.createElement("p"), { className: "note", textContent: text }));
+    if (!adStats) return;
+    const s = adStats;
+    if (s.error != null) {
+      label("Devices, revenue, and support");
+      note(s.error === 401 ? "Your books need to sync before this loads. Tap Refresh in a moment." : s.error === 503 ? "The statistics service is being switched on." : "Could not load the device and revenue numbers. Tap Refresh to try again.");
+      return;
+    }
+    const pct = (n, d) => (d ? Math.round(n / d * 100) + "%" : "0%");
+    const tiles = (list) => { const box = document.createElement("div"); box.className = "ad-tiles"; list.forEach(([big, small]) => tile(box, big, small)); host.appendChild(box); };
+    let regionName = (code) => code;
+    try { const names = new Intl.DisplayNames(["en"], { type: "region" }); regionName = (code) => names.of(code) || code; } catch (error) {}
+    const bars = (title, list, nameOf) => {
+      if (!list || !list.length) return;
+      label(title);
+      const total = Math.max(1, list.reduce((sum, row) => sum + row[1], 0));
+      list.forEach(([key, n]) => {
+        const row = document.createElement("div");
+        row.className = "plat-row";
+        row.innerHTML = '<span class="n"></span><span class="bar"><i></i></span><b class="v"></b>';
+        row.querySelector(".n").textContent = nameOf ? nameOf(key) : key;
+        row.querySelector(".bar i").style.width = Math.round(n / total * 100) + "%";
+        row.querySelector(".v").textContent = String(n);
+        host.appendChild(row);
+      });
+    };
+
+    label("Devices");
+    tiles([[String(s.devices), "devices"], [String(s.active1), "active today"], [String(s.active7), "active this week"], [String(s.active30), "active this month"],
+      [String(s.new7), "new this week"], [String(s.new30), "new this month"], [pct(s.returning, s.devices), "came back another day"], [pct(s.installed, s.devices), "installed the app"]]);
+    if (s.daily && s.daily.length) {
+      label("Active devices, last 30 days");
+      const spark = document.createElement("div");
+      spark.className = "spark";
+      const top = Math.max(1, Math.max.apply(null, s.daily.map((d) => d.active)));
+      s.daily.forEach((d) => { const bar = document.createElement("i"); bar.style.height = Math.max(3, Math.round(d.active / top * 100)) + "%"; bar.title = d.day + ": " + d.active + " active, " + d.fresh + " new"; spark.appendChild(bar); });
+      host.appendChild(spark);
+    }
+
+    const r = s.revenue || {};
+    label("Revenue");
+    tiles([[String(r.paying || 0), "paying"], [SA.formatMoney(r.mrrMinor || 0, "USD"), "a month, about"], [String(r.trials || 0), "on a free trial"], [String(r.granted || 0), "plans you gave"],
+      [String(s.accounts || 0), "accounts"], [pct(r.paying || 0, s.accounts || 0), "of accounts pay"], [String(r.trialUsed || 0), "trials used"], [String(s.signedIn), "devices signed in"]]);
+    bars("Paid plans", Object.keys(r.byTier || {}).map((k) => [k, r.byTier[k]]), (k) => k.charAt(0).toUpperCase() + k.slice(1));
+    note("Monthly revenue counts each paid plan at its monthly price; yearly plans cost a little less a month.");
+
+    const t = s.totals || {};
+    label("What people do in the app");
+    tiles([[String(t.docs || 0), "invoices and quotes"], [String(t.expenses || 0), "expenses"], [String(t.drives || 0), "drives"], [String(t.people || 0), "people on payroll"],
+      [String(t.payRuns || 0), "pay runs"], [String(t.jobs || 0), "jobs"], [String(t.goals || 0), "savings goals"], [String(t.sessions || 0), "app opens"]]);
+
+    bars("Device type", s.platform, (k) => PLATFORM_NAMES[k] || k);
+    bars("System", s.os);
+    bars("Phone or computer model", s.model);
+    bars("Browser", s.browser);
+    bars("App version", s.app);
+    bars("Business country", s.country, regionName);
+    bars("Currency", s.currency);
+    bars("Language", s.lang);
+    bars("Region (time zone)", s.region);
+    bars("Where they came from", s.source);
+    bars("Invites that brought people", s.referrers);
+    bars("Plan", s.plan, (k) => k.charAt(0).toUpperCase() + k.slice(1));
+    bars("Business or personal", s.kind, (k) => (k === "personal" ? "Personal" : "Business"));
+    bars("Screen size", s.screen);
+    bars("Connection", s.net);
+
+    const sp = s.support || {};
+    label("Support");
+    tiles([[String(sp.open || 0), "open messages"], [String(sp.last30 || 0), "this month"]]);
+    (sp.latest || []).forEach((item) => {
+      const row = document.createElement("div");
+      row.className = "card";
+      row.innerHTML = "<h3></h3><p></p>";
+      row.querySelector("h3").textContent = item.topic + (item.status === "closed" ? " (closed)" : "");
+      row.querySelector("p").textContent = shortDate(SA.todayIso(new Date(item.at))) + (item.email ? " · " + item.email : "");
+      if (mayAdmin("people")) {
+        row.appendChild(adButton(item.status === "closed" ? "Reopen" : "Mark done", false, async () => {
+          const done = await adminAsk("admin/ticket", { id: item.id, status: item.status === "closed" ? "open" : "closed" });
+          if (done.status === 200) { item.status = done.body.status; sp.open += item.status === "closed" ? -1 : 1; renderAdminStats(); }
+          else el("rv-msg").textContent = "Could not change that message.";
+        }));
+      }
+      host.appendChild(row);
+    });
+    if (!(sp.latest || []).length) note("No support messages yet.");
   }
 
   function renderSharingRow() {
     const sw = document.getElementById("share-switch");
     const sub = document.getElementById("share-sub");
     if (sw) sw.classList.toggle("off", !sharingOn());
-    if (sub) sub.textContent = sharingOn() ? "On · device type, system, app version, and how often you use the app. Never your books." : "Off · nothing about this device is shared";
+    if (sub) sub.textContent = gpcOn() ? "Off · your browser asks sites not to share or sell your data (Global Privacy Control)" : sharingOn() ? "On · device type, system, app version, language, country, and how often you use the app. Never your books." : "Off · nothing about this device is shared";
   }
 
   function agoText(at) {
@@ -12213,6 +12614,7 @@
     adReport = report.status === 200 ? report.body : null;
     renderAdminTabs();
     renderAdmin();
+    loadAdminStats();
   }
 
   function renderAdmin() {
@@ -12297,6 +12699,7 @@
       r.signups.forEach((d) => { const bar = document.createElement("i"); bar.style.height = Math.max(3, Math.round(d.n / top * 100)) + "%"; bar.title = d.day + ": " + d.n; spark.appendChild(bar); });
       host.appendChild(spark);
     }
+    renderAdminStats();
   }
 
 
@@ -12676,8 +13079,8 @@
 
   function saveInvoiceLive() {
     const exponent = SA.CURRENCIES[businessCurrency] ? SA.CURRENCIES[businessCurrency].exponent : 2;
-    const qty = SA.parseDecimalToScale(document.getElementById("draft-qty").value, 4);
-    const rate = SA.parseDecimalToScale(document.getElementById("draft-rate").value, exponent);
+    const qty = typedNumber(document.getElementById("draft-qty").value, 4);
+    const rate = typedNumber(document.getElementById("draft-rate").value, exponent);
     const tax = draftTaxes();
     const math = document.getElementById("draft-math");
     if (!qty.ok || !rate.ok || !tax.ok) {
@@ -12786,7 +13189,7 @@
   // For a computer or browser with no mail app set up: Gmail's or Outlook.com's own compose page.
   // Builds this invoice's PDF, ready to send or save.
   function docPdfFile(doc) {
-    const view = SA.invoiceView(doc, bizName(), SA.taxName(countryCode, "en"), docLang(), appLocale());
+    const view = Object.assign(SA.invoiceView(doc, bizName(), SA.taxName(countryCode, "en"), docLang(), appLocale()), { brand: brandOn() });
     return { name: SA.invoicePdfName(view), pdf: docPdf("invoice", view) };
   }
 
@@ -13062,18 +13465,36 @@
     openTimer();
   }
 
+  // The rate for a drive: the person's own if they typed one, otherwise the official rate for the
+  // drive's date. A remembered rate that was an official one gives way to the rate for this date, so
+  // 70 cents from 2025 becomes 72.5 cents for a 2026 drive.
+  function mileRateText(date) {
+    let saved = "";
+    try { saved = localStorage.getItem(MILE_RATE_KEY) || ""; } catch (error) {}
+    const official = SA.mileRateFor(countryCode, date);
+    if (saved && !(official && SA.isOfficialMileRate(countryCode, saved, DECIMAL_MARK))) return saved;
+    return SA.boxText(official, DECIMAL_MARK);
+  }
+
+  function mileDateChanged() {
+    const box = document.getElementById("mile-rate");
+    const date = document.getElementById("mile-date").value;
+    if (box && (!box.value.trim() || SA.isOfficialMileRate(countryCode, box.value, DECIMAL_MARK))) box.value = SA.boxText(SA.mileRateFor(countryCode, date), DECIMAL_MARK) || box.value;
+    mileMath();
+  }
+
   function beginMileage() {
-    let rate = "";
-    try { rate = localStorage.getItem(MILE_RATE_KEY) || ""; } catch (error) {}
     setField("mile-miles", "");
     setField("mile-purpose", "");
-    setField("mile-rate", rate || SA.mileRateFor(countryCode));
     setField("mile-date", SA.LEDGER_TODAY);
+    setField("mile-rate", mileRateText(SA.LEDGER_TODAY));
     const unit = SA.distanceUnit(countryCode);
     document.getElementById("mile-label").textContent = unit === "km" ? "Kilometres" : "Miles";
     document.getElementById("mile-rate-label").textContent = unit === "km" ? "Rate per km" : "Rate per mile";
     const rateBox = document.getElementById("mile-rate");
-    if (rateBox) rateBox.placeholder = SA.mileRateFor(countryCode) || "Your tax office's rate";
+    if (rateBox) rateBox.placeholder = SA.boxText(SA.mileRateFor(countryCode), DECIMAL_MARK) || "Your tax office's rate";
+    const milesBox = document.getElementById("mile-miles");
+    if (milesBox) milesBox.placeholder = SA.boxText("12.5", DECIMAL_MARK);
     mileMath();
     renderDrive();
     renderDriveList();
@@ -13083,13 +13504,20 @@
 
   function mileFields() {
     const exponent = SA.CURRENCIES[businessCurrency] ? SA.CURRENCIES[businessCurrency].exponent : 2;
-    const miles = SA.parseDecimalToScale(document.getElementById("mile-miles").value, 2);
-    const rate = SA.parseDecimalToScale(document.getElementById("mile-rate").value, exponent);
+    const miles = typedNumber(document.getElementById("mile-miles").value, 2);
+    // The rate to a tenth of the smallest unit, so the IRS's 72.5 cents is exact, never 73.
+    const rate = typedNumber(document.getElementById("mile-rate").value, exponent + 1);
     if (!miles.ok || !rate.ok) return { ok: false };
+    const date = document.getElementById("mile-date").value;
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : SA.LEDGER_TODAY;
+    const unit = SA.distanceUnit(countryCode);
+    // In the UK the miles past 10,000 in the tax year (from April 6) are at HMRC's lower rate.
+    const prior = countryCode === "GB" ? SA.mileageSoFar(transactions, SA.ukTaxYearStart(day), day, unit) : 0;
     return SA.mileageExpense({
       milesHundredths: miles.value,
-      rateMinor: rate.value,
-      date: document.getElementById("mile-date").value,
+      rateTenths: rate.value,
+      parts: SA.mileageParts(countryCode, day, miles.value, prior, rate.value),
+      date,
       purpose: document.getElementById("mile-purpose").value,
       trip: Object.assign({}, pendingTrip || {}, {
         from: (pendingTrip && pendingTrip.from) || (document.getElementById("drive-from") || {}).value,
@@ -13103,7 +13531,8 @@
   function mileMath() {
     const made = mileFields();
     document.getElementById("mile-total").textContent = made.ok ? SA.formatMoney(made.expense.amountMinor, businessCurrency) : "";
-    document.getElementById("mile-math").textContent = made.ok ? "Files as a Car and travel expense." : "Enter the distance and the rate.";
+    document.getElementById("mile-math").textContent = !made.ok ? "Enter the distance and the rate."
+      : made.expense.mileage.parts ? "Files as a Car and travel expense. Miles past 10,000 this tax year are at HMRC's 25p." : "Files as a Car and travel expense.";
   }
 
   function saveMileage() {
@@ -13429,13 +13858,9 @@
     }
     pendingTrip = SA.driveRecord(drive);
     clearBreakFor("drive");
-    setField("mile-miles", String(hundredths / 100));
+    setField("mile-miles", numberBoxText(hundredths, 2));
     setField("mile-date", SA.todayIso(new Date(drive.startedAt)));
-    if (!document.getElementById("mile-rate").value.trim()) {
-      let rate = "";
-      try { rate = localStorage.getItem(MILE_RATE_KEY) || ""; } catch (error) {}
-      setField("mile-rate", rate || SA.mileRateFor(countryCode));
-    }
+    if (!document.getElementById("mile-rate").value.trim()) setField("mile-rate", mileRateText(document.getElementById("mile-date").value));
     mileMath();
     saveMileage();
     renderDrive();
@@ -14441,7 +14866,7 @@
     const exponent = SA.CURRENCIES[businessCurrency] ? SA.CURRENCIES[businessCurrency].exponent : 2;
     const raw = String(text || "").trim();
     const neg = raw.charAt(0) === "-";
-    const parsed = SA.parseDecimalToScale(neg ? raw.slice(1) : raw, exponent);
+    const parsed = typedNumber(neg ? raw.slice(1) : raw, exponent);
     if (!parsed.ok) return { ok: false, value: 0 };
     return { ok: true, value: neg ? -parsed.value : parsed.value };
   }
@@ -14605,6 +15030,7 @@
   function renderAll() {
     runAutopilot();
     try { renderSharingRow(); } catch (error) {}
+    try { renderEarnRows(); } catch (error) {}
     try { renderStripe(); } catch (error) {}
     try { renderPlanRow(); renderUpsellCard(); renderPaywall(); renderAdminEntry(); } catch (error) {}
     try { renderCategoryChoices(); } catch (error) {}
@@ -14735,6 +15161,11 @@
     event.preventDefault();
     deferredInstall = event;
     offerInstall();
+  });
+  window.addEventListener("appinstalled", () => {
+    deferredInstall = null;
+    saveInstallChoice("done");
+    showPull("Simple Accountz is installed. Open it from your Home Screen, desktop, or Dock.");
   });
   document.getElementById("pay-form-file").addEventListener("change", readPayForm);
 
