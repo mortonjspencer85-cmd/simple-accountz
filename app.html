@@ -5575,9 +5575,11 @@
     const auto = payDatesAuto();
     ["pr-date", "pr-start", "pr-end"].forEach((id) => { document.getElementById(id).disabled = auto; });
     document.getElementById("pr-auto-switch").classList.toggle("off", !auto);
-    document.getElementById("pr-auto-sub").textContent = auto ? "On · the period and pay date follow your schedule and your last pay run. Weekend pay dates move to Friday." : "Off · pick the pay date and period yourself";
+    const d = auto ? SA.nextPayDates(payRuns, document.getElementById("pr-freq").value, SA.LEDGER_TODAY) : null;
+    document.getElementById("pr-auto-sub").textContent = !auto ? "Off · pick the pay date and period yourself"
+      : d.late ? "On · this period comes next after your last pay run and its pay day has passed, so it is dated today. Run it, then the next one, or turn this off to pick dates."
+      : "On · the period and pay date follow your schedule and your last pay run. A pay date on a weekend, New Year’s Day, or Christmas moves to the workday before.";
     if (auto) {
-      const d = SA.nextPayDates(payRuns, document.getElementById("pr-freq").value, SA.LEDGER_TODAY);
       document.getElementById("pr-date").value = d.payDate;
       document.getElementById("pr-start").value = d.periodStart;
       document.getElementById("pr-end").value = d.periodEnd;

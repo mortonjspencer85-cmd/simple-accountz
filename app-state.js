@@ -436,6 +436,7 @@ function booksKpi(docs, transactions, today, currency) {
     if (!tx || tx.currency !== currency || String(tx.date || "").slice(0, 4) !== year) return;
     if (!Number.isSafeInteger(tx.amountMinor)) return;
     if (tx.kind === "in") income += tx.amountMinor;
+    else if (tx.kind === "refund") income -= tx.amountMinor;
     else if (tx.kind === "out") expense += tx.amountMinor;
   });
   const aging = invoiceAging(docs, day, currency);
@@ -502,6 +503,16 @@ function applyDepositMatch(docs, invoiceId, amountMinor, today) {
 // Money received on an invoice by cash, check, transfer, or card outside the app: a part of it or all of it.
 // The invoice's balance goes down and the payment is recorded as income dated the day it came in.
 const PART_PAYMENT_METHODS = ["Cash", "Check", "Bank transfer", "Card", "Other"];
+// A payment's id must never repeat one already in the books, or syncing would keep only one of them.
+function freshTxId(transactions, base) {
+  const taken = {};
+  (Array.isArray(transactions) ? transactions : []).forEach((tx) => { if (tx && tx.id != null) taken[tx.id] = true; });
+  if (!taken[base]) return base;
+  let n = 2;
+  while (taken[base + "-" + n]) n += 1;
+  return base + "-" + n;
+}
+
 function recordPartialPayment(docs, transactions, invoiceId, amountMinor, date, method) {
   const invoice = (docs || []).find((doc) => doc.id === invoiceId && doc.type === "invoice");
   if (!invoice || !invoice.lines || !invoice.lines.length) return { ok: false, error: "invoice" };
@@ -511,8 +522,7 @@ function recordPartialPayment(docs, transactions, invoiceId, amountMinor, date, 
   const how = PART_PAYMENT_METHODS.indexOf(method) !== -1 ? method : "Other";
   const nextDocs = applyDepositMatch(docs, invoiceId, amountMinor, day);
   const calc = calculateDocument(invoice);
-  const count = (transactions || []).filter((tx) => tx.invoiceId === invoiceId).length;
-  const tx = { id: "pay-" + invoiceId + "-" + day + "-" + (count + 1), date: day, amountMinor, currency: invoice.currency, kind: "in", name: invoice.name, accountId: "chk", invoiceId, memo: how,
+  const tx = { id: freshTxId(transactions, "pay-" + invoiceId + "-" + day + "-" + Date.now().toString(36)), date: day, amountMinor, currency: invoice.currency, kind: "in", name: invoice.name, accountId: "chk", invoiceId, memo: how,
     taxMinor: calc.ok ? calc.taxMinor : 0, totalMinor: calc.ok ? calc.totalMinor : amountMinor };
   return { ok: true, docs: nextDocs, transactions: (transactions || []).concat([tx]), fullyPaid: amountMinor === balanceOf(invoice) };
 }
@@ -536,8 +546,7 @@ function recordRefund(docs, transactions, invoiceId, amountMinor, date) {
   const netPaid = calc.paidMinor - calc.refundedMinor;
   const storedNow = calc.balanceMinor <= 0 ? "paid" : (netPaid > 0 ? "partially_paid" : "sent");
   next = Object.assign(next, { stored: storedNow }, statusFor(Object.assign({}, next, { stored: storedNow }), day));
-  const count = (transactions || []).filter((tx) => tx.invoiceId === invoiceId).length;
-  const tx = { id: "refund-" + invoiceId + "-" + day + "-" + (count + 1), date: day, amountMinor, currency: invoice.currency, kind: "refund", name: invoice.name, accountId: "chk", invoiceId, memo: "Refund",
+  const tx = { id: freshTxId(transactions, "refund-" + invoiceId + "-" + day + "-" + Date.now().toString(36)), date: day, amountMinor, currency: invoice.currency, kind: "refund", name: invoice.name, accountId: "chk", invoiceId, memo: "Refund",
     taxMinor: calc.taxMinor, totalMinor: calc.totalMinor };
   return { ok: true, docs: docs.map((doc) => (doc.id === invoiceId ? next : doc)), transactions: (transactions || []).concat([tx]) };
 }
@@ -1029,6 +1038,10 @@ function recurInvoice(doc, today, existingDocs) {
     lines,
     go: "editor-draft"
   };
+  // The next month's invoice keeps the same discount as this one.
+  if (Number.isSafeInteger(doc.discountBps) && doc.discountBps > 0) draft.discountBps = Math.min(doc.discountBps, 10000);
+  else if (Number.isSafeInteger(doc.discountMinor) && doc.discountMinor > 0) draft.discountMinor = doc.discountMinor;
+  if (doc.discountBeforeTax === false) draft.discountBeforeTax = false;
   const calc = calculateDocument(draft);
   if (!calc.ok) return { ok: false, error: calc.error };
   draft.totalMinor = calc.totalMinor;
@@ -1990,7 +2003,8 @@ function recordCustomerPayment(docs, transactions, invoiceId, today) {
   if (recordedMinor > 0) {
     const calc = calculateDocument(invoice);
     next = linked.concat([{
-      id: "pay-" + invoiceId + "-" + (today || LEDGER_TODAY),
+      // Paid, refunded, and paid again on one day still gives each payment its own id.
+      id: freshTxId(linked, "pay-" + invoiceId + "-" + (today || LEDGER_TODAY)),
       date: today || LEDGER_TODAY,
       amountMinor: recordedMinor,
       currency: invoice.currency,
@@ -2238,6 +2252,7 @@ function invoiceText(doc, businessName, payUrl) {
     const amount = divRoundHalfUp(whole(line.qtyBps) * whole(line.rateMinor), QTY_SCALE);
     lines.push(line.name + " · " + formatQty(line.qtyBps) + " × " + formatMoney(line.rateMinor, doc.currency) + " = " + formatMoney(amount, doc.currency));
   });
+  if (calc.ok && calc.discountMinor) lines.push("Discount: -" + formatMoney(calc.discountMinor, doc.currency));
   if (calc.ok && calc.taxMinor) lines.push("Tax: " + formatMoney(calc.taxMinor, doc.currency));
   lines.push("Total: " + formatMoney(total, doc.currency));
   lines.push("Balance due: " + formatMoney(balanceOf(doc), doc.currency) + (doc.due ? " by " + prettyDate(doc.due) : ""));
@@ -2985,6 +3000,7 @@ function fundingSummary(input, today, currency) {
     const date = String(tx.date || "");
     if (date < start || date > day) return;
     if (tx.kind === "in") { income += tx.amountMinor; months[date.slice(0, 7)] = true; }
+    else if (tx.kind === "refund") income -= tx.amountMinor;
     else if (tx.kind === "out") expense += tx.amountMinor;
   });
   const aging = invoiceAging(src.docs || [], day, currency);
@@ -4742,7 +4758,7 @@ function reconcileStatement(transactions, statementMinor, openingMinor, clearedI
   (Array.isArray(transactions) ? transactions : []).forEach((tx) => {
     if (!tx || typeof tx.id !== "string") return;
     if (currency && tx.currency && tx.currency !== currency) return;
-    const sign = tx.kind === "in" ? 1 : tx.kind === "out" ? -1 : 0;
+    const sign = tx.kind === "in" ? 1 : (tx.kind === "out" || tx.kind === "refund") ? -1 : 0;
     if (!sign || !Number.isSafeInteger(tx.amountMinor)) return;
     if (tx.reconciled) return;
     const cleared = !!want[tx.id];
@@ -5070,12 +5086,12 @@ function receiptPdfName(view) {
 // Money in by who paid, money out by category, and the difference, for the period picked on Reports.
 // On a cash basis: payments and expenses by their date. It is not a tax return.
 const PL_WORDS = {
-  en: { title: "PROFIT AND LOSS", income: "Money in", expenses: "Money out", profit: "Profit", loss: "Loss", margin: "Profit margin", taxNote: "Money in includes tax you collected, which is not profit.", basis: "Cash basis: payments and expenses by their date.", none: "Nothing recorded", other: "All other" },
-  es: { title: "ESTADO DE RESULTADOS", income: "Ingresos", expenses: "Gastos", profit: "Ganancia", loss: "Pérdida", margin: "Margen de ganancia", taxNote: "Los ingresos incluyen el impuesto cobrado, que no es ganancia.", basis: "Base de caja: pagos y gastos por su fecha.", none: "Nada registrado", other: "Todo lo demás" },
-  fr: { title: "COMPTE DE RÉSULTAT", income: "Entrées", expenses: "Sorties", profit: "Bénéfice", loss: "Perte", margin: "Marge bénéficiaire", taxNote: "Les entrées incluent la taxe perçue, qui n'est pas un bénéfice.", basis: "Base de caisse : paiements et dépenses à leur date.", none: "Rien d'enregistré", other: "Tout le reste" },
-  pt: { title: "DEMONSTRAÇÃO DE RESULTADOS", income: "Entradas", expenses: "Saídas", profit: "Lucro", loss: "Prejuízo", margin: "Margem de lucro", taxNote: "As entradas incluem o imposto cobrado, que não é lucro.", basis: "Base de caixa: pagamentos e despesas pela data.", none: "Nada registrado", other: "Todos os outros" },
-  de: { title: "GEWINN UND VERLUST", income: "Einnahmen", expenses: "Ausgaben", profit: "Gewinn", loss: "Verlust", margin: "Gewinnmarge", taxNote: "Die Einnahmen enthalten eingezogene Steuer, die kein Gewinn ist.", basis: "Kassenbasis: Zahlungen und Ausgaben nach Datum.", none: "Nichts erfasst", other: "Alle anderen" },
-  zh: { title: "损益表", income: "收入", expenses: "支出", profit: "利润", loss: "亏损", margin: "利润率", taxNote: "收入包含已收取的税款,不属于利润。", basis: "现金制:按付款和支出的日期。", none: "没有记录", other: "其他" }
+  en: { title: "PROFIT AND LOSS", income: "Money in", refunds: "Refunds", expenses: "Money out", profit: "Profit", loss: "Loss", margin: "Profit margin", taxNote: "Money in includes tax you collected, which is not profit.", basis: "Cash basis: payments and expenses by their date.", none: "Nothing recorded", other: "All other" },
+  es: { title: "ESTADO DE RESULTADOS", income: "Ingresos", refunds: "Reembolsos", expenses: "Gastos", profit: "Ganancia", loss: "Pérdida", margin: "Margen de ganancia", taxNote: "Los ingresos incluyen el impuesto cobrado, que no es ganancia.", basis: "Base de caja: pagos y gastos por su fecha.", none: "Nada registrado", other: "Todo lo demás" },
+  fr: { title: "COMPTE DE RÉSULTAT", income: "Entrées", refunds: "Remboursements", expenses: "Sorties", profit: "Bénéfice", loss: "Perte", margin: "Marge bénéficiaire", taxNote: "Les entrées incluent la taxe perçue, qui n'est pas un bénéfice.", basis: "Base de caisse : paiements et dépenses à leur date.", none: "Rien d'enregistré", other: "Tout le reste" },
+  pt: { title: "DEMONSTRAÇÃO DE RESULTADOS", income: "Entradas", refunds: "Reembolsos", expenses: "Saídas", profit: "Lucro", loss: "Prejuízo", margin: "Margem de lucro", taxNote: "As entradas incluem o imposto cobrado, que não é lucro.", basis: "Base de caixa: pagamentos e despesas pela data.", none: "Nada registrado", other: "Todos os outros" },
+  de: { title: "GEWINN UND VERLUST", income: "Einnahmen", refunds: "Erstattungen", expenses: "Ausgaben", profit: "Gewinn", loss: "Verlust", margin: "Gewinnmarge", taxNote: "Die Einnahmen enthalten eingezogene Steuer, die kein Gewinn ist.", basis: "Kassenbasis: Zahlungen und Ausgaben nach Datum.", none: "Nichts erfasst", other: "Alle anderen" },
+  zh: { title: "损益表", income: "收入", refunds: "退款", expenses: "支出", profit: "利润", loss: "亏损", margin: "利润率", taxNote: "收入包含已收取的税款,不属于利润。", basis: "现金制:按付款和支出的日期。", none: "没有记录", other: "其他" }
 };
 
 function profitLossView(transactions, period, today, currency, businessName, lang, locale) {
@@ -5090,9 +5106,14 @@ function profitLossView(transactions, period, today, currency, businessName, lan
   const exp = top(b.byCategory, 14);
   const money = (m) => formatMoney(m, currency);
   const fmt = (t) => ({ rows: t.rows.map((r) => ({ name: r.name, amount: money(r.minor) })), rest: t.restMinor ? money(t.restMinor) : "" });
+  const income = fmt(inc);
+  // Refunds come out of money in; showing them as their own line keeps the rows adding up to the total.
+  const refundsMinor = b.byPayer.reduce((sum, r) => sum + r.minor, 0) - b.inMinor;
+  const pw = PL_WORDS[lang] || PL_WORDS.en;
+  if (refundsMinor > 0) income.refunds = { name: pw.refunds, amount: "-" + money(refundsMinor) };
   return {
-    business: String(businessName || "").trim() || "Simple Accountz", start: b.start, end: b.end, currency, locale, words: docWords(lang), pw: PL_WORDS[lang] || PL_WORDS.en,
-    income: fmt(inc), expenses: fmt(exp), inMinor: b.inMinor, outMinor: b.outMinor, profitMinor: b.profitMinor,
+    business: String(businessName || "").trim() || "Simple Accountz", start: b.start, end: b.end, currency, locale, words: docWords(lang), pw,
+    income, expenses: fmt(exp), inMinor: b.inMinor, outMinor: b.outMinor, profitMinor: b.profitMinor,
     in: money(b.inMinor), out: money(b.outMinor), profit: money(Math.abs(b.profitMinor)), margin: b.marginPct, taxMinor: b.taxMinor, tax: money(b.taxMinor)
   };
 }
@@ -5134,6 +5155,13 @@ function profitLossPdf(view, givenPen) {
     if (block.rest) {
       text(M + 10, y, p.other, 11, false, slate);
       text(W - M - 10, y, block.rest, 11, false, null, "right");
+      pen.rule(M, y - 9, W - M);
+      y -= 24;
+    }
+    if (block.refunds) {
+      if (y < 110) { text(W - M, 40, w.continued, 9, false, slate, "right"); pen.newPage(); y = H - 70; }
+      text(M + 10, y, block.refunds.name, 11, false, slate);
+      text(W - M - 10, y, block.refunds.amount, 11, false, null, "right");
       pen.rule(M, y - 9, W - M);
       y -= 24;
     }
@@ -6270,11 +6298,20 @@ function payPeriodLatest(freq, today) {
   const prevEnd = shiftDate(today.slice(0, 8) + "01", -1);
   return { start: prevEnd.slice(0, 8) + "01", end: prevEnd };
 }
+// Banks are shut on weekends, New Year's Day, and Christmas Day, so no one is paid on those days.
+function payClosed(iso) {
+  const dow = weekdayOf(iso);
+  const md = String(iso).slice(5);
+  return dow === 6 || dow === 0 || md === "01-01" || md === "12-25";
+}
+function payWorkday(iso, step) {
+  let day = iso;
+  for (let i = 0; i < 7 && payClosed(day); i++) day = shiftDate(day, step);
+  return day;
+}
 function payDayFor(freq, periodEnd) {
   const lag = freq === "weekly" || freq === "biweekly" ? 5 : 0;
-  const day = shiftDate(periodEnd, lag);
-  const dow = weekdayOf(day);
-  return dow === 6 ? shiftDate(day, -1) : dow === 0 ? shiftDate(day, -2) : day;
+  return payWorkday(shiftDate(periodEnd, lag), -1);
 }
 // The dates for the next pay run: after the latest run's period if there is one, else the latest finished period.
 function nextPayDates(runs, freq, today) {
@@ -6286,7 +6323,10 @@ function nextPayDates(runs, freq, today) {
     period = payPeriodFrom(f, shiftDate(lastEnd, 1));
   } else period = payPeriodLatest(f, today);
   const payDate = payDayFor(f, period.end);
-  return { periodStart: period.start, periodEnd: period.end, payDate: !list.length && payDate < today ? (weekdayOf(today) === 6 ? shiftDate(today, 2) : weekdayOf(today) === 0 ? shiftDate(today, 1) : today) : payDate, frequency: f };
+  // Nobody can be paid on a day already gone: a late period is paid today (a weekend moves to Monday) and says it is late.
+  const late = payDate < today;
+  const nextWorkday = payWorkday(today, 1);
+  return { periodStart: period.start, periodEnd: period.end, payDate: late ? nextWorkday : payDate, frequency: f, late: late && list.length > 0 };
 }
 // The schedule most of the current employees are on (biweekly when there is no one yet).
 function commonPayFrequency(people) {
@@ -7063,7 +7103,7 @@ function answerReport(question, state) {
     const owedDocs = (s.docs || []).filter((doc) => doc.type === "invoice" && !doc.closed && balanceOf(doc) > 0);
     const late = owedDocs.filter((doc) => doc.due && doc.due < today);
     const watch = securityWatch(s);
-    const unmarked = (s.transactions || []).filter((tx) => tx && !tx.reconciled && (tx.kind === "in" || tx.kind === "out")).length;
+    const unmarked = (s.transactions || []).filter((tx) => tx && !tx.reconciled && (tx.kind === "in" || tx.kind === "out" || tx.kind === "refund")).length;
     const open = openJobs(s.jobs || []).length;
     title = "What to do next";
     if (late.length) lines.push(late.length + " overdue invoice" + (late.length === 1 ? "" : "s") + ", " + money(late.reduce((sum, doc) => sum + balanceOf(doc), 0)) + " still to collect.");
@@ -7079,7 +7119,7 @@ function answerReport(question, state) {
     return { intent, period, title, lines, breakdown: b, actions: actions.filter((a) => { if (seenToday[a.op]) return false; seenToday[a.op] = true; return true; }).slice(0, 4), followUps: follow };
   }
   if (intent === "statement") {
-    const rows = (s.transactions || []).filter((tx) => tx && (tx.kind === "in" || tx.kind === "out") && Number.isSafeInteger(tx.amountMinor));
+    const rows = (s.transactions || []).filter((tx) => tx && (tx.kind === "in" || tx.kind === "out" || tx.kind === "refund") && Number.isSafeInteger(tx.amountMinor));
     const waiting = rows.filter((tx) => !tx.reconciled);
     const marked = rows.length - waiting.length;
     title = "Match your statement";
