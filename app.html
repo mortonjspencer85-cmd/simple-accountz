@@ -6339,7 +6339,7 @@
     document.getElementById(titleId).textContent = base.toLocaleDateString(appLocale(), { month: "long", year: "numeric" });
     const iso = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
     const byDay = {};
-    SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY, countryCode, payRuns).forEach((item) => {
+    SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY, countryCode, payRuns, payPeople).forEach((item) => {
       for (let i = 0; i < Math.min(31, Math.max(1, item.days || 1)); i++) {
         const key = SA.shiftDate(item.date, i);
         (byDay[key] = byDay[key] || []).push(item);
@@ -6400,14 +6400,14 @@
   function renderCalendar() {
     renderCalMonth();
     tickClock();
-    const next = SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY, countryCode, payRuns).filter((item) => item.date >= SA.LEDGER_TODAY)[0];
+    const next = SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY, countryCode, payRuns, payPeople).filter((item) => item.date >= SA.LEDGER_TODAY)[0];
     const nextNode = document.getElementById("ts-next");
     if (nextNode) nextNode.textContent = next ? "Next: " + shortDate(next.date) + " \u00b7 " + next.title : "Nothing coming up \u00b7 tap to see your month";
     const list = document.getElementById("cal-list");
     const empty = document.getElementById("cal-empty");
     const count = document.getElementById("cal-count");
     if (!list) return;
-    const entries = SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY, countryCode, payRuns);
+    const entries = SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY, countryCode, payRuns, payPeople);
     list.innerHTML = "";
     if (empty) empty.hidden = !!entries.length;
     if (count) count.textContent = entries.length + (entries.length === 1 ? " upcoming" : " upcoming");
@@ -6434,13 +6434,13 @@
   // is honored by every phone, computer, and store app; an automatic hand-off is not.
   let calPage = { entries: [], all: false, editingId: "" };
   function downloadCalendarEntry(id) {
-    const entries = SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY, countryCode, payRuns);
+    const entries = SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY, countryCode, payRuns, payPeople);
     const item = entries.find((entry) => entry.id === id);
     openCalendarPage(item ? [item] : [], false);
   }
 
   function downloadCalendar() {
-    openCalendarPage(SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY, countryCode, payRuns), true);
+    openCalendarPage(SA.calendarEntries(docs, itinerary, SA.LEDGER_TODAY, countryCode, payRuns, payPeople), true);
   }
 
   function newCalendarEvent() {

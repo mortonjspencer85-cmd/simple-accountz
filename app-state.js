@@ -6709,6 +6709,8 @@ function answerReport(question, state) {
     lines.push(people.length + " " + (people.length === 1 ? "person" : "people") + " on payroll \u00b7 " + money(wages) + " paid this year, " + money(taxes) + " in payroll taxes.");
     if (runs[0]) lines.push("Last pay run: " + runs[0].payDate + ", " + money(payRunTotals(runs[0]).costMinor) + " total cost.");
     const next = payrollDeadlines(runs, today)[0];
+    const hasEmployees = people.some((p) => p.kind !== "contractor");
+    if (hasEmployees) { const pd = nextPayDates(runs, commonPayFrequency(pay.people), today); lines.push("Next payday: " + pd.payDate + ", for " + pd.periodStart + " to " + pd.periodEnd + "."); }
     if (next) lines.push("Next tax date: " + next.date + ", " + next.title + (next.amountMinor ? " (" + money(next.amountMinor) + ")" : "") + ".");
     const forms = payrollYearEnd(pay.people, runs, year).filter((f) => f.needed);
     if (forms.length) lines.push("Year-end: " + forms.filter((f) => f.form === "W-2").length + " W-2 and " + forms.filter((f) => f.form === "1099-NEC").length + " 1099-NEC figures are ready on the Payroll screen.");
@@ -7313,7 +7315,7 @@ function parseBookingText(raw, today) {
 }
 
 // Open invoices past due, open invoices due soon, and trips, as one sorted list for the Calendar screen.
-function calendarEntries(docs, itinerary, today, country, payRuns) {
+function calendarEntries(docs, itinerary, today, country, payRuns, payPeople) {
   const day = today || todayIso();
   const out = [];
   (Array.isArray(docs) ? docs : []).forEach((doc) => {
@@ -7328,6 +7330,16 @@ function calendarEntries(docs, itinerary, today, country, payRuns) {
   if (Array.isArray(payRuns) && payRuns.length) {
     payrollDeadlines(payRuns, day).forEach((d) => out.push({ id: "payroll-" + d.date + "-" + d.title.slice(0, 12).replace(/\W+/g, ""), date: d.date, days: 1, title: "Payroll: " + d.title,
       notes: (d.amountMinor ? formatMoney(d.amountMinor, "USD") + ". " : "") + d.detail, kind: "payroll" }));
+  }
+  // The next three paydays, from the pay schedule the employees are on and the last pay run.
+  if (cleanPayPeople(payPeople).some((p) => p.active && p.kind !== "contractor")) {
+    const first = nextPayDates(payRuns, commonPayFrequency(payPeople), day);
+    let period = { start: first.periodStart, end: first.periodEnd };
+    for (let i = 0; i < 3; i++) {
+      const payDate = i === 0 ? first.payDate : payDayFor(first.frequency, period.end);
+      if (payDate >= day) out.push({ id: "payday-" + payDate, date: payDate, days: 1, title: "Payday: " + PAY_FREQUENCY_NAMES[first.frequency].toLowerCase(), notes: "Pay period " + period.start + " to " + period.end + ". Open Payroll, then Run payroll.", kind: "payroll" });
+      period = payPeriodFrom(first.frequency, shiftDate(period.end, 1));
+    }
   }
   return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 }
