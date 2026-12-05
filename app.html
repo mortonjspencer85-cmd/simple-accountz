@@ -1726,6 +1726,8 @@
           <button class="pill" id="dv-text" onclick="textDoc()">Text</button>
           <button class="pill-outline" id="dv-gmail" onclick="emailVia('gmail')">Gmail</button>
           <button class="pill-outline" id="dv-outlook" onclick="emailVia('outlook')">Outlook</button>
+          <button class="pill" id="dv-edit" onclick="editDraftInvoice()" hidden>Edit invoice</button>
+          <button class="pill-outline" id="dv-copy" onclick="duplicateDoc()">Copy as new invoice</button>
           <button class="pill-outline" id="dv-pdf" onclick="shareDocPdf()">Share PDF</button>
           <button class="pill-outline" id="dv-receipt" onclick="shareReceiptPdf()" hidden>Payment receipt</button>
           <button class="pill-outline" id="dv-print" onclick="printDoc()">Print</button>
@@ -13143,6 +13145,8 @@
 
   function openInvoiceEditor() {
     editorGigId = "";
+    editingInvoiceId = null;
+    { const t = document.querySelector("#editor-draft .top .title"); if (t) t.textContent = "Invoice"; }
     fillItemPicker();
     if (LIVE) {
       document.getElementById("draft-client").value = "";
@@ -13163,6 +13167,47 @@
     autoTax();
   }
 
+  // Set while a draft that is already saved is being changed (null for a new invoice).
+  let editingInvoiceId = null;
+
+  function duplicateDoc() {
+    const doc = docs.find((item) => item.id === viewingDocId);
+    if (!doc) return;
+    const made = SA.duplicateInvoice(docs, doc.id, SA.LEDGER_TODAY);
+    if (!made.ok) { showPull("This one cannot be copied."); return; }
+    docs = made.docs;
+    renderAll();
+    openDoc(made.doc.id);
+    showPull("Copied as " + made.doc.number + ". Edit it, then send.");
+  }
+
+  function editDraftInvoice() {
+    const doc = docs.find((item) => item.id === viewingDocId);
+    if (!doc || !SA.canEditInvoice(doc)) { showPull("This invoice was sent, so it is final."); return; }
+    openInvoiceEditor();
+    editingInvoiceId = doc.id;
+    const exp = curExponent(doc.currency);
+    setField("draft-client", doc.name);
+    setField("draft-email", doc.email);
+    setField("draft-phone", doc.phone);
+    setField("draft-address", doc.address);
+    setField("draft-po", doc.poNumber);
+    setField("draft-notes", doc.notes);
+    setField("draft-due", doc.due);
+    setField("draft-terms", "");
+    fillJobSelect("draft-job", doc.jobId || "");
+    draftLines = doc.lines.map((l) => ({ name: l.name, qtyBps: l.qtyBps, rateMinor: l.rateMinor }));
+    draftTaxManual = false;
+    autoTax();
+    draftAutoTaxes = ((doc.lines[0] && doc.lines[0].taxes) || []).map((t) => Object.assign({}, t));
+    const note = document.getElementById("draft-tax-note");
+    if (note) note.textContent = "Taxes are kept as they were on this invoice.";
+    setField("draft-discount", doc.discountBps ? (doc.discountBps / 100) + "%" : doc.discountMinor ? numberBoxText(doc.discountMinor, exp) : "");
+    renderDraftLinesList();
+    applyDraftMath();
+    document.querySelector("#editor-draft .top .title").textContent = "Edit " + (doc.number || "invoice");
+  }
+
   function saveInvoiceLive() {
     const exponent = SA.CURRENCIES[businessCurrency] ? SA.CURRENCIES[businessCurrency].exponent : 2;
     const qty = typedNumber(document.getElementById("draft-qty").value, 4);
@@ -13176,7 +13221,7 @@
     const built = draftDocumentFromInputs();
     if (!draftDiscount().ok) { math.textContent = "Check the discount: like 10% or 25.00."; return; }
     const lines = built.ok ? built.doc.lines : [{ name: document.getElementById("draft-desc").value.trim() || "Description", qtyBps: qty.value, rateMinor: rate.value, taxes: tax.taxes }];
-    const result = SA.createInvoice(docs, {
+    const fieldsGiven = {
       name: document.getElementById("draft-client").value,
       email: document.getElementById("draft-email").value,
       phone: document.getElementById("draft-phone").value,
@@ -13191,17 +13236,25 @@
       jobId: (document.getElementById("draft-job") || {}).value || "",
       due: document.getElementById("draft-due").value,
       currency: businessCurrency
-    }, SA.LEDGER_TODAY);
+    };
+    const editing = editingInvoiceId;
+    if (editing) {
+      const was = docs.find((item) => item.id === editing);
+      if (was) fieldsGiven.currency = was.currency;
+    }
+    const result = editing ? SA.updateInvoice(docs, editing, fieldsGiven, SA.LEDGER_TODAY) : SA.createInvoice(docs, fieldsGiven, SA.LEDGER_TODAY);
     if (!result.ok) {
-      math.textContent = result.error === "client" ? "Add the client's name first." : result.error === "discount_all" ? "The discount takes off the whole invoice. Lower it." : "Add a quantity and a rate above zero.";
+      math.textContent = result.error === "locked" ? "This invoice was sent, so it is final." : result.error === "client" ? "Add the client's name first." : result.error === "discount_all" ? "The discount takes off the whole invoice. Lower it." : "Add a quantity and a rate above zero.";
       return;
     }
     docs = result.docs;
-    linkBookingInvoice(result.doc);
+    if (!editing) linkBookingInvoice(result.doc);
+    editingInvoiceId = null;
+    document.querySelector("#editor-draft .top .title").textContent = "Invoice";
     resetDraftLines();
     renderAll();
     openDoc(result.doc.id);
-    showPull(result.doc.number + " saved. Send it when you are ready.");
+    showPull(result.doc.number + (editing ? " updated. Send it when you are ready." : " saved. Review it, edit if needed, then send."));
   }
 
   let viewingDocId = null;
@@ -13242,8 +13295,9 @@
     const rcpt = SA.calculateDocument(doc);
     document.getElementById("dv-receipt").hidden = !(rcpt.ok && rcpt.paidMinor > 0) || draft;
     document.getElementById("dv-delete").hidden = false;
+    document.getElementById("dv-edit").hidden = !SA.canEditInvoice(doc);
     document.getElementById("dv-note").textContent = draft
-      ? "Email and Text open your own apps with the invoice filled in. Share PDF attaches it as a PDF. Sending marks it Sent."
+      ? "Check it, and tap Edit invoice to change anything. Email and Text open your own apps with the invoice filled in; Share PDF attaches it. Sending finalizes it: after that it cannot be edited."
       : (open ? "Sent " + shortDate(doc.sentOn) + ". Mark paid when the money arrives." : "Paid in full. You can still email, text, or print a copy.");
     show("doc-view");
   }

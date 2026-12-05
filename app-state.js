@@ -2217,6 +2217,40 @@ function createInvoice(docs, fields, today) {
   return { ok: true, doc, docs: (docs || []).concat([doc]) };
 }
 
+// An invoice can be changed until it is sent. Once it is sent (or has money on it) it is final.
+function canEditInvoice(doc) {
+  return !!(doc && doc.type === "invoice" && doc.stored === "draft" && !doc.closed && !(doc.paidMinor > 0) && Array.isArray(doc.lines) && doc.lines.length);
+}
+
+// Saves changes to a draft invoice. It keeps its id, number, and issue date; everything else is rebuilt
+// from the fields the same way a new invoice is, so the same checks apply.
+function updateInvoice(docs, invoiceId, fields, today) {
+  const old = (docs || []).find((doc) => doc.id === invoiceId);
+  if (!canEditInvoice(old)) return { ok: false, error: "locked" };
+  const made = createInvoice((docs || []).filter((doc) => doc.id !== invoiceId), fields, today);
+  if (!made.ok) return made;
+  const next = Object.assign({}, old, made.doc, { id: old.id, number: old.number, created: old.created });
+  ["discountBps", "discountMinor", "jobId"].forEach((key) => { if (!(key in made.doc)) delete next[key]; });
+  Object.assign(next, statusFor(next, today));
+  return { ok: true, doc: next, docs: docs.map((doc) => (doc.id === invoiceId ? next : doc)) };
+}
+
+// A new draft with the same client, lines, taxes, discount, and notes: for work that repeats. It gets its own
+// number and a fresh due date, and carries no payments.
+function duplicateInvoice(docs, invoiceId, today) {
+  const src = (docs || []).find((doc) => doc.id === invoiceId && doc.type === "invoice" && Array.isArray(doc.lines) && doc.lines.length);
+  if (!src) return { ok: false, error: "invoice" };
+  const lines = src.lines.filter((l) => !l.header && l.kind !== "late_fee" && l.rateMinor != null);
+  if (!lines.length) return { ok: false, error: "no_lines" };
+  return createInvoice(docs, {
+    name: src.name, email: src.email, phone: src.phone, address: src.address, poNumber: src.poNumber, notes: src.notes,
+    description: src.subtitle, currency: src.currency, jobId: src.jobId,
+    lines: lines.map((l) => ({ name: l.name, qtyBps: l.qtyBps, rateMinor: l.rateMinor })),
+    taxes: (lines[0].taxes || []).map((t) => Object.assign({}, t)),
+    discountBps: src.discountBps, discountMinor: src.discountMinor
+  }, today);
+}
+
 function markSent(docs, invoiceId, today) {
   let sent = false;
   const next = (docs || []).map((doc) => {
@@ -8208,7 +8242,7 @@ const SA = {
   shiftDate,
   nextInvoiceNumber,
   statusFor,
-  createInvoice,
+  createInvoice, canEditInvoice, updateInvoice, duplicateInvoice,
   markSent,
   refreshStatuses,
   invoiceText,
