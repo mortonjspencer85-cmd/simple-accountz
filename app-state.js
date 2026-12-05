@@ -325,6 +325,7 @@ function balanceSheet(accounts, docs, plannedBills, currency) {
   });
   (Array.isArray(plannedBills) ? plannedBills : []).forEach((bill) => {
     if (!bill || !Number.isSafeInteger(bill.amountMinor) || bill.amountMinor <= 0) return;
+    if (bill.paidOn && !bill.every) return;
     if (currency && bill.currency && bill.currency !== currency) return;
     bills += bill.amountMinor;
   });
@@ -403,9 +404,10 @@ function nextBillDate(bill, today) {
     for (let i = 0; i < 520 && date < day; i++) date = shiftDate(date, 7);
     return date;
   }
-  if (bill.every !== "month") return anchor;
+  if (bill.every !== "month" && bill.every !== "year") return anchor;
+  const step = bill.every === "year" ? 12 : 1;
   for (let n = 1; n <= 120; n++) {
-    const date = addMonthsIso(anchor, n);
+    const date = addMonthsIso(anchor, n * step);
     if (date >= day) return date;
   }
   return anchor;
@@ -2174,7 +2176,6 @@ function invoiceView(doc, businessName, taxLabel, lang, locale) {
     paid: paid ? formatMoney(paid, currency) : "",
     balance: formatMoney(balanceOf(doc), currency),
     currency,
-    status: doc.display || "",
     discount: calc.ok && calc.discountMinor ? formatMoney(calc.discountMinor, currency) : "",
     shipping: calc.ok && calc.shippingMinor ? formatMoney(calc.shippingMinor, currency) : "",
     terms: docTerms(doc, words)
@@ -2527,11 +2528,43 @@ function cleanDeskRow(row, kind) {
       reorderAt: Number.isSafeInteger(row.reorderAt) && row.reorderAt >= 0 ? row.reorderAt : 0
     };
   }
+  if (kind === "item") {
+    const name = deskText(row.name, 80);
+    if (!name || !Number.isSafeInteger(row.rateMinor) || row.rateMinor < 0 || row.rateMinor >= 1e12) return null;
+    return { id, name, rateMinor: row.rateMinor, unit: deskText(row.unit, 20), kind: row.kind === "goods" ? "goods" : "service", sku: deskText(row.sku, 40), currency: String(row.currency || "").slice(0, 8) };
+  }
+  if (kind === "gig") {
+    const title = deskText(row.title, 80);
+    const client = deskText(row.client, 80);
+    if (!title || !client || !Number.isSafeInteger(row.feeMinor) || row.feeMinor <= 0 || row.feeMinor >= 1e12) return null;
+    const email = deskText(row.email, 200).toLowerCase();
+    return {
+      id, title, client, email: /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]{2,}$/.test(email) ? email : "",
+      kind: GIG_KINDS[row.kind] ? row.kind : "show", date: isIso(row.date) ? row.date : "", venue: deskText(row.venue, 80),
+      feeMinor: row.feeMinor,
+      depositMinor: Number.isSafeInteger(row.depositMinor) && row.depositMinor > 0 && row.depositMinor < row.feeMinor ? row.depositMinor : 0,
+      currency: String(row.currency || "").slice(0, 8), artist: deskText(row.artist, 80),
+      splitBps: Number.isSafeInteger(row.splitBps) && row.splitBps > 0 && row.splitBps <= 10000 ? row.splitBps : 0,
+      status: GIG_STATUSES.indexOf(row.status) !== -1 ? row.status : "booked", docId: String(row.docId || "").slice(0, 60),
+      artistPaid: row.artistPaid === true, ref: deskText(row.ref, 40), notes: deskText(row.notes, 300)
+    };
+  }
   const name = String(row.name || "").trim().slice(0, 80);
   if (!name || !Number.isSafeInteger(row.amountMinor) || row.amountMinor <= 0) return null;
-  if (row.every !== "week" && row.every !== "month") return null;
+  // A bill repeats weekly, monthly, or yearly, or is due once ("").
+  if (BILL_REPEATS.indexOf(row.every) === -1) return null;
   if (!isIso(row.next)) return null;
-  return { id, name, amountMinor: row.amountMinor, currency: String(row.currency || "").slice(0, 8), every: row.every, next: row.next };
+  const bill = { id, name, amountMinor: row.amountMinor, currency: String(row.currency || "").slice(0, 8), every: row.every, next: row.next };
+  const category = deskText(row.category, 40);
+  if (category) bill.category = category;
+  if (row.every === "" && isIso(row.paidOn)) bill.paidOn = row.paidOn;
+  const note = deskText(row.note, 120);
+  if (note) bill.note = note;
+  return bill;
+}
+
+function deskText(value, max) {
+  return String(value == null ? "" : value).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 }
 
 function cleanDeskList(list, kind) {
@@ -2549,8 +2582,18 @@ function cleanDesk(raw) {
     rules: cleanDeskList(src.rules, "rule"),
     stock: cleanDeskList(src.stock, "stock"),
     bills: cleanDeskList(src.bills, "bill"),
+    items: cleanDeskList(src.items, "item"),
+    gigs: cleanDeskList(src.gigs, "gig"),
     updated: Number.isSafeInteger(src.updated) ? src.updated : 0
   };
+}
+
+// Every desk list leaves out what either device deleted, so a deleted row never comes back.
+function deskWithout(raw, deleted) {
+  const d = cleanDesk(raw);
+  const out = { updated: d.updated };
+  DESK_LISTS.forEach((key) => { out[key] = withoutDeleted(d[key], deleted); });
+  return out;
 }
 
 function mergeDesk(a, b) {
@@ -2567,8 +2610,198 @@ function mergeDesk(a, b) {
     rules: pick(left.rules, right.rules),
     stock: pick(left.stock, right.stock),
     bills: pick(left.bills, right.bills),
+    items: pick(left.items, right.items),
+    gigs: pick(left.gigs, right.gigs),
     updated: Math.max(left.updated, right.updated)
   });
+}
+
+// ---- Desk lists ----
+const DESK_LISTS = ["rules", "stock", "bills", "items", "gigs"];
+const BILL_REPEATS = ["", "week", "month", "year"];
+
+// A whole amount as the plain number a money box takes ("1250.00"), in the currency's own decimals.
+function minorText(minor, currency) {
+  if (!Number.isSafeInteger(minor)) return "";
+  const exp = CURRENCIES[currency] ? CURRENCIES[currency].exponent : 2;
+  const neg = minor < 0;
+  const digits = String(Math.abs(minor)).padStart(exp + 1, "0");
+  const text = exp ? digits.slice(0, -exp) + "." + digits.slice(-exp) : digits;
+  return (neg ? "-" : "") + text;
+}
+
+// ---- Products and services: what a business sells, ready to drop onto an invoice ----
+function newItem(fields, currency) {
+  const f = fields || {};
+  const row = cleanDeskRow({ id: f.id || uniqueId("item"), name: f.name, rateMinor: f.rateMinor, unit: f.unit, kind: f.kind, sku: f.sku, currency: currency || f.currency }, "item");
+  if (!deskText(f.name, 80)) return { ok: false, error: "name" };
+  if (!row) return { ok: false, error: "rate" };
+  return { ok: true, item: row };
+}
+
+// ---- Bookings: the shows, songs, sessions, and licenses an artist is paid for ----
+// A label or agency can book for its artists: the artist's name and their share of the fee are kept
+// with the booking, so what each artist is owed is always one tap away.
+const GIG_KINDS = {
+  show: "Show or performance", song: "Song, feature, or beat", session: "Studio session",
+  license: "License or sync placement", appearance: "Appearance or DJ set", other: "Other booking"
+};
+const GIG_STATUSES = ["booked", "played", "cancelled"];
+const GIG_STATE_WORDS = { upcoming: "Coming up", to_invoice: "Ready to invoice", invoiced: "Invoiced, not paid yet", paid: "Paid", cancelled: "Cancelled" };
+
+function newGig(fields, currency) {
+  const f = fields || {};
+  if (!deskText(f.title, 80)) return { ok: false, error: "title" };
+  if (!deskText(f.client, 80)) return { ok: false, error: "client" };
+  if (!Number.isSafeInteger(f.feeMinor) || f.feeMinor <= 0) return { ok: false, error: "fee" };
+  if (f.depositMinor != null && (!Number.isSafeInteger(f.depositMinor) || f.depositMinor < 0 || f.depositMinor >= f.feeMinor)) return { ok: false, error: "deposit" };
+  if (f.splitBps != null && (!Number.isSafeInteger(f.splitBps) || f.splitBps < 0 || f.splitBps > 10000)) return { ok: false, error: "split" };
+  const gig = cleanDeskRow(Object.assign({}, f, { id: f.id || uniqueId("gig"), currency: currency || f.currency }), "gig");
+  return gig ? { ok: true, gig } : { ok: false, error: "fee" };
+}
+
+function gigDocPaid(doc) {
+  return !!doc && doc.type === "invoice" && (doc.stored === "paid" || (OPEN_STORED.indexOf(doc.stored) !== -1 && balanceOf(doc) === 0));
+}
+
+// Where a booking stands: its invoice (if any) decides, then its date.
+function gigState(gig, docs, today) {
+  if (!gig) return "upcoming";
+  if (gig.status === "cancelled") return "cancelled";
+  const day = isIso(today) ? today : todayIso();
+  const doc = gig.docId ? (Array.isArray(docs) ? docs : []).find((d) => d && d.id === gig.docId) : null;
+  if (doc && doc.stored !== "void") return gigDocPaid(doc) ? "paid" : "invoiced";
+  if (gig.status === "played" || (gig.date && gig.date < day)) return "to_invoice";
+  return "upcoming";
+}
+
+// What the artist (or the artist on a label's books) gets from a booking.
+function artistShare(gig) {
+  if (!gig || !gig.artist || !gig.splitBps) return 0;
+  return Math.floor((gig.feeMinor * gig.splitBps) / 10000);
+}
+
+// The invoice a booking becomes: billed to whoever booked it, for the fee less any deposit already paid.
+function gigInvoice(gig, currency) {
+  if (!gig) return null;
+  const cur = gig.currency || currency || "";
+  const balance = gig.feeMinor - (gig.depositMinor || 0);
+  const what = (GIG_KINDS[gig.kind] || GIG_KINDS.other).split(",")[0].split(" or ")[0];
+  const parts = [what + ": " + gig.title];
+  if (gig.artist) parts.push("by " + gig.artist);
+  if (gig.venue) parts.push("at " + gig.venue);
+  if (gig.date) parts.push("on " + gig.date);
+  const notes = gig.depositMinor
+    ? "Deposit of " + formatMoney(gig.depositMinor, cur) + " already received, so this invoice is for the balance of the " + formatMoney(gig.feeMinor, cur) + " fee."
+    : "";
+  return {
+    client: gig.client, email: gig.email || "", desc: parts.join(" ").slice(0, 120), qty: "1",
+    rateMinor: balance, rate: minorText(balance, cur), po: gig.ref || "", notes: (notes + (gig.notes ? (notes ? " " : "") + gig.notes : "")).slice(0, 400)
+  };
+}
+
+function gigSummary(gigs, docs, today, currency) {
+  const out = { upcoming: { n: 0, minor: 0 }, to_invoice: { n: 0, minor: 0 }, invoiced: { n: 0, minor: 0 }, paid: { n: 0, minor: 0 }, cancelled: { n: 0, minor: 0 }, artists: [] };
+  const byArtist = {};
+  (Array.isArray(gigs) ? gigs : []).forEach((gig) => {
+    if (!gig || (currency && gig.currency && gig.currency !== currency)) return;
+    const state = gigState(gig, docs, today);
+    out[state].n += 1;
+    out[state].minor += gig.feeMinor;
+    if (gig.artist && state !== "cancelled") {
+      const key = gig.artist.toLowerCase();
+      const a = byArtist[key] || (byArtist[key] = { artist: gig.artist, bookings: 0, feesMinor: 0, shareMinor: 0, unpaidShareMinor: 0 });
+      a.bookings += 1;
+      a.feesMinor += gig.feeMinor;
+      a.shareMinor += artistShare(gig);
+      if (!gig.artistPaid && state === "paid") a.unpaidShareMinor += artistShare(gig);
+    }
+  });
+  out.artists = Object.keys(byArtist).map((k) => byArtist[k]).sort((a, b) => b.feesMinor - a.feesMinor);
+  return out;
+}
+
+// ---- Bills you pay yourself ----
+// Simple Accountz never pays a bill or moves money: it reminds you, and records the payment you made.
+const BILL_STATE_WORDS = { overdue: "Overdue", due_soon: "Due this week", scheduled: "Scheduled", paid: "Paid" };
+
+function newBill(fields, currency, today) {
+  const f = fields || {};
+  if (!deskText(f.name, 80)) return { ok: false, error: "name" };
+  if (!Number.isSafeInteger(f.amountMinor) || f.amountMinor <= 0) return { ok: false, error: "amount" };
+  const every = BILL_REPEATS.indexOf(f.every) !== -1 ? f.every : "";
+  const due = isIso(f.next) ? f.next : (isIso(today) ? today : todayIso());
+  const bill = cleanDeskRow({ id: f.id || uniqueId("bill"), name: f.name, amountMinor: f.amountMinor, currency: currency || f.currency, every, next: due, category: f.category, note: f.note }, "bill");
+  return bill ? { ok: true, bill } : { ok: false, error: "amount" };
+}
+
+function billState(bill, today) {
+  const day = isIso(today) ? today : todayIso();
+  if (!bill) return "scheduled";
+  if (bill.paidOn && !bill.every) return "paid";
+  if (bill.next < day) return "overdue";
+  if (bill.next <= shiftDate(day, 7)) return "due_soon";
+  return "scheduled";
+}
+
+// Marking a bill paid: a repeating bill moves to its next due date; a one-time bill is done.
+// The expense is what goes into the books for the payment you already made yourself.
+function payBill(bill, today) {
+  if (!bill || (bill.paidOn && !bill.every)) return null;
+  const day = isIso(today) ? today : todayIso();
+  const next = Object.assign({}, bill);
+  if (bill.every === "week") next.next = shiftDate(bill.next, 7);
+  else if (bill.every === "month") next.next = addMonthsIso(bill.next, 1);
+  else if (bill.every === "year") next.next = addMonthsIso(bill.next, 12);
+  else next.paidOn = day;
+  return {
+    bill: next,
+    expense: { date: day, name: bill.name, amountMinor: bill.amountMinor, currency: bill.currency, category: bill.category || "Bills and utilities", memo: "Bill paid" + (bill.note ? ": " + bill.note : "") }
+  };
+}
+
+function billsSummary(bills, today, currency) {
+  const out = { overdue: { n: 0, minor: 0 }, due_soon: { n: 0, minor: 0 }, scheduled: { n: 0, minor: 0 }, paid: { n: 0, minor: 0 }, owedMinor: 0 };
+  (Array.isArray(bills) ? bills : []).forEach((bill) => {
+    if (!bill || (currency && bill.currency && bill.currency !== currency)) return;
+    const state = billState(bill, today);
+    out[state].n += 1;
+    out[state].minor += bill.amountMinor;
+    if (state !== "paid") out.owedMinor += bill.amountMinor;
+  });
+  return out;
+}
+
+// ---- Funding summary ----
+// The numbers a bank or lender asks for first, from the books as they stand: the last twelve months
+// of money in and out, what customers owe, cash, and what is owed. Simple Accountz does not lend or
+// apply for loans; this is a page to take to a lender of your choosing.
+function fundingSummary(input, today, currency) {
+  const src = input || {};
+  const day = isIso(today) ? today : todayIso();
+  const start = shiftDate(day, -364);
+  let income = 0;
+  let expense = 0;
+  const months = {};
+  (Array.isArray(src.transactions) ? src.transactions : []).forEach((tx) => {
+    if (!tx || (currency && tx.currency !== currency) || !Number.isSafeInteger(tx.amountMinor)) return;
+    const date = String(tx.date || "");
+    if (date < start || date > day) return;
+    if (tx.kind === "in") { income += tx.amountMinor; months[date.slice(0, 7)] = true; }
+    else if (tx.kind === "out") expense += tx.amountMinor;
+  });
+  const aging = invoiceAging(src.docs || [], day, currency);
+  const sheet = balanceSheet(src.accounts || [], src.docs || [], src.bills || [], currency);
+  const profit = income - expense;
+  return {
+    start, end: day, currency: currency || "",
+    incomeMinor: income, expenseMinor: expense, profitMinor: profit,
+    monthlyIncomeMinor: Math.round(income / 12), monthsWithIncome: Object.keys(months).length,
+    marginPct: income > 0 ? Math.round((profit * 1000) / income) / 10 : null,
+    arMinor: aging.current + aging.d30 + aging.d60 + aging.d90 + aging.over,
+    late30Minor: aging.d60 + aging.d90 + aging.over,
+    cashMinor: sheet.cash, owedMinor: sheet.liabilities, netWorthMinor: sheet.equity
+  };
 }
 
 function emptyBooks() {
@@ -2898,10 +3131,7 @@ function mergeBooks(local, server) {
     // The newer choice wins, whichever device made it.
     notifyPrefs: cleanNotifyPrefs((theirs.notifyPrefs && theirs.notifyPrefs.updated > ((mine.notifyPrefs && mine.notifyPrefs.updated) || 0)) ? theirs.notifyPrefs : mine.notifyPrefs),
     stripe: mergeStripe(mine.stripe, theirs.stripe),
-    desk: mergeDesk(
-      { rules: withoutDeleted(mine.desk.rules, deleted), stock: withoutDeleted(mine.desk.stock, deleted), bills: withoutDeleted(mine.desk.bills, deleted), updated: mine.desk.updated },
-      { rules: withoutDeleted(theirs.desk.rules, deleted), stock: withoutDeleted(theirs.desk.stock, deleted), bills: withoutDeleted(theirs.desk.bills, deleted), updated: theirs.desk.updated }
-    )
+    desk: mergeDesk(deskWithout(mine.desk, deleted), deskWithout(theirs.desk, deleted))
   };
 }
 
@@ -3930,6 +4160,10 @@ function updateExpense(transactions, id, changes) {
   if (typeof c.memo === "string") {
     const memo = c.memo.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 200);
     if (memo) next.memo = memo; else delete next.memo;
+  }
+  if (typeof c.tag === "string") {
+    const tag = c.tag.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 40);
+    if (tag) next.tag = tag; else delete next.tag;
   }
   if (next.taxMinor && next.taxMinor >= next.amountMinor) delete next.taxMinor;
   const same = JSON.stringify(next) === JSON.stringify(tx);
@@ -6430,6 +6664,8 @@ const INDUSTRIES = {
   property: { name: "Real estate and property", job: "Property", jobs: "Properties", unit: "Months or services", lineHint: "Rent, repair, or service", kind: "service", categories: ["Repairs and maintenance", "Property management", "Mortgage interest", "Property tax", "Cleaning", "Listing and advertising"] },
   transport: { name: "Transport and delivery", job: "Route", jobs: "Routes", unit: "Miles, hours, or deliveries", lineHint: "Delivery or trip", kind: "service", categories: ["Fuel", "Tolls", "Vehicle repairs", "Parking", "Vehicle lease", "Cargo insurance"] },
   education: { name: "Teaching and training", job: "Client", jobs: "Clients", unit: "Sessions or hours", lineHint: "Lesson or session", kind: "service", categories: ["Curriculum and books", "Classroom supplies", "Venue hire", "Certifications", "Online platform fees"] },
+  music: { name: "Music artists and performers", job: "Project", jobs: "Projects", unit: "Shows, songs, or hours", lineHint: "Show, feature, beat, or session", kind: "service", categories: ["Studio time", "Mixing and mastering", "Beats and samples", "Instruments and gear", "Travel and touring", "Band and crew pay", "Manager and booking agent fees", "Distribution and streaming fees", "Marketing and promotion", "Merch", "Wardrobe and styling"] },
+  label: { name: "Record labels and music companies", job: "Release", jobs: "Releases", unit: "Units, licenses, or hours", lineHint: "License, distribution, or service", kind: "service", categories: ["Artist advances", "Royalties paid to artists", "Recording and studio", "Mixing and mastering", "Distribution fees", "Marketing and promotion", "Music videos", "Pressing and manufacturing", "Sync and licensing fees", "Legal and clearances", "Publishing administration", "Tour support"] },
   nonprofit: { name: "Nonprofit and HR teams", job: "Program", jobs: "Programs", unit: "Items or hours", lineHint: "Item or service", kind: "service", categories: ["Payroll and benefits", "Recruiting", "Training", "Events", "Grants and donations", "Reimbursed expenses"] }
 };
 let activeIndustry = "general";
@@ -7279,7 +7515,7 @@ const SA = {
   balanceOf,
   isOpenInvoice,
   outstandingByCurrency, invoiceAging,
-  balanceSheet, firstBankRule, applyBankRules, sumByTag, stockMove, nextBillDate, batchExpenses, booksKpi, booksDoesNot,
+  balanceSheet, firstBankRule, applyBankRules, sumByTag, minorText, newItem, GIG_KINDS, GIG_STATE_WORDS, newGig, gigState, artistShare, gigInvoice, gigSummary, BILL_STATE_WORDS, BILL_REPEATS, newBill, billState, payBill, billsSummary, fundingSummary, DESK_LISTS, stockMove, nextBillDate, batchExpenses, booksKpi, booksDoesNot,
   cleanDesk, mergeDesk,
   formatOutstanding,
   expenseTotal,

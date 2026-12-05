@@ -701,6 +701,9 @@
   /* Messages from any screen but Home float here, so a tap never looks like it did nothing. */
   .toast { position: fixed; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top, 0px) + 12px); z-index: 90; background: var(--forest); color: #fff; border-radius: 14px; padding: 10px 16px; font-size: 13px; font-weight: 700; line-height: 1.35; text-align: center; box-shadow: 0 8px 28px rgba(0,0,0,.3); width: max-content; max-width: min(92vw, 520px); }
   .toast[hidden] { display: none; }
+  /* A box only robots fill in: kept off screen, out of the tab order, and hidden from screen readers. */
+  .hp { position: absolute; left: -9999px; top: auto; width: 1px; height: 1px; overflow: hidden; }
+  .row-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
   .ask-mic { flex: none; width: 44px; height: 44px; border-radius: 999px; border: 1px solid rgba(127,127,127,.35); background: transparent; color: inherit; display: inline-grid; place-items: center; cursor: pointer; padding: 0; }
   .ask-mic.on { background: var(--lime); color: var(--forest); border-color: transparent; animation: micpulse 1s ease-in-out infinite; }
   @keyframes micpulse { 50% { transform: scale(1.08); } }
@@ -1256,6 +1259,8 @@
         <button class="go" data-go="mileage" onclick="goFromDrawer('mileage')">Drives</button>
         <button class="go biz-only" data-go="payroll" onclick="goFromDrawer('payroll')">Payroll</button>
         <button class="go biz-only" data-go="jobs" onclick="goFromDrawer('jobs')">Jobs and matters</button>
+        <button class="go biz-only" data-go="bookings" onclick="goFromDrawer('bookings')">Bookings and shows</button>
+        <button class="go biz-only" data-go="catalog" onclick="goFromDrawer('catalog')">Products and services</button>
         <button class="go biz-only" data-go="reimburse" onclick="goFromDrawer('reimburse')">Paying people back</button>
         <button class="go" data-go="camera" onclick="goFromDrawer('camera')">Scan a receipt</button>
         <button class="go" data-go="files" onclick="goFromDrawer('files')">Saved files</button>
@@ -1266,6 +1271,8 @@
         <button class="go" data-go="reports" onclick="goFromDrawer('reports')">Reports and spreadsheets</button>
         <button class="go biz-only" data-go="taxes" onclick="goFromDrawer('taxes')">Tax packet</button>
         <button class="go" data-go="banks" onclick="goFromDrawer('banks')">Banks and cards</button>
+        <button class="go biz-only" data-go="bills" onclick="goFromDrawer('bills')">Bills to pay</button>
+        <button class="go biz-only" data-go="funding" onclick="goFromDrawer('funding')">Funding summary</button>
         <div class="drawer-label">Travel</div>
         <button class="go" data-go="calendar" onclick="goFromDrawer('calendar')">Calendar</button>
         <button class="go" data-go="itinerary" onclick="goFromDrawer('itinerary')">Trips</button>
@@ -1274,6 +1281,7 @@
         <button class="go" data-admin hidden onclick="closeDrawer(); openAdmin('people')">People</button>
         <div class="drawer-label">You</div>
         <button class="go live-only" data-go="account" onclick="goFromDrawer('account')">Account and sign-in</button>
+        <button class="go" data-go="contact" onclick="goFromDrawer('contact')">Contact us</button>
         <button class="go" data-go="settings" onclick="goFromDrawer('settings')">Settings</button>
         <button class="go" data-go="refresh" onclick="goFromDrawer('refresh')">Refresh now</button>
       </nav>
@@ -1722,6 +1730,7 @@
         <div class="field live-only"><label>Due date</label><input id="draft-due" type="date" onchange="document.getElementById('draft-terms').value = ''"></div>
         <div class="field"><label>PO / reference number (optional)</label><input id="draft-po" placeholder="PO-1024"></div>
         <div id="draft-lines-list"></div>
+        <div class="field" id="draft-item-field" hidden><label for="draft-item-pick">Fill in from your products and services</label><select id="draft-item-pick" onchange="pickDraftItem(this.value)"></select></div>
         <div class="field"><label>Description</label><input id="draft-desc" value="Description"></div>
         <div class="field"><label id="draft-qty-label">Quantity</label><input id="draft-qty" value="1" inputmode="decimal"></div>
         <div class="field"><label>Rate</label><input id="draft-rate" value="0" inputmode="decimal"></div>
@@ -1964,6 +1973,7 @@
         <div class="field"><label>Job (optional)</label><select id="expense-job"></select></div>
         <div class="field" id="expense-items-field"><label>Items bought</label><textarea id="expense-items" rows="4" placeholder="One per line, like: 2 x Coffee 7.00" oninput="checkReceiptItems()"></textarea><p class="note" id="expense-items-check" hidden></p></div>
         <div class="field" id="expense-memo-field"><label>Note (optional)</label><input id="expense-memo" maxlength="200" placeholder="What it was for, or who was there"></div>
+        <div class="field biz-only" id="expense-tag-field"><label for="expense-tag">Class or location (optional)</label><input id="expense-tag" maxlength="40" list="tag-options" placeholder="Downtown shop, Spring campaign"><datalist id="tag-options"></datalist></div>
         <label class="check-row"><input type="checkbox" id="expense-reimburse" onchange="document.getElementById('expense-reimburse-to').hidden = !this.checked"> Someone paid for this and needs paying back</label>
         <div class="field" id="expense-reimburse-to" hidden><label>Who to pay back</label><input id="expense-reimburse-name" placeholder="Their name" maxlength="80"></div>
         <button class="pill-outline small" id="expense-edit" onclick="editSavedExpense()" hidden>Edit this expense</button>
@@ -2006,6 +2016,17 @@
             <button type="button" class="pill-outline small" onclick="saveDeskRow('bill')">Schedule a bill</button>
             <button type="button" class="pill-outline small" onclick="fileWithRules()">File with rules</button>
           </div>
+        </div>
+        <div class="card" id="class-card">
+          <h3>By class or location</h3>
+          <div id="class-list"></div>
+          <p class="note">Give an expense a class or location (a shop, a department, a campaign, a release) and see money in and out for each one here.</p>
+        </div>
+        <div class="quick-row biz-only">
+          <button class="pill-outline small" onclick="openBills()">Bills to pay</button>
+          <button class="pill-outline small" onclick="openFunding()">Funding summary</button>
+          <button class="pill-outline small" onclick="openCatalog()">Products and services</button>
+          <button class="pill-outline small" onclick="openBookings()">Bookings</button>
         </div>
         <p class="note" id="report-export-note"></p>
         <div class="section-label">Use with other accounting software</div>
@@ -2522,6 +2543,117 @@
         <p class="note">Receipts someone paid for themselves (an employee, a partner) that the business owes back. Tick the box on an expense to add it here.</p>
         <div class="hero"><div class="kicker">Owed</div><p class="amount" id="rb-total">$0.00</p><p style="margin:0;color:var(--linen)" id="rb-sub"></p></div>
         <div id="rb-list"></div>
+      </section>
+
+      <section class="screen no-tabs" id="contact">
+        <button class="back" onclick="show('home')">Back</button>
+        <div class="top"><h2 class="title">Contact us</h2></div>
+        <div class="card"><h3>A person reads every message</h3><p>Ask a question, report something that is not working, sort out your plan, or tell us what Simple Accountz is missing. Someone at Simple Accountz writes back to your email, usually within one business day.</p></div>
+        <div class="field"><label for="ct-topic">What is it about?</label><select id="ct-topic">
+          <option value="question">A question</option>
+          <option value="problem">Something is not working</option>
+          <option value="billing">Billing or my plan</option>
+          <option value="account">My account or signing in</option>
+          <option value="feature">An idea or a missing feature</option>
+          <option value="other">Something else</option>
+        </select></div>
+        <div class="field"><label for="ct-message">Your message</label><textarea id="ct-message" rows="6" maxlength="4000" placeholder="Tell us what happened, or what you need."></textarea></div>
+        <div class="field"><label for="ct-email">Your email, for our reply</label><input id="ct-email" type="email" autocomplete="email" maxlength="200" placeholder="name@example.com"></div>
+        <div class="field"><label for="ct-name">Your name (optional)</label><input id="ct-name" autocomplete="name" maxlength="80"></div>
+        <div class="field"><label for="ct-phone">Phone, if you would like a call back (optional)</label><input id="ct-phone" type="tel" autocomplete="tel" maxlength="40"></div>
+        <div class="hp" aria-hidden="true"><label>Leave this empty <input id="ct-website" tabindex="-1" autocomplete="off"></label></div>
+        <button class="pill" id="ct-send" onclick="sendContact()">Send message</button>
+        <p class="note" id="ct-msg" role="status" aria-live="polite"></p>
+        <a class="pill-outline" id="ct-mailto" href="mailto:support@simpleaccountz.com" hidden style="display:inline-block;text-decoration:none;text-align:center">Email it instead</a>
+        <div class="card" id="ct-done" hidden><h3>Message sent</h3><p id="ct-done-text"></p></div>
+        <p class="note">You can also email support@simpleaccountz.com or call (215) 664-2407. We only use what you send here to answer you.</p>
+      </section>
+
+      <section class="screen no-tabs" id="bookings">
+        <button class="back" onclick="show('home')">Back</button>
+        <div class="top"><h2 class="title">Bookings</h2><button class="pill small" onclick="openBookingEditor('')">New booking</button></div>
+        <p class="note">Shows, features, beats, studio sessions, appearances, and licenses. Keep each booking, then turn it into an invoice to the label, venue, promoter, or brand with one tap. A label or agency can add the artist and their share of the fee, to see what each artist is owed.</p>
+        <div class="card" id="bk-summary"><h3 id="bk-head">No bookings yet</h3><p id="bk-sub"></p></div>
+        <div class="seg lime" id="bk-filter">
+          <button type="button" data-filter="open" class="on" onclick="setBookingFilter('open')">Open</button>
+          <button type="button" data-filter="paid" onclick="setBookingFilter('paid')">Paid</button>
+          <button type="button" data-filter="all" onclick="setBookingFilter('all')">All</button>
+        </div>
+        <div id="bk-list"></div>
+        <div class="section-label" id="bk-artists-label" hidden>By artist</div>
+        <div id="bk-artists"></div>
+      </section>
+
+      <section class="screen no-tabs" id="booking-edit">
+        <button class="back" onclick="show('bookings')">Back</button>
+        <div class="top"><h2 class="title" id="be-head">New booking</h2></div>
+        <p class="note" id="be-state"></p>
+        <div class="field"><label for="be-kind">Kind of booking</label><select id="be-kind"></select></div>
+        <div class="field"><label for="be-title">What was booked</label><input id="be-title" maxlength="80" placeholder="Friday headline set, or a feature verse on Night Drive"></div>
+        <div class="field"><label for="be-client">Who is paying</label><input id="be-client" maxlength="80" placeholder="The label, venue, promoter, or brand"></div>
+        <div class="field live-only"><label for="be-email">Their email (optional)</label><input id="be-email" type="email" maxlength="200" placeholder="bookings@example.com"></div>
+        <div class="field"><label for="be-date">Date of the show or delivery (optional)</label><input id="be-date" type="date"></div>
+        <div class="field"><label for="be-venue">Venue or project (optional)</label><input id="be-venue" maxlength="80"></div>
+        <div class="field"><label for="be-fee">Fee</label><input id="be-fee" inputmode="decimal" placeholder="0.00"></div>
+        <div class="field"><label for="be-deposit">Deposit already paid (optional)</label><input id="be-deposit" inputmode="decimal" placeholder="0.00"></div>
+        <div class="field"><label for="be-ref">Contract or PO number (optional)</label><input id="be-ref" maxlength="40"></div>
+        <div class="field"><label for="be-artist">Artist, for labels and agencies (optional)</label><input id="be-artist" maxlength="80"></div>
+        <div class="field"><label for="be-split">The artist's share of the fee, % (optional)</label><input id="be-split" inputmode="decimal" placeholder="0"></div>
+        <div class="field"><label for="be-notes">Notes (optional, printed on the invoice)</label><textarea id="be-notes" rows="2" maxlength="300"></textarea></div>
+        <label class="check-row" id="be-artist-paid-row" hidden><input type="checkbox" id="be-artist-paid" onchange="setArtistPaid(this.checked)"> The artist has been paid their share</label>
+        <p class="note" id="be-msg" role="status"></p>
+        <div class="dv-actions">
+          <button class="pill" onclick="saveBooking(false)">Save booking</button>
+          <button class="pill-outline" id="be-invoice" onclick="invoiceBooking()">Save and invoice this booking</button>
+          <button class="pill-outline" id="be-played" onclick="markBookingPlayed()" hidden>Mark as played or delivered</button>
+          <button class="textlink danger-link" id="be-cancel" onclick="cancelBooking()" hidden>Cancel this booking</button>
+          <button class="textlink danger-link" id="be-delete" onclick="deleteBooking()" hidden>Delete this booking</button>
+        </div>
+      </section>
+
+      <section class="screen no-tabs" id="bills">
+        <button class="back" onclick="show('home')">Back</button>
+        <div class="top"><h2 class="title">Bills to pay</h2></div>
+        <p class="note">Every bill in one place: who you owe, how much, and when. After you pay one from your bank, mark it paid and it goes into your expenses. Simple Accountz reminds you; it never pays a bill or moves money.</p>
+        <div class="card" id="bl-summary"><h3 id="bl-head">Nothing to pay</h3><p id="bl-sub"></p></div>
+        <div id="bl-list"></div>
+        <div class="section-label">Add a bill</div>
+        <div class="field"><label for="bl-name">Who you pay</label><input id="bl-name" maxlength="80" placeholder="Studio rent, Harbor Lumber"></div>
+        <div class="field"><label for="bl-amount">Amount</label><input id="bl-amount" inputmode="decimal" placeholder="0.00"></div>
+        <div class="field"><label for="bl-due">Due date</label><input id="bl-due" type="date"></div>
+        <div class="field"><label for="bl-every">Repeats</label><select id="bl-every"><option value="">Just once</option><option value="week">Every week</option><option value="month" selected>Every month</option><option value="year">Every year</option></select></div>
+        <div class="field"><label for="bl-category">Category (optional)</label><input id="bl-category" maxlength="40" placeholder="Rent"></div>
+        <div class="field"><label for="bl-note">Note (optional)</label><input id="bl-note" maxlength="120" placeholder="Account number or what it covers"></div>
+        <button class="pill" onclick="addBill()" style="margin:10px 0 6px">Add bill</button>
+        <p class="note" id="bl-msg" role="status"></p>
+      </section>
+
+      <section class="screen no-tabs" id="catalog">
+        <button class="back" onclick="show('home')">Back</button>
+        <div class="top"><h2 class="title">Products and services</h2></div>
+        <p class="note">Save what you sell with its price. On an invoice, pick it from the list and the line fills itself in.</p>
+        <div id="cat-list"></div>
+        <div class="section-label">Add a product or service</div>
+        <div class="field"><label for="cat-name">Name</label><input id="cat-name" maxlength="80" placeholder="Mixing, per song"></div>
+        <div class="field"><label for="cat-rate">Price</label><input id="cat-rate" inputmode="decimal" placeholder="0.00"></div>
+        <div class="field"><label for="cat-unit">Per (optional)</label><input id="cat-unit" maxlength="20" placeholder="hour, song, show, or each"></div>
+        <div class="field"><label for="cat-kind">Kind</label><select id="cat-kind"><option value="service">Service or labor</option><option value="goods">Goods (a physical item)</option></select></div>
+        <div class="field"><label for="cat-sku">SKU or code (optional)</label><input id="cat-sku" maxlength="40"></div>
+        <button class="pill" onclick="addCatalogItem()" style="margin:10px 0 6px">Add to the list</button>
+        <p class="note" id="cat-msg" role="status"></p>
+      </section>
+
+      <section class="screen no-tabs" id="funding">
+        <button class="back" onclick="show('home')">Back</button>
+        <div class="top"><h2 class="title">Funding summary</h2></div>
+        <p class="note">The numbers a bank or lender asks for first, straight from your books. Print it or save it as a PDF with the Print button and take it to a lender you choose. Simple Accountz does not lend money or apply for loans.</p>
+        <div class="hero">
+          <div class="kicker">Money in, last 12 months</div>
+          <p class="amount" id="fd-income">$0.00</p>
+          <p style="margin:0;color:var(--linen)" id="fd-range"></p>
+        </div>
+        <div class="card" id="fd-facts"></div>
+        <p class="note" id="fd-tip"></p>
       </section>
 
       <section class="screen no-tabs" id="cal-add">
@@ -7261,6 +7393,545 @@
     });
   }
 
+  // ---- Money boxes on the new pages: "1,500.00" or "1500" into whole cents; blank is allowed ----
+  function moneyFromBox(id) {
+    const box = document.getElementById(id);
+    const text = box ? box.value.trim() : "";
+    if (!text) return { empty: true, ok: true, value: 0 };
+    const value = SA.parseMoneyToken(text);
+    return { empty: false, ok: Number.isSafeInteger(value) && value >= 0, value: Number.isSafeInteger(value) ? value : 0 };
+  }
+
+  function deskRoom(list, msgId, what) {
+    if ((list || []).length < 200) return true;
+    const msg = document.getElementById(msgId);
+    if (msg) msg.textContent = "You have 200 " + what + " saved, the most this list holds. Delete old ones to add more.";
+    return false;
+  }
+
+  function saveDesk() {
+    desk.updated = Date.now();
+    desk = SA.cleanDesk(desk);
+    saveBooks();
+  }
+
+  function cardRow(tag) {
+    const row = document.createElement(tag || "div");
+    row.className = "card";
+    if (tag === "button") row.style.cssText = "display:block;width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer";
+    return row;
+  }
+
+  function emptyNote(host, text) {
+    const p = document.createElement("p");
+    p.className = "note";
+    p.textContent = text;
+    host.appendChild(p);
+  }
+
+  // ---- Contact us ----
+  // The message goes to Simple Accountz's support inbox with the person's address as the reply-to,
+  // so a person there answers by email; the person gets a receipt with a reference. If it cannot
+  // be sent from here, it never pretends: it offers the person's own email, filled in.
+  const SUPPORT_EMAIL = "support@simpleaccountz.com";
+  let contactBusy = false;
+
+  function openContact() {
+    const email = document.getElementById("ct-email");
+    if (email && !email.value && sync.email) email.value = sync.email;
+    document.getElementById("ct-done").hidden = true;
+    document.getElementById("ct-mailto").hidden = true;
+    document.getElementById("ct-msg").textContent = "";
+    show("contact");
+  }
+
+  function contactDevice() {
+    const ua = navigator.userAgent || "";
+    const device = /iPhone|iPad|iPod/.test(ua) ? "iPhone or iPad" : (/Android/.test(ua) ? "Android" : "computer");
+    return (window.SA_NATIVE ? "Simple Accountz app" : "Simple Accountz website") + " on " + device;
+  }
+
+  async function sendContact() {
+    if (contactBusy) return;
+    const msg = document.getElementById("ct-msg");
+    const topicBox = document.getElementById("ct-topic");
+    const topicLabel = topicBox.options[topicBox.selectedIndex] ? topicBox.options[topicBox.selectedIndex].text : "A question";
+    const message = document.getElementById("ct-message").value.trim();
+    const email = document.getElementById("ct-email").value.trim();
+    const name = document.getElementById("ct-name").value.trim();
+    const phone = document.getElementById("ct-phone").value.trim();
+    const mailto = document.getElementById("ct-mailto");
+    mailto.hidden = true;
+    if (message.length < 10) { msg.textContent = "Tell us a little more, at least a sentence, so we can help."; return; }
+    if (!/^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]{2,}$/.test(email)) { msg.textContent = "Add the email address we should reply to."; return; }
+    if (!LIVE) { msg.textContent = "This is the design preview. In the live app, this sends your message to Simple Accountz."; return; }
+    contactBusy = true;
+    const button = document.getElementById("ct-send");
+    button.disabled = true;
+    button.textContent = "Sending\u2026";
+    msg.textContent = "";
+    let got = { status: 0, body: null };
+    try {
+      const res = await fetch(HELPERS_URL + "support/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ topic: topicBox.value, message, email, name, phone, website: document.getElementById("ct-website").value, account: sync.signedIn ? (sync.email || "") : "", app: contactDevice() }),
+        signal: AbortSignal.timeout(20000)
+      });
+      got = { status: res.status, body: await res.json().catch(() => null) };
+    } catch (error) { /* answered below */ }
+    contactBusy = false;
+    button.disabled = false;
+    button.textContent = "Send message";
+    if (got.status === 200 && got.body && got.body.ok) {
+      document.getElementById("ct-message").value = "";
+      document.getElementById("ct-done-text").textContent = "Your reference is " + got.body.id + ". A person at Simple Accountz will reply to " + email + ", usually within one business day." + (got.body.receipt ? " A copy of your message is on its way to your inbox." : "");
+      document.getElementById("ct-done").hidden = false;
+      showPull("Message sent. Your reference is " + got.body.id + ".");
+      return;
+    }
+    if (got.status === 429) { msg.textContent = "You have sent several messages already. We will answer those first. Try again tomorrow, or email " + SUPPORT_EMAIL + "."; return; }
+    if (got.status === 400) { msg.textContent = got.body && got.body.error === "bad_email" ? "Check the email address we should reply to." : "Tell us a little more so we can help."; return; }
+    // Not reachable, or not switched on yet: the person's own email, already filled in, one tap away.
+    mailto.href = SA.mailtoLink(SUPPORT_EMAIL, "Simple Accountz: " + topicLabel, message + "\n\n" + [name, email, phone].filter(Boolean).join("\n"));
+    mailto.hidden = false;
+    msg.textContent = "We could not send it from here just now. Tap Email it instead: your message is already filled in.";
+  }
+
+  // ---- Bookings: shows, songs, sessions, and licenses ----
+  let bookingFilter = "open";
+  let editingGigId = "";
+  let editorGigId = "";
+  const BOOKING_ERRORS = {
+    title: "Say what was booked.",
+    client: "Add who is paying: the label, venue, promoter, or brand.",
+    fee: "Add the fee, as a number above zero.",
+    deposit: "The deposit has to be less than the fee.",
+    split: "The artist's share is a percent from 0 to 100."
+  };
+
+  function openBookings() { renderBookings(); show("bookings"); }
+
+  function setBookingFilter(which) { bookingFilter = which; renderBookings(); }
+
+  function renderBookings() {
+    const list = document.getElementById("bk-list");
+    if (!list) return;
+    const gigs = desk.gigs || [];
+    const m = (v) => SA.formatMoney(v, businessCurrency);
+    const sum = SA.gigSummary(gigs, docs, SA.LEDGER_TODAY, businessCurrency);
+    document.getElementById("bk-head").textContent = gigs.length ? m(sum.upcoming.minor + sum.to_invoice.minor + sum.invoiced.minor) + " booked, not paid yet" : "No bookings yet";
+    document.getElementById("bk-sub").textContent = gigs.length
+      ? [sum.upcoming.n + " coming up", sum.to_invoice.n + " ready to invoice", sum.invoiced.n + " invoiced", m(sum.paid.minor) + " paid"].join(" \u00b7 ")
+      : "Add a show, a feature, a session, or a license you were booked for.";
+    document.querySelectorAll("#bk-filter button").forEach((b) => b.classList.toggle("on", b.dataset.filter === bookingFilter));
+    const shown = gigs.map((g) => ({ g, state: SA.gigState(g, docs, SA.LEDGER_TODAY) }))
+      .filter((x) => bookingFilter === "all" || (bookingFilter === "paid" ? x.state === "paid" : x.state !== "paid" && x.state !== "cancelled"))
+      .sort((a, b) => ((a.g.date || "9999") < (b.g.date || "9999") ? -1 : ((a.g.date || "9999") > (b.g.date || "9999") ? 1 : 0)));
+    list.innerHTML = "";
+    if (!shown.length) emptyNote(list, bookingFilter === "paid" ? "No paid bookings yet." : "Nothing open. Tap New booking to add one.");
+    shown.forEach(({ g, state }) => {
+      const row = cardRow("button");
+      row.innerHTML = "<h3></h3><p></p><p class=\"note\"></p>";
+      row.children[0].textContent = g.title + " \u00b7 " + m(g.feeMinor);
+      row.children[1].textContent = [g.client, g.date, g.venue].filter(Boolean).join(" \u00b7 ");
+      row.children[2].textContent = [SA.GIG_STATE_WORDS[state], g.artist ? g.artist + (g.splitBps ? " gets " + m(SA.artistShare(g)) : "") : ""].filter(Boolean).join(" \u00b7 ");
+      row.onclick = () => openBookingEditor(g.id);
+      list.appendChild(row);
+    });
+    const label = document.getElementById("bk-artists-label");
+    const host = document.getElementById("bk-artists");
+    host.innerHTML = "";
+    label.hidden = !sum.artists.length;
+    sum.artists.forEach((a) => {
+      const row = cardRow("div");
+      row.innerHTML = "<h3></h3><p></p><p class=\"note\"></p>";
+      row.children[0].textContent = a.artist;
+      row.children[1].textContent = a.bookings + " booking" + (a.bookings === 1 ? "" : "s") + " \u00b7 " + m(a.feesMinor) + " in fees" + (a.shareMinor ? " \u00b7 their share " + m(a.shareMinor) : "");
+      row.children[2].textContent = a.unpaidShareMinor ? m(a.unpaidShareMinor) + " of their share is paid in and still to pay them." : (a.shareMinor ? "Nothing owed to them from paid bookings." : "No share set.");
+      host.appendChild(row);
+    });
+  }
+
+  function fillGigKinds() {
+    const sel = document.getElementById("be-kind");
+    if (!sel || sel.options.length) return;
+    Object.keys(SA.GIG_KINDS).forEach((k) => {
+      const o = document.createElement("option");
+      o.value = k;
+      o.textContent = SA.GIG_KINDS[k];
+      sel.appendChild(o);
+    });
+  }
+
+  function openBookingEditor(id) {
+    fillGigKinds();
+    const g = (desk.gigs || []).find((x) => x.id === id) || null;
+    editingGigId = g ? g.id : "";
+    const cur = g && g.currency ? g.currency : businessCurrency;
+    setField("be-kind", g ? g.kind : "show");
+    setField("be-title", g ? g.title : "");
+    setField("be-client", g ? g.client : "");
+    setField("be-email", g ? g.email : "");
+    setField("be-date", g ? g.date : "");
+    setField("be-venue", g ? g.venue : "");
+    setField("be-fee", g ? SA.minorText(g.feeMinor, cur) : "");
+    setField("be-deposit", g && g.depositMinor ? SA.minorText(g.depositMinor, cur) : "");
+    setField("be-ref", g ? g.ref : "");
+    setField("be-artist", g ? g.artist : "");
+    setField("be-split", g && g.splitBps ? String(g.splitBps / 100) : "");
+    setField("be-notes", g ? g.notes : "");
+    const state = g ? SA.gigState(g, docs, SA.LEDGER_TODAY) : "";
+    document.getElementById("be-head").textContent = g ? g.title : "New booking";
+    document.getElementById("be-state").textContent = g ? SA.GIG_STATE_WORDS[state] + (g.artist && g.splitBps ? " \u00b7 " + g.artist + "'s share " + SA.formatMoney(SA.artistShare(g), cur) : "") : "";
+    document.getElementById("be-invoice").textContent = state === "invoiced" || state === "paid" ? "Open its invoice" : "Save and invoice this booking";
+    document.getElementById("be-played").hidden = !g || state !== "upcoming";
+    document.getElementById("be-artist-paid-row").hidden = !g || !g.artist || !g.splitBps;
+    document.getElementById("be-artist-paid").checked = !!(g && g.artistPaid);
+    document.getElementById("be-cancel").hidden = !g || state === "cancelled" || state === "paid";
+    document.getElementById("be-delete").hidden = !g;
+    document.getElementById("be-msg").textContent = "";
+    show("booking-edit");
+  }
+
+  function bookingFromForm() {
+    const fee = moneyFromBox("be-fee");
+    const dep = moneyFromBox("be-deposit");
+    if (fee.empty || !fee.ok || fee.value <= 0) return { ok: false, error: "fee" };
+    if (!dep.ok) return { ok: false, error: "deposit" };
+    const splitText = document.getElementById("be-split").value.replace(/%/g, "").trim();
+    const split = splitText ? SA.parseDecimalToScale(splitText, 2) : { ok: true, value: 0 };
+    if (!split.ok) return { ok: false, error: "split" };
+    const prior = (desk.gigs || []).find((x) => x.id === editingGigId) || {};
+    const read = (id) => document.getElementById(id).value;
+    return SA.newGig(Object.assign({}, prior, {
+      id: editingGigId || undefined, kind: read("be-kind"), title: read("be-title"), client: read("be-client"), email: read("be-email"),
+      date: read("be-date"), venue: read("be-venue"), feeMinor: fee.value, depositMinor: dep.empty ? 0 : dep.value, ref: read("be-ref"),
+      artist: read("be-artist"), splitBps: split.value, notes: read("be-notes")
+    }), prior.currency || businessCurrency);
+  }
+
+  function saveBooking(quiet) {
+    const msg = document.getElementById("be-msg");
+    const got = bookingFromForm();
+    if (!got.ok) { msg.textContent = BOOKING_ERRORS[got.error] || "Check the booking."; return null; }
+    desk = SA.cleanDesk(desk);
+    const at = desk.gigs.findIndex((x) => x.id === got.gig.id);
+    if (at === -1) {
+      if (!deskRoom(desk.gigs, "be-msg", "bookings")) return null;
+      desk.gigs.push(got.gig);
+    } else desk.gigs[at] = got.gig;
+    editingGigId = got.gig.id;
+    saveDesk();
+    renderBookings();
+    if (!quiet) { showPull("Booking saved."); show("bookings"); }
+    return got.gig;
+  }
+
+  function invoiceBooking() {
+    const g = saveBooking(true);
+    if (!g) return;
+    const state = SA.gigState(g, docs, SA.LEDGER_TODAY);
+    if ((state === "invoiced" || state === "paid") && docs.some((d) => d.id === g.docId)) { openDoc(g.docId); return; }
+    const inv = SA.gigInvoice(g, businessCurrency);
+    resetDraftLines();
+    openInvoiceEditor();
+    editorGigId = g.id;
+    setField("draft-client", inv.client);
+    setField("draft-email", inv.email);
+    setField("draft-desc", inv.desc);
+    setField("draft-qty", inv.qty);
+    setField("draft-rate", inv.rate);
+    setField("draft-po", inv.po);
+    setField("draft-notes", inv.notes);
+    setDraftKind("service");
+    document.getElementById("draft-rate").dispatchEvent(new Event("input"));
+    showPull("The invoice is filled in from the booking. Check it, then save.");
+  }
+
+  // Saving the invoice ties it to the booking, so the booking shows Invoiced, then Paid.
+  function linkBookingInvoice(doc) {
+    if (!editorGigId || !doc) return;
+    const id = editorGigId;
+    editorGigId = "";
+    desk = SA.cleanDesk(desk);
+    desk.gigs = desk.gigs.map((g) => (g.id === id ? Object.assign({}, g, { docId: doc.id, status: g.status === "cancelled" ? "booked" : g.status }) : g));
+    saveDesk();
+  }
+
+  function changeGig(changes, note) {
+    const id = editingGigId;
+    if (!id) return;
+    desk = SA.cleanDesk(desk);
+    desk.gigs = desk.gigs.map((g) => (g.id === id ? Object.assign({}, g, changes) : g));
+    saveDesk();
+    renderBookings();
+    if (note) showPull(note);
+  }
+
+  function markBookingPlayed() { changeGig({ status: "played" }, "Marked as played. It is ready to invoice."); openBookingEditor(editingGigId); }
+
+  function setArtistPaid(on) { changeGig({ artistPaid: !!on }, on ? "Marked: the artist has their share." : "Marked: the artist's share is still to pay."); }
+
+  function cancelBooking() {
+    const g = (desk.gigs || []).find((x) => x.id === editingGigId);
+    if (!g || !window.confirm("Cancel " + g.title + "? It stays in your list as cancelled.")) return;
+    changeGig({ status: "cancelled" }, "Booking cancelled.");
+    show("bookings");
+  }
+
+  function deleteBooking() {
+    const g = (desk.gigs || []).find((x) => x.id === editingGigId);
+    if (!g || !window.confirm("Delete " + g.title + "? Any invoice made from it stays in your books.")) return;
+    desk.gigs = desk.gigs.filter((x) => x.id !== g.id);
+    tombstone(g.id);
+    editingGigId = "";
+    saveDesk();
+    renderBookings();
+    show("bookings");
+    showPull("Booking deleted.");
+  }
+
+  // ---- Bills to pay ----
+  function openBills() {
+    const due = document.getElementById("bl-due");
+    if (due && !due.value) due.value = SA.LEDGER_TODAY;
+    document.getElementById("bl-msg").textContent = "";
+    renderBills();
+    show("bills");
+  }
+
+  function renderBills() {
+    const list = document.getElementById("bl-list");
+    if (!list) return;
+    const m = (v, c) => SA.formatMoney(v, c || businessCurrency);
+    const sum = SA.billsSummary(desk.bills, SA.LEDGER_TODAY, businessCurrency);
+    document.getElementById("bl-head").textContent = sum.owedMinor ? m(sum.owedMinor) + " to pay" : "Nothing to pay";
+    document.getElementById("bl-sub").textContent = [
+      sum.overdue.n ? sum.overdue.n + " overdue (" + m(sum.overdue.minor) + ")" : "",
+      sum.due_soon.n ? sum.due_soon.n + " due this week (" + m(sum.due_soon.minor) + ")" : "",
+      sum.scheduled.n ? sum.scheduled.n + " scheduled" : ""
+    ].filter(Boolean).join(" \u00b7 ") || "Add the bills you pay yourself, and see what is coming up.";
+    const order = { overdue: 0, due_soon: 1, scheduled: 2, paid: 3 };
+    const rows = (desk.bills || []).map((b) => ({ b, state: SA.billState(b, SA.LEDGER_TODAY) }))
+      .sort((x, y) => (order[x.state] - order[y.state]) || (x.b.next < y.b.next ? -1 : (x.b.next > y.b.next ? 1 : 0)));
+    list.innerHTML = "";
+    if (!rows.length) emptyNote(list, "No bills yet. Add one below.");
+    const every = { week: "every week", month: "every month", year: "every year" };
+    rows.forEach(({ b, state }) => {
+      const row = cardRow("div");
+      row.innerHTML = "<h3></h3><p></p><div class=\"row-actions\"></div>";
+      row.children[0].textContent = b.name + " \u00b7 " + m(b.amountMinor, b.currency);
+      row.children[1].textContent = state === "paid"
+        ? "Paid on " + b.paidOn
+        : SA.BILL_STATE_WORDS[state] + " \u00b7 due " + b.next + (b.every ? " \u00b7 repeats " + every[b.every] : "") + (b.category ? " \u00b7 " + b.category : "") + (b.note ? " \u00b7 " + b.note : "");
+      const actions = row.children[2];
+      if (state !== "paid") {
+        const pay = document.createElement("button");
+        pay.type = "button";
+        pay.className = "pill small";
+        pay.textContent = "Mark paid";
+        pay.onclick = () => payBillNow(b.id);
+        actions.appendChild(pay);
+      }
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "textlink danger-link";
+      del.textContent = "Delete";
+      del.onclick = () => deleteBill(b.id);
+      actions.appendChild(del);
+      list.appendChild(row);
+    });
+  }
+
+  function addBill() {
+    const msg = document.getElementById("bl-msg");
+    const amount = moneyFromBox("bl-amount");
+    const read = (id) => document.getElementById(id).value;
+    const got = SA.newBill({ name: read("bl-name"), amountMinor: amount.ok && !amount.empty ? amount.value : 0, every: read("bl-every"), next: read("bl-due"), category: read("bl-category"), note: read("bl-note") }, businessCurrency, SA.LEDGER_TODAY);
+    if (!got.ok) { msg.textContent = got.error === "name" ? "Add who you pay." : "Add the amount, as a number above zero."; return; }
+    desk = SA.cleanDesk(desk);
+    if (!deskRoom(desk.bills, "bl-msg", "bills")) return;
+    desk.bills.push(got.bill);
+    saveDesk();
+    ["bl-name", "bl-amount", "bl-category", "bl-note"].forEach((id) => setField(id, ""));
+    msg.textContent = "";
+    renderBills();
+    renderReports();
+    showPull("Bill saved. You still pay it from your bank; mark it paid here after you do.");
+  }
+
+  function payBillNow(id) {
+    const bill = (desk.bills || []).find((b) => b.id === id);
+    const paid = SA.payBill(bill, SA.LEDGER_TODAY);
+    if (!paid) return;
+    if (!window.confirm("Mark " + bill.name + " (" + SA.formatMoney(bill.amountMinor, bill.currency || businessCurrency) + ") as paid today? It goes into your expenses. Only do this once you have paid it yourself.")) return;
+    const added = SA.addExpense(transactions, Object.assign({}, paid.expense, { currency: bill.currency || businessCurrency, accountId: SA.expenseAccountId(links, accountKind) }), businessCurrency);
+    if (!added.added && added.reason === "currency_mismatch") { showPull("This bill is not in " + businessCurrency + ", so it was not added."); return; }
+    transactions = added.transactions;
+    desk = SA.cleanDesk(desk);
+    desk.bills = desk.bills.map((b) => (b.id === id ? paid.bill : b));
+    saveDesk();
+    renderAll();
+    renderBills();
+    showPull(added.added ? "Marked paid and added to your expenses." : "Marked paid. That payment was already in your expenses, so it was not added twice.");
+  }
+
+  function deleteBill(id) {
+    const bill = (desk.bills || []).find((b) => b.id === id);
+    if (!bill || !window.confirm("Delete the bill " + bill.name + "? Payments already in your expenses stay.")) return;
+    desk.bills = desk.bills.filter((b) => b.id !== id);
+    tombstone(id);
+    saveDesk();
+    renderBills();
+    renderReports();
+    showPull("Bill deleted.");
+  }
+
+  // ---- Products and services ----
+  function openCatalog() { document.getElementById("cat-msg").textContent = ""; renderCatalog(); show("catalog"); }
+
+  function renderCatalog() {
+    const list = document.getElementById("cat-list");
+    if (!list) return;
+    const items = desk.items || [];
+    list.innerHTML = "";
+    if (!items.length) emptyNote(list, "Nothing saved yet. Add what you sell below.");
+    items.forEach((it) => {
+      const row = cardRow("div");
+      row.innerHTML = "<h3></h3><p></p><div class=\"row-actions\"></div>";
+      row.children[0].textContent = it.name + " \u00b7 " + SA.formatMoney(it.rateMinor, it.currency || businessCurrency) + (it.unit ? " per " + it.unit : "");
+      row.children[1].textContent = (it.kind === "goods" ? "Goods" : "Service") + (it.sku ? " \u00b7 " + it.sku : "");
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "textlink danger-link";
+      del.textContent = "Delete";
+      del.onclick = () => deleteCatalogItem(it.id);
+      row.children[2].appendChild(del);
+      list.appendChild(row);
+    });
+  }
+
+  function addCatalogItem() {
+    const msg = document.getElementById("cat-msg");
+    const rate = moneyFromBox("cat-rate");
+    const read = (id) => document.getElementById(id).value;
+    if (rate.empty || !rate.ok) { msg.textContent = "Add the price, as a number."; return; }
+    const got = SA.newItem({ name: read("cat-name"), rateMinor: rate.value, unit: read("cat-unit"), kind: read("cat-kind"), sku: read("cat-sku") }, businessCurrency);
+    if (!got.ok) { msg.textContent = got.error === "name" ? "Add a name." : "Add the price, as a number."; return; }
+    desk = SA.cleanDesk(desk);
+    if (!deskRoom(desk.items, "cat-msg", "products and services")) return;
+    desk.items.push(got.item);
+    saveDesk();
+    ["cat-name", "cat-rate", "cat-unit", "cat-sku"].forEach((id) => setField(id, ""));
+    msg.textContent = "";
+    renderCatalog();
+    fillItemPicker();
+    showPull(got.item.name + " added. Pick it on any invoice.");
+  }
+
+  function deleteCatalogItem(id) {
+    const it = (desk.items || []).find((x) => x.id === id);
+    if (!it || !window.confirm("Remove " + it.name + " from your list? Invoices that used it stay as they are.")) return;
+    desk.items = desk.items.filter((x) => x.id !== id);
+    tombstone(id);
+    saveDesk();
+    renderCatalog();
+    fillItemPicker();
+  }
+
+  function fillItemPicker() {
+    const sel = document.getElementById("draft-item-pick");
+    const field = document.getElementById("draft-item-field");
+    if (!sel || !field) return;
+    const items = desk.items || [];
+    field.hidden = !items.length;
+    sel.innerHTML = "";
+    const first = document.createElement("option");
+    first.value = "";
+    first.textContent = "Pick one to fill in the line";
+    sel.appendChild(first);
+    items.forEach((it) => {
+      const o = document.createElement("option");
+      o.value = it.id;
+      o.textContent = it.name + " \u00b7 " + SA.formatMoney(it.rateMinor, it.currency || businessCurrency) + (it.unit ? " per " + it.unit : "");
+      sel.appendChild(o);
+    });
+  }
+
+  function pickDraftItem(id) {
+    const sel = document.getElementById("draft-item-pick");
+    if (sel) sel.value = "";
+    const it = (desk.items || []).find((x) => x.id === id);
+    if (!it) return;
+    // A line already typed in is kept: it moves up to the list, and the picked item fills a new line.
+    const desc = document.getElementById("draft-desc").value.trim();
+    const typedRate = SA.parseMoneyToken(document.getElementById("draft-rate").value);
+    if (desc && desc !== "Description" && Number.isSafeInteger(typedRate) && typedRate > 0) addDraftLine();
+    setField("draft-desc", it.name);
+    setField("draft-qty", "1");
+    setField("draft-rate", SA.minorText(it.rateMinor, it.currency || businessCurrency));
+    setDraftKind(it.kind === "goods" ? "goods" : "service");
+    document.getElementById("draft-rate").dispatchEvent(new Event("input"));
+  }
+
+  // ---- Funding summary ----
+  function openFunding() { renderFunding(); show("funding"); }
+
+  function renderFunding() {
+    const host = document.getElementById("fd-facts");
+    if (!host) return;
+    const txs = accountKind === "business" ? transactions : businessTransactions;
+    const accounts = accountKind === "business" ? links : businessLinks;
+    const f = SA.fundingSummary({ transactions: txs, docs, accounts, bills: desk.bills }, SA.LEDGER_TODAY, businessCurrency);
+    const m = (v) => SA.formatMoney(v, businessCurrency);
+    document.getElementById("fd-income").textContent = m(f.incomeMinor);
+    document.getElementById("fd-range").textContent = (LIVE ? bizName() + " \u00b7 " : "") + f.start + " to " + f.end;
+    const facts = [
+      ["Money out", m(f.expenseMinor)],
+      ["Profit", m(f.profitMinor) + (f.marginPct != null ? " (" + f.marginPct + "% of money in)" : "")],
+      ["Average money in per month", m(f.monthlyIncomeMinor)],
+      ["Months with money in", f.monthsWithIncome + " of the last 12"],
+      ["Customers owe you", m(f.arMinor)],
+      ["Of that, more than 30 days late", m(f.late30Minor)],
+      ["Cash in linked accounts", m(f.cashMinor)],
+      ["Owed on cards, loans, and bills", m(f.owedMinor)],
+      ["What the business is worth on paper", m(f.netWorthMinor)]
+    ];
+    host.innerHTML = "";
+    facts.forEach(([label, value]) => {
+      const p = document.createElement("p");
+      p.innerHTML = "<b></b> ";
+      p.firstChild.textContent = label + ":";
+      p.appendChild(document.createTextNode(value));
+      host.appendChild(p);
+    });
+    document.getElementById("fd-tip").textContent = f.monthsWithIncome < 6
+      ? "Most lenders want to see 6 to 24 months of steady money in. Keep your books up to date and this page fills in."
+      : "Lenders usually also ask for your last two tax returns and recent bank statements. Bring those with this page.";
+  }
+
+  // ---- Classes and locations ----
+  function renderClasses() {
+    const host = document.getElementById("class-list");
+    const totals = SA.sumByTag(accountKind === "business" ? transactions : businessTransactions, businessCurrency);
+    const names = Object.keys(totals).sort((a, b) => a.localeCompare(b));
+    const options = document.getElementById("tag-options");
+    if (options) {
+      options.innerHTML = "";
+      names.forEach((n) => { const o = document.createElement("option"); o.value = n; options.appendChild(o); });
+    }
+    if (!host) return;
+    host.innerHTML = "";
+    if (!names.length) { emptyNote(host, "No classes or locations yet."); return; }
+    names.forEach((n) => {
+      const t = totals[n];
+      const p = document.createElement("p");
+      p.textContent = n + ": " + SA.formatMoney(t.inMinor, businessCurrency) + " in \u00b7 " + SA.formatMoney(t.outMinor, businessCurrency) + " out \u00b7 " + SA.formatMoney(t.inMinor - t.outMinor, businessCurrency) + " net";
+      host.appendChild(p);
+    });
+  }
+
   function renderReports() {
     document.querySelectorAll("#report-period button").forEach((button) => {
       button.classList.toggle("on", button.dataset.period === reportPeriod);
@@ -7284,6 +7955,7 @@
     if (kpiLine) kpiLine.textContent = "This year " + SA.formatMoney(kpi.profit, businessCurrency) + " profit · " + SA.formatMoney(kpi.ar, businessCurrency) + " still owed to you";
     const deskNote = document.getElementById("desk-note");
     if (deskNote) deskNote.textContent = desk.rules.length + " bank rules · " + desk.stock.length + " stock items · " + desk.bills.length + " bills you pay yourself";
+    renderClasses();
   }
 
   function saveDeskRow(kind) {
@@ -8537,6 +9209,7 @@
     setExpenseCategory("");
     document.getElementById("expense-items").value = "";
     document.getElementById("expense-memo").value = "";
+    document.getElementById("expense-tag").value = "";
     document.getElementById("expense-items-field").hidden = false;
     document.getElementById("expense-memo-field").hidden = false;
     document.getElementById("expense-edit").hidden = true;
@@ -8821,7 +9494,7 @@
   }
 
   function setReceiptEditable(on) {
-    ["expense-merchant", "expense-total", "expense-category", "expense-items", "expense-memo"].forEach((id) => {
+    ["expense-merchant", "expense-total", "expense-category", "expense-items", "expense-memo", "expense-tag"].forEach((id) => {
       document.getElementById(id).readOnly = !on;
     });
   }
@@ -8892,6 +9565,7 @@
     const memo = document.getElementById("expense-memo");
     items.value = SA.itemsToText(tx.items, tx.currency);
     memo.value = tx.memo || "";
+    document.getElementById("expense-tag").value = tx.tag || "";
     document.getElementById("expense-items-field").hidden = !items.value;
     document.getElementById("expense-memo-field").hidden = !memo.value;
     renderReceiptFacts(Object.assign({ taxMinor: tx.taxMinor || 0 }, receiptExtra), tx.currency);
@@ -8955,7 +9629,8 @@
       amountMinor: parsed.value,
       category: document.getElementById("expense-category").value,
       items: SA.itemsFromText(document.getElementById("expense-items").value, tx.currency),
-      memo: document.getElementById("expense-memo").value
+      memo: document.getElementById("expense-memo").value,
+      tag: document.getElementById("expense-tag").value
     });
     expenseEditing = false;
     if (!result.updated) { showPull("Nothing changed."); show("money"); return; }
@@ -9000,7 +9675,8 @@
       reimburse: reimburseFromForm(),
       receiptPhoto: staged.photo || undefined,
       items: items.length ? items : undefined,
-      memo: memo || undefined
+      memo: memo || undefined,
+      tag: document.getElementById("expense-tag").value.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 40) || undefined
     }, receiptExtra);
     const twin = SA.receiptBankMatch(transactions, expense);
     if (twin) {
@@ -11977,6 +12653,8 @@
   }
 
   function openInvoiceEditor() {
+    editorGigId = "";
+    fillItemPicker();
     if (LIVE) {
       document.getElementById("draft-client").value = "";
       document.getElementById("draft-email").value = "";
@@ -12027,6 +12705,7 @@
       return;
     }
     docs = result.docs;
+    linkBookingInvoice(result.doc);
     resetDraftLines();
     renderAll();
     openDoc(result.doc.id);
@@ -12831,6 +13510,11 @@
     else if (target === "camera") beginReceipt();
     else if (target === "refresh") pullToRefresh();
     else if (target === "account") { show("account"); renderAccount(); }
+    else if (target === "contact") openContact();
+    else if (target === "bookings") openBookings();
+    else if (target === "bills") openBills();
+    else if (target === "catalog") openCatalog();
+    else if (target === "funding") openFunding();
     else show(target);
   }
 
