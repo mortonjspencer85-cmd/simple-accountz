@@ -984,7 +984,9 @@
   .home-cal .textlink { margin-top: 8px; }
   .cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
   .cal-head h3 { margin: 0; font-size: 22px; font-weight: 900; letter-spacing: -0.02em; text-transform: capitalize; }
-  .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  /* minmax(0, 1fr): every day column stays the same width; a long event name is cut off with "…" instead of widening its column. */
+  .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .cal-grid button.day { min-width: 0; overflow: hidden; }
   .cal-grid .wd { text-align: center; font-size: 11px; font-weight: 700; color: var(--slate); padding: 4px 0; }
   .cal-grid button.day { position: relative; min-height: 54px; border: 0; border-radius: 14px; background: rgba(127,127,127,.06); font: inherit; font-weight: 800; font-size: 17px; color: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
   .cal-grid button.day.out { opacity: .35; }
@@ -3767,10 +3769,15 @@
     chip.className = "chip " + doc.chip;
     chip.textContent = doc.display;
     button.onclick = () => {
-      if (String(doc.id).indexOf("recur-") === 0) {
-        showPull(doc.name + " monthly draft is " + SA.formatMoney(SA.balanceOf(doc), doc.currency) + ". It has not been sent.");
-        show("documents");
-        return;
+      if (String(doc.id).indexOf("recur-") === 0 && doc.go !== "doc-view") {
+        const claimed = SA.claimDraft(docs, doc.id, SA.LEDGER_TODAY);
+        if (claimed.doc) {
+          docs = claimed.docs;
+          renderAll();
+          openDoc(claimed.doc.id);
+          showPull(doc.name + " monthly draft is ready to check. Edit it if needed, then send.");
+          return;
+        }
       }
       if (doc.scan) {
         openSavedScan(doc);
@@ -8356,7 +8363,8 @@
     const d = document.getElementById("draft-desc").value.trim();
     const q = document.getElementById("draft-qty").value.trim();
     const r = document.getElementById("draft-rate").value.trim();
-    return (d !== "Description" && d !== "") || q !== "1" || r !== "0";
+    // A blank rate or quantity is an empty row too, not a line for zero.
+    return (d !== "Description" && d !== "") || (q !== "1" && q !== "") || (r !== "0" && r !== "");
   }
 
   // "10%" is a percent off; "25.00" is an amount off. Blank is no discount.
@@ -13200,8 +13208,13 @@
     draftTaxManual = false;
     autoTax();
     draftAutoTaxes = ((doc.lines[0] && doc.lines[0].taxes) || []).map((t) => Object.assign({}, t));
+    // Show the invoice's own rate, not today's automatic one.
+    const keptMilli = draftAutoTaxes.reduce((sum, t) => sum + (t.milli != null ? t.milli : (t.bps || 0) * 10), 0);
+    setField("draft-tax", numberBoxText(keptMilli, 3));
+    const tag = document.getElementById("draft-tax-tag");
+    if (tag) tag.textContent = "This invoice’s rate";
     const note = document.getElementById("draft-tax-note");
-    if (note) note.textContent = "Taxes are kept as they were on this invoice.";
+    if (note) note.textContent = "Taxes are kept as they were on this invoice. Type a new rate to change them.";
     setField("draft-discount", doc.discountBps ? (doc.discountBps / 100) + "%" : doc.discountMinor ? numberBoxText(doc.discountMinor, exp) : "");
     renderDraftLinesList();
     applyDraftMath();
@@ -13296,6 +13309,7 @@
     document.getElementById("dv-receipt").hidden = !(rcpt.ok && rcpt.paidMinor > 0) || draft;
     document.getElementById("dv-delete").hidden = false;
     document.getElementById("dv-edit").hidden = !SA.canEditInvoice(doc);
+    document.getElementById("dv-copy").hidden = !(doc.type === "invoice" && Array.isArray(doc.lines) && doc.lines.length);
     document.getElementById("dv-note").textContent = draft
       ? "Check it, and tap Edit invoice to change anything. Email and Text open your own apps with the invoice filled in; Share PDF attaches it. Sending finalizes it: after that it cannot be edited."
       : (open ? "Sent " + shortDate(doc.sentOn) + ". Mark paid when the money arrives." : "Paid in full. You can still email, text, or print a copy.");

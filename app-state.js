@@ -2229,7 +2229,14 @@ function updateInvoice(docs, invoiceId, fields, today) {
   if (!canEditInvoice(old)) return { ok: false, error: "locked" };
   const made = createInvoice((docs || []).filter((doc) => doc.id !== invoiceId), fields, today);
   if (!made.ok) return made;
-  const next = Object.assign({}, old, made.doc, { id: old.id, number: old.number, created: old.created });
+  const next = Object.assign({}, old, made.doc, {
+    id: old.id,
+    // A monthly draft made for the person has no number until it is first saved or opened.
+    number: old.number || made.doc.number,
+    created: old.created || made.doc.created,
+    // The editor has no subtitle field, so the one the invoice already had is kept.
+    subtitle: String(fields && fields.description || "").trim() ? made.doc.subtitle : (old.subtitle || made.doc.subtitle)
+  });
   ["discountBps", "discountMinor", "jobId"].forEach((key) => { if (!(key in made.doc)) delete next[key]; });
   Object.assign(next, statusFor(next, today));
   return { ok: true, doc: next, docs: docs.map((doc) => (doc.id === invoiceId ? next : doc)) };
@@ -2249,6 +2256,17 @@ function duplicateInvoice(docs, invoiceId, today) {
     taxes: (lines[0].taxes || []).map((t) => Object.assign({}, t)),
     discountBps: src.discountBps, discountMinor: src.discountMinor
   }, today);
+}
+
+// A draft the app made for the person (next month's repeat) gets its invoice number when it is first opened,
+// so it can be checked, edited, and sent like any other invoice.
+function claimDraft(docs, invoiceId, today) {
+  const doc = (docs || []).find((item) => item.id === invoiceId);
+  if (!doc || doc.type !== "invoice" || doc.stored !== "draft" || doc.go === "doc-view") return { docs: docs || [], doc: doc || null };
+  const day = isIso(today) ? today : todayIso();
+  const next = Object.assign({}, doc, { number: doc.number || nextInvoiceNumber(docs.filter((item) => item.id !== invoiceId)), created: doc.created || day, go: "doc-view" });
+  Object.assign(next, statusFor(next, day));
+  return { docs: docs.map((item) => (item.id === invoiceId ? next : item)), doc: next };
 }
 
 function markSent(docs, invoiceId, today) {
@@ -7753,7 +7771,7 @@ function calendarEntries(docs, itinerary, today, country, payRuns, payPeople) {
     let period = { start: first.periodStart, end: first.periodEnd };
     for (let i = 0; i < 3; i++) {
       const payDate = i === 0 ? first.payDate : payDayFor(first.frequency, period.end);
-      if (payDate >= day) out.push({ id: "payday-" + payDate, date: payDate, days: 1, title: "Payday: " + PAY_FREQUENCY_NAMES[first.frequency].toLowerCase(), notes: "Pay period " + period.start + " to " + period.end + ". Open Payroll, then Run payroll.", kind: "payroll" });
+      if (payDate >= day) out.push({ id: "payday-" + payDate, date: payDate, days: 1, title: "Payday", notes: "Paid " + PAY_FREQUENCY_NAMES[first.frequency].toLowerCase() + ". Pay period " + period.start + " to " + period.end + ". Open Payroll, then Run payroll.", kind: "payroll" });
       period = payPeriodFrom(first.frequency, shiftDate(period.end, 1));
     }
   }
@@ -8242,7 +8260,7 @@ const SA = {
   shiftDate,
   nextInvoiceNumber,
   statusFor,
-  createInvoice, canEditInvoice, updateInvoice, duplicateInvoice,
+  createInvoice, canEditInvoice, updateInvoice, duplicateInvoice, claimDraft,
   markSent,
   refreshStatuses,
   invoiceText,
