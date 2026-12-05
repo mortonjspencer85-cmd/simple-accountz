@@ -1452,6 +1452,10 @@ function routePaths(route, width, height, pad) {
 }
 
 // Street-map view of a route: Web Mercator tiles at the closest zoom that fits it.
+// Map pictures come through Simple Accountz's helpers service, which asks OpenStreetMap for them
+// the way its tile policy asks (the app itself sends no referrer, and OpenStreetMap blocks that).
+const TILE_BASE = "https://weather-production-032f27e2.up.railway.app/tiles/";
+
 function routeMapView(route, width, height, pad) {
   const margin = pad == null ? 16 : pad;
   const all = [].concat.apply([], (Array.isArray(route) ? route : []).filter((s) => Array.isArray(s)))
@@ -1477,7 +1481,7 @@ function routeMapView(route, width, height, pad) {
     if (ty < 0 || ty >= count) continue;
     for (let tx = Math.floor(left / 256); tx <= Math.floor((left + width) / 256); tx++) {
       const wrap = ((tx % count) + count) % count;
-      tiles.push({ url: "https://tile.openstreetmap.org/" + zoom + "/" + wrap + "/" + ty + ".png", x: Math.round(tx * 256 - left), y: Math.round(ty * 256 - top) });
+      tiles.push({ url: TILE_BASE + zoom + "/" + wrap + "/" + ty + ".png", x: Math.round(tx * 256 - left), y: Math.round(ty * 256 - top) });
     }
   }
   const project = (pt) => { const p = world(pt, zoom); return { x: Math.round((p.x - left) * 10) / 10, y: Math.round((p.y - top) * 10) / 10 }; };
@@ -7606,7 +7610,7 @@ const SA = {
   resumeDrive,
   driveRecord,
   routePaths,
-  routeMapView, cleanAddress, quadConsensus,
+  routeMapView, TILE_BASE, cleanAddress, quadConsensus,
   PLAN_ORDER, PLAN_NAMES, PLAN_LIMITS, ADDONS, planLimits, planGate, annualSaving, trialDaysLeft, upgradeCopy,
   PERSONAL_CATEGORIES, BUSINESS_CATEGORIES, FLEXIBLE_CATEGORIES, budgetCategories, guessPersonalCategory, categoryOf, cleanBudget, cleanBudgets, budgetStatus, suggestBudget, findRecurring, goalProgress, budgetCoach, canAfford, mergeBudgets,
   textLooksReadable, mergeScans, scanIsComplete, fixLabelWords, consistentTotal,
