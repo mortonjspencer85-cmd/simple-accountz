@@ -499,6 +499,24 @@ function applyDepositMatch(docs, invoiceId, amountMinor, today) {
   });
 }
 
+// Money received on an invoice by cash, check, transfer, or card outside the app: a part of it or all of it.
+// The invoice's balance goes down and the payment is recorded as income dated the day it came in.
+const PART_PAYMENT_METHODS = ["Cash", "Check", "Bank transfer", "Card", "Other"];
+function recordPartialPayment(docs, transactions, invoiceId, amountMinor, date, method) {
+  const invoice = (docs || []).find((doc) => doc.id === invoiceId && doc.type === "invoice");
+  if (!invoice || !invoice.lines || !invoice.lines.length) return { ok: false, error: "invoice" };
+  if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) return { ok: false, error: "amount" };
+  if (amountMinor > balanceOf(invoice)) return { ok: false, error: "toomuch" };
+  const day = isIso(date) ? date : (LEDGER_TODAY);
+  const how = PART_PAYMENT_METHODS.indexOf(method) !== -1 ? method : "Other";
+  const nextDocs = applyDepositMatch(docs, invoiceId, amountMinor, day);
+  const calc = calculateDocument(invoice);
+  const count = (transactions || []).filter((tx) => tx.invoiceId === invoiceId).length;
+  const tx = { id: "pay-" + invoiceId + "-" + day + "-" + (count + 1), date: day, amountMinor, currency: invoice.currency, kind: "in", name: invoice.name, accountId: "chk", invoiceId, memo: how,
+    taxMinor: calc.ok ? calc.taxMinor : 0, totalMinor: calc.ok ? calc.totalMinor : amountMinor };
+  return { ok: true, docs: nextDocs, transactions: (transactions || []).concat([tx]), fullyPaid: amountMinor === balanceOf(invoice) };
+}
+
 function payInvoice(docs, invoiceId) {
   return docs.map((doc) => {
     if (doc.id !== invoiceId || doc.type !== "invoice") return doc;
@@ -8285,7 +8303,7 @@ const SA = {
   PLAN_ORDER, PLAN_NAMES, PLAN_LIMITS, ADDONS, planLimits, planGate, annualSaving, trialDaysLeft, upgradeCopy,
   PERSONAL_CATEGORIES, BUSINESS_CATEGORIES, FLEXIBLE_CATEGORIES, budgetCategories, guessPersonalCategory, categoryOf, cleanBudget, cleanBudgets, budgetStatus, suggestBudget, findRecurring, goalProgress, budgetCoach, canAfford, mergeBudgets,
   textLooksReadable, mergeScans, scanIsComplete, fixLabelWords, consistentTotal,
-  checkDetails, mapWorld, mapLatLon, fitMap, mapLinks, periodBreakdown, previousBounds, auditBooks, setTextLocale, receiptItems, paymentLabel, receiptExtras, cleanItems, itemsCheck, shopKey, learnedCategory, updateExpense, itemsToText, itemsFromText, cashAndChange, DIGEST_WORDS, digestWords, cleanNotifyPrefs, DOC_WORDS, docWords, printWords, paperFor, monthShort, docDate, receiptBankMatch, attachReceipt, sameShop, daysApart, cleanStripe, mergeStripe, stripeBookEntries, linkStripePayments, markPayouts, stripeDashboard, pdfCanEncode, pdfTextPen, imagePdf, PAY_FREQUENCIES, PAY_FREQUENCY_NAMES, payrollRules, cleanPayPerson, cleanPayPeople, newPayPerson, profitLossView, profitLossPdf, profitLossPdfName, receiptView, receiptPdf, receiptPdfName, statementView, statementPdf, statementPdfName, payPersonEnded, payPersonRehired, monthEndIso, weekdayOf, payPeriodFrom, payPeriodLatest, payDayFor, nextPayDates, commonPayFrequency, payPersonHasHistory, removePayPerson, cleanPayRuns, cleanPaySettings, federalWithholding, payYearToDate, payLine, payRunTotals, createPayRun, payRunTransactions, ptoBalanceCenti, payrollQuarter, payrollDeadlines, payrollYearEnd, payStubPdf, payStubView, payStubName, securityWatch, securityCheckup, scamCheck, merchantKey, categorizeExpenses, answerReport, reportIntent, askPeriod,
+  checkDetails, mapWorld, mapLatLon, fitMap, mapLinks, periodBreakdown, previousBounds, auditBooks, setTextLocale, receiptItems, paymentLabel, receiptExtras, cleanItems, itemsCheck, shopKey, learnedCategory, updateExpense, itemsToText, itemsFromText, cashAndChange, DIGEST_WORDS, digestWords, cleanNotifyPrefs, DOC_WORDS, docWords, printWords, paperFor, monthShort, docDate, receiptBankMatch, attachReceipt, sameShop, daysApart, cleanStripe, mergeStripe, stripeBookEntries, linkStripePayments, markPayouts, stripeDashboard, pdfCanEncode, pdfTextPen, imagePdf, PAY_FREQUENCIES, PAY_FREQUENCY_NAMES, payrollRules, cleanPayPerson, cleanPayPeople, newPayPerson, profitLossView, profitLossPdf, profitLossPdfName, receiptView, receiptPdf, receiptPdfName, recordPartialPayment, statementView, statementPdf, statementPdfName, payPersonEnded, payPersonRehired, monthEndIso, weekdayOf, payPeriodFrom, payPeriodLatest, payDayFor, nextPayDates, commonPayFrequency, payPersonHasHistory, removePayPerson, cleanPayRuns, cleanPaySettings, federalWithholding, payYearToDate, payLine, payRunTotals, createPayRun, payRunTransactions, ptoBalanceCenti, payrollQuarter, payrollDeadlines, payrollYearEnd, payStubPdf, payStubView, payStubName, securityWatch, securityCheckup, scamCheck, merchantKey, categorizeExpenses, answerReport, reportIntent, askPeriod,
   padQuad,
   repairAmounts,
   placeText,
