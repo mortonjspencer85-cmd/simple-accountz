@@ -4932,6 +4932,191 @@ function clientStatement(docs, name, today, businessName) {
   return { ok: true, open: open.length, owed, subject, body };
 }
 
+// ---- Payment receipt as a PDF ----
+// Proof for the customer of what was received on an invoice: each payment, then what is left. Made on the device.
+const RECEIPT_WORDS = {
+  en: { title: "PAYMENT RECEIPT", forInvoice: "For invoice", date: "PAYMENT DATE", amount: "AMOUNT RECEIVED", received: "Received", invoiceTotal: "Invoice total", paidInFull: "Paid in full", remaining: "Balance remaining", thanks: "Thank you for your payment." },
+  es: { title: "RECIBO DE PAGO", forInvoice: "Por la factura", date: "FECHA DE PAGO", amount: "IMPORTE RECIBIDO", received: "Recibido", invoiceTotal: "Total de la factura", paidInFull: "Pagada por completo", remaining: "Saldo pendiente", thanks: "Gracias por su pago." },
+  fr: { title: "REÇU DE PAIEMENT", forInvoice: "Pour la facture", date: "DATE DU PAIEMENT", amount: "MONTANT REÇU", received: "Reçu", invoiceTotal: "Total de la facture", paidInFull: "Payée en totalité", remaining: "Solde restant", thanks: "Merci pour votre paiement." },
+  pt: { title: "RECIBO DE PAGAMENTO", forInvoice: "Da fatura", date: "DATA DO PAGAMENTO", amount: "VALOR RECEBIDO", received: "Recebido", invoiceTotal: "Total da fatura", paidInFull: "Paga por completo", remaining: "Saldo restante", thanks: "Obrigado pelo seu pagamento." },
+  de: { title: "ZAHLUNGSBELEG", forInvoice: "Für Rechnung", date: "ZAHLUNGSDATUM", amount: "ERHALTENER BETRAG", received: "Erhalten", invoiceTotal: "Rechnungssumme", paidInFull: "Vollständig bezahlt", remaining: "Restbetrag", thanks: "Vielen Dank für Ihre Zahlung." },
+  zh: { title: "付款收据", forInvoice: "发票", date: "付款日期", amount: "收款金额", received: "已收", invoiceTotal: "发票总额", paidInFull: "已全额付清", remaining: "剩余余额", thanks: "感谢您的付款。" }
+};
+
+function receiptView(doc, transactions, businessName, lang, locale) {
+  const base = invoiceView(doc, businessName, "Tax", lang, locale);
+  const cur = doc.currency || "USD";
+  const paidTx = (transactions || []).filter((tx) => tx && tx.kind === "in" && tx.invoiceId === doc.id && tx.currency === cur).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  let rows = paidTx.map((tx) => ({ date: tx.date, amountMinor: tx.amountMinor }));
+  const calc = calculateDocument(doc);
+  const movedMinor = calc.ok ? (calc.paidMinor != null ? calc.paidMinor : (calc.totalMinor - calc.balanceMinor)) : 0;
+  const listed = rows.reduce((s, r) => s + r.amountMinor, 0);
+  if (movedMinor > listed) rows = rows.concat([{ date: "", amountMinor: movedMinor - listed }]);
+  const receivedMinor = rows.reduce((s, r) => s + r.amountMinor, 0);
+  const balanceMinor = calc.ok ? calc.balanceMinor : 0;
+  return {
+    business: base.business, client: base.client, address: base.address, email: base.email, phone: base.phone, number: base.number, poNumber: base.poNumber,
+    currency: cur, locale, words: docWords(lang), rw: RECEIPT_WORDS[lang] || RECEIPT_WORDS.en,
+    rows: rows.map((r) => ({ date: r.date, amount: formatMoney(r.amountMinor, cur) })),
+    received: formatMoney(receivedMinor, cur), receivedMinor, total: base.total, balance: formatMoney(balanceMinor, cur), balanceMinor
+  };
+}
+
+function receiptPdf(view, givenPen) {
+  const W = 612;
+  const H = 792;
+  const M = 48;
+  const pen = givenPen || pdfTextPen(W, H);
+  const w = view.words || DOC_WORDS.en;
+  const r = view.rw || RECEIPT_WORDS.en;
+  const date = (iso) => docDate(iso, view.locale);
+  const rect = (x, y, wd, h, c) => pen.rect(x, y, wd, h, c);
+  const text = (x, y, value, size, bold, c, align) => pen.text(x, y, value, size, bold, c, align);
+  const clip = (t, size, bold, width) => penClip(pen, t, size, bold, width);
+  const forest = [22, 51, 0];
+  const lime = [180, 255, 106];
+  const slate = [79, 82, 78];
+  rect(0, H - 120, W, 120, forest);
+  text(M, H - 62, clip(view.business, 22, true, 330), 22, true, [255, 255, 255]);
+  text(M, H - 86, r.title + "  \u00b7  " + r.forInvoice + " " + view.number + (view.poNumber ? "  \u00b7  " + w.po + " " + view.poNumber : ""), 11, true, lime);
+  text(W - M, H - 62, view.received, 22, true, [255, 255, 255], "right");
+  text(W - M, H - 86, r.received + (view.currency ? "  \u00b7  " + view.currency : ""), 11, false, lime, "right");
+  let y = H - 160;
+  text(M, y, w.billTo, 9, true, slate);
+  y -= 18;
+  text(M, y, clip(view.client, 13, true, 330), 13, true);
+  [view.address, view.email, view.phone].filter(Boolean).forEach((extra) => { y -= 16; text(M, y, clip(extra, 11, false, 330), 11, false, slate); });
+  y -= 40;
+  rect(M, y - 6, W - M * 2, 24, [238, 241, 236]);
+  text(M + 10, y + 2, r.date, 9, true, slate);
+  text(W - M - 10, y + 2, r.amount, 9, true, slate, "right");
+  y -= 30;
+  view.rows.forEach((row) => {
+    if (y < 200) { text(W - M, 40, w.continued, 9, false, slate, "right"); pen.newPage(); y = H - 70; }
+    text(M + 10, y, date(row.date) || "\u2014", 11, false);
+    text(W - M - 10, y, row.amount, 11, false, null, "right");
+    pen.rule(M, y - 9, W - M);
+    y -= 26;
+  });
+  y -= 6;
+  const totalRow = (label, value, strong) => {
+    text(430, y, label, strong ? 12 : 11, strong, strong ? null : slate, "right");
+    text(W - M - 10, y, value, strong ? 12 : 11, strong, null, "right");
+    y -= strong ? 22 : 18;
+  };
+  totalRow(r.invoiceTotal, view.total);
+  totalRow(r.received, view.received);
+  y -= 10;
+  rect(300, y - 12, W - M - 300, 32, forest);
+  text(316, y, view.balanceMinor > 0 ? r.remaining : r.paidInFull, 12, true, lime);
+  text(W - M - 10, y, view.balance, 13, true, [255, 255, 255], "right");
+  text(M, 56, r.thanks, 11, false, slate);
+  if (view.brand !== false) {
+    text(W - M, 56, w.made, 9, false, slate, "right");
+    text(W - M, 44, "simpleaccountz.com", 8, false, slate, "right");
+  }
+  return pen.finish();
+}
+
+function receiptPdfName(view) {
+  const who = String(view.client || "client").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "client";
+  return "Receipt-" + (view.number || "Invoice") + "-" + who + ".pdf";
+}
+
+// ---- Profit and loss as a PDF ----
+// Money in by who paid, money out by category, and the difference, for the period picked on Reports.
+// On a cash basis: payments and expenses by their date. It is not a tax return.
+const PL_WORDS = {
+  en: { title: "PROFIT AND LOSS", income: "Money in", expenses: "Money out", profit: "Profit", loss: "Loss", margin: "Profit margin", taxNote: "Money in includes tax you collected, which is not profit.", basis: "Cash basis: payments and expenses by their date.", none: "Nothing recorded", other: "All other" },
+  es: { title: "ESTADO DE RESULTADOS", income: "Ingresos", expenses: "Gastos", profit: "Ganancia", loss: "Pérdida", margin: "Margen de ganancia", taxNote: "Los ingresos incluyen el impuesto cobrado, que no es ganancia.", basis: "Base de caja: pagos y gastos por su fecha.", none: "Nada registrado", other: "Todo lo demás" },
+  fr: { title: "COMPTE DE RÉSULTAT", income: "Entrées", expenses: "Sorties", profit: "Bénéfice", loss: "Perte", margin: "Marge bénéficiaire", taxNote: "Les entrées incluent la taxe perçue, qui n'est pas un bénéfice.", basis: "Base de caisse : paiements et dépenses à leur date.", none: "Rien d'enregistré", other: "Tout le reste" },
+  pt: { title: "DEMONSTRAÇÃO DE RESULTADOS", income: "Entradas", expenses: "Saídas", profit: "Lucro", loss: "Prejuízo", margin: "Margem de lucro", taxNote: "As entradas incluem o imposto cobrado, que não é lucro.", basis: "Base de caixa: pagamentos e despesas pela data.", none: "Nada registrado", other: "Todos os outros" },
+  de: { title: "GEWINN UND VERLUST", income: "Einnahmen", expenses: "Ausgaben", profit: "Gewinn", loss: "Verlust", margin: "Gewinnmarge", taxNote: "Die Einnahmen enthalten eingezogene Steuer, die kein Gewinn ist.", basis: "Kassenbasis: Zahlungen und Ausgaben nach Datum.", none: "Nichts erfasst", other: "Alle anderen" },
+  zh: { title: "损益表", income: "收入", expenses: "支出", profit: "利润", loss: "亏损", margin: "利润率", taxNote: "收入包含已收取的税款,不属于利润。", basis: "现金制:按付款和支出的日期。", none: "没有记录", other: "其他" }
+};
+
+function profitLossView(transactions, period, today, currency, businessName, lang, locale) {
+  const b = periodBreakdown(transactions, period, today, currency, 6);
+  if (!b) return null;
+  const top = (rows, n) => {
+    const shown = rows.slice(0, n).map((r) => ({ name: r.name, minor: r.minor }));
+    const rest = rows.slice(n).reduce((s, r) => s + r.minor, 0);
+    return { rows: shown, restMinor: rest };
+  };
+  const inc = top(b.byPayer, 12);
+  const exp = top(b.byCategory, 14);
+  const money = (m) => formatMoney(m, currency);
+  const fmt = (t) => ({ rows: t.rows.map((r) => ({ name: r.name, amount: money(r.minor) })), rest: t.restMinor ? money(t.restMinor) : "" });
+  return {
+    business: String(businessName || "").trim() || "Simple Accountz", start: b.start, end: b.end, currency, locale, words: docWords(lang), pw: PL_WORDS[lang] || PL_WORDS.en,
+    income: fmt(inc), expenses: fmt(exp), inMinor: b.inMinor, outMinor: b.outMinor, profitMinor: b.profitMinor,
+    in: money(b.inMinor), out: money(b.outMinor), profit: money(Math.abs(b.profitMinor)), margin: b.marginPct, taxMinor: b.taxMinor, tax: money(b.taxMinor)
+  };
+}
+
+function profitLossPdf(view, givenPen) {
+  const W = 612;
+  const H = 792;
+  const M = 48;
+  const pen = givenPen || pdfTextPen(W, H);
+  const w = view.words || DOC_WORDS.en;
+  const p = view.pw || PL_WORDS.en;
+  const date = (iso) => docDate(iso, view.locale);
+  const rect = (x, y, wd, h, c) => pen.rect(x, y, wd, h, c);
+  const text = (x, y, value, size, bold, c, align) => pen.text(x, y, value, size, bold, c, align);
+  const clip = (t, size, bold, width) => penClip(pen, t, size, bold, width);
+  const forest = [22, 51, 0];
+  const lime = [180, 255, 106];
+  const slate = [79, 82, 78];
+  rect(0, H - 120, W, 120, forest);
+  text(M, H - 62, clip(view.business, 22, true, 330), 22, true, [255, 255, 255]);
+  text(M, H - 86, p.title + "  \u00b7  " + date(view.start) + " - " + date(view.end), 11, true, lime);
+  text(W - M, H - 62, (view.profitMinor < 0 ? "-" : "") + view.profit, 22, true, [255, 255, 255], "right");
+  text(W - M, H - 86, (view.profitMinor < 0 ? p.loss : p.profit) + (view.currency ? "  \u00b7  " + view.currency : ""), 11, false, lime, "right");
+  let y = H - 160;
+  const section = (label, total, block) => {
+    if (y < 160) { text(W - M, 40, w.continued, 9, false, slate, "right"); pen.newPage(); y = H - 70; }
+    rect(M, y - 6, W - M * 2, 24, [238, 241, 236]);
+    text(M + 10, y + 2, label, 10, true, slate);
+    text(W - M - 10, y + 2, total, 11, true, null, "right");
+    y -= 30;
+    if (!block.rows.length) { text(M + 10, y, p.none, 11, false, slate); y -= 26; }
+    block.rows.forEach((row) => {
+      if (y < 110) { text(W - M, 40, w.continued, 9, false, slate, "right"); pen.newPage(); y = H - 70; }
+      text(M + 10, y, clip(row.name, 11, false, 380), 11, false);
+      text(W - M - 10, y, row.amount, 11, false, null, "right");
+      pen.rule(M, y - 9, W - M);
+      y -= 24;
+    });
+    if (block.rest) {
+      text(M + 10, y, p.other, 11, false, slate);
+      text(W - M - 10, y, block.rest, 11, false, null, "right");
+      pen.rule(M, y - 9, W - M);
+      y -= 24;
+    }
+    y -= 12;
+  };
+  section(p.income, view.in, view.income);
+  section(p.expenses, view.out, view.expenses);
+  if (y < 130) { text(W - M, 40, w.continued, 9, false, slate, "right"); pen.newPage(); y = H - 70; }
+  rect(300, y - 12, W - M - 300, 32, forest);
+  text(316, y, view.profitMinor < 0 ? p.loss : p.profit, 12, true, lime);
+  text(W - M - 10, y, (view.profitMinor < 0 ? "-" : "") + view.profit, 13, true, [255, 255, 255], "right");
+  y -= 34;
+  if (view.margin != null) { text(W - M - 10, y, p.margin + ": " + view.margin + "%", 10, false, slate, "right"); y -= 16; }
+  if (view.taxMinor) text(M, y, p.taxNote + " (" + view.tax + ")", 9, false, slate);
+  text(M, 56, p.basis, 9, false, slate);
+  if (view.brand !== false) {
+    text(W - M, 56, w.made, 9, false, slate, "right");
+    text(W - M, 44, "simpleaccountz.com", 8, false, slate, "right");
+  }
+  return pen.finish();
+}
+
+function profitLossPdfName(view) {
+  return "Profit-and-loss-" + view.start + "-to-" + view.end + ".pdf";
+}
+
 // ---- Client statement as a PDF ----
 // What one client still owes, invoice by invoice, with how late each is. Made on the device, like an invoice.
 const STATEMENT_WORDS = {
@@ -8100,7 +8285,7 @@ const SA = {
   PLAN_ORDER, PLAN_NAMES, PLAN_LIMITS, ADDONS, planLimits, planGate, annualSaving, trialDaysLeft, upgradeCopy,
   PERSONAL_CATEGORIES, BUSINESS_CATEGORIES, FLEXIBLE_CATEGORIES, budgetCategories, guessPersonalCategory, categoryOf, cleanBudget, cleanBudgets, budgetStatus, suggestBudget, findRecurring, goalProgress, budgetCoach, canAfford, mergeBudgets,
   textLooksReadable, mergeScans, scanIsComplete, fixLabelWords, consistentTotal,
-  checkDetails, mapWorld, mapLatLon, fitMap, mapLinks, periodBreakdown, previousBounds, auditBooks, setTextLocale, receiptItems, paymentLabel, receiptExtras, cleanItems, itemsCheck, shopKey, learnedCategory, updateExpense, itemsToText, itemsFromText, cashAndChange, DIGEST_WORDS, digestWords, cleanNotifyPrefs, DOC_WORDS, docWords, printWords, paperFor, monthShort, docDate, receiptBankMatch, attachReceipt, sameShop, daysApart, cleanStripe, mergeStripe, stripeBookEntries, linkStripePayments, markPayouts, stripeDashboard, pdfCanEncode, pdfTextPen, imagePdf, PAY_FREQUENCIES, PAY_FREQUENCY_NAMES, payrollRules, cleanPayPerson, cleanPayPeople, newPayPerson, statementView, statementPdf, statementPdfName, payPersonEnded, payPersonRehired, monthEndIso, weekdayOf, payPeriodFrom, payPeriodLatest, payDayFor, nextPayDates, commonPayFrequency, payPersonHasHistory, removePayPerson, cleanPayRuns, cleanPaySettings, federalWithholding, payYearToDate, payLine, payRunTotals, createPayRun, payRunTransactions, ptoBalanceCenti, payrollQuarter, payrollDeadlines, payrollYearEnd, payStubPdf, payStubView, payStubName, securityWatch, securityCheckup, scamCheck, merchantKey, categorizeExpenses, answerReport, reportIntent, askPeriod,
+  checkDetails, mapWorld, mapLatLon, fitMap, mapLinks, periodBreakdown, previousBounds, auditBooks, setTextLocale, receiptItems, paymentLabel, receiptExtras, cleanItems, itemsCheck, shopKey, learnedCategory, updateExpense, itemsToText, itemsFromText, cashAndChange, DIGEST_WORDS, digestWords, cleanNotifyPrefs, DOC_WORDS, docWords, printWords, paperFor, monthShort, docDate, receiptBankMatch, attachReceipt, sameShop, daysApart, cleanStripe, mergeStripe, stripeBookEntries, linkStripePayments, markPayouts, stripeDashboard, pdfCanEncode, pdfTextPen, imagePdf, PAY_FREQUENCIES, PAY_FREQUENCY_NAMES, payrollRules, cleanPayPerson, cleanPayPeople, newPayPerson, profitLossView, profitLossPdf, profitLossPdfName, receiptView, receiptPdf, receiptPdfName, statementView, statementPdf, statementPdfName, payPersonEnded, payPersonRehired, monthEndIso, weekdayOf, payPeriodFrom, payPeriodLatest, payDayFor, nextPayDates, commonPayFrequency, payPersonHasHistory, removePayPerson, cleanPayRuns, cleanPaySettings, federalWithholding, payYearToDate, payLine, payRunTotals, createPayRun, payRunTransactions, ptoBalanceCenti, payrollQuarter, payrollDeadlines, payrollYearEnd, payStubPdf, payStubView, payStubName, securityWatch, securityCheckup, scamCheck, merchantKey, categorizeExpenses, answerReport, reportIntent, askPeriod,
   padQuad,
   repairAmounts,
   placeText,

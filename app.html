@@ -1727,6 +1727,7 @@
           <button class="pill-outline" id="dv-gmail" onclick="emailVia('gmail')">Gmail</button>
           <button class="pill-outline" id="dv-outlook" onclick="emailVia('outlook')">Outlook</button>
           <button class="pill-outline" id="dv-pdf" onclick="shareDocPdf()">Share PDF</button>
+          <button class="pill-outline" id="dv-receipt" onclick="shareReceiptPdf()" hidden>Payment receipt</button>
           <button class="pill-outline" id="dv-print" onclick="printDoc()">Print</button>
           <button class="pill-outline" id="dv-remind" onclick="remindLive()">Send reminder</button>
           <button class="pill-outline" id="dv-paid" onclick="markPaidLive()">Mark paid</button>
@@ -2007,7 +2008,7 @@
         <button class="back" onclick="show('money')">Back</button>
         <div class="top">
           <h2 class="title">Reports</h2>
-          <span style="display:flex;gap:6px"><button class="pill small" onclick="downloadBooks('report')">Spreadsheet</button><button class="pill-outline small" onclick="downloadBooks('report', 'csv')">CSV</button><button class="pill-outline small" onclick="downloadBooks('report', 'ods')">ODS</button></span>
+          <span style="display:flex;gap:6px"><button class="pill small" onclick="downloadBooks('report')">Spreadsheet</button><button class="pill-outline small" onclick="downloadBooks('report', 'csv')">CSV</button><button class="pill-outline small" onclick="downloadBooks('report', 'ods')">ODS</button><button class="pill-outline small" onclick="shareProfitLossPdf()">Profit and loss PDF</button></span>
         </div>
         <div class="seg lime" id="report-period">
           <button data-period="last_month">Last month</button>
@@ -6290,7 +6291,7 @@
     };
   }
   function docPdf(kind, view) {
-    const draw = kind === "stub" ? SA.payStubPdf : kind === "statement" ? SA.statementPdf : SA.invoicePdf;
+    const draw = kind === "stub" ? SA.payStubPdf : kind === "statement" ? SA.statementPdf : kind === "receipt" ? SA.receiptPdf : kind === "pl" ? SA.profitLossPdf : SA.invoicePdf;
     if (SA.pdfCanEncode(JSON.stringify(view))) return draw(view);
     try { return draw(view, canvasPen(612, 792)); } catch (error) { return draw(view); }
   }
@@ -13221,6 +13222,8 @@
     const open = SA.isOpenInvoice(doc);
     document.getElementById("dv-remind").hidden = !open;
     document.getElementById("dv-paid").hidden = !open;
+    const rcpt = SA.calculateDocument(doc);
+    document.getElementById("dv-receipt").hidden = !(rcpt.ok && rcpt.paidMinor > 0) || draft;
     document.getElementById("dv-delete").hidden = false;
     document.getElementById("dv-note").textContent = draft
       ? "Email and Text open your own apps with the invoice filled in. Share PDF attaches it as a PDF. Sending marks it Sent."
@@ -13517,6 +13520,25 @@
     const st = SA.clientStatement(docs, row.name, SA.LEDGER_TODAY, bizName());
     if (!row.email && row.phone) { window.location.href = SA.smsLink(row.phone, st.subject + "\n\n" + st.body); return; }
     shareLive(st.subject, st.body, row.email);
+  }
+
+  // The period picked on Reports, as a profit and loss page to save or send to an accountant.
+  async function shareProfitLossPdf() {
+    const view = SA.profitLossView(transactions, reportPeriod, SA.LEDGER_TODAY, businessCurrency, bizName(), docLang(), appLocale());
+    if (!view) return;
+    Object.assign(view, { brand: brandOn() });
+    await shareOrDownloadPdf(SA.profitLossPdfName(view), docPdf("pl", view), "Profit and loss from " + view.business, "Profit and loss, " + view.start + " to " + view.end + ".");
+  }
+
+  // A receipt for what has been paid on this invoice so far, as a PDF the customer can keep.
+  async function shareReceiptPdf() {
+    const doc = docs.find((item) => item.id === viewingDocId);
+    if (!doc) return;
+    const all = businessTransactions.concat(personalTransactions);
+    const view = Object.assign(SA.receiptView(doc, all, bizName(), docLang(), appLocale()), { brand: brandOn() });
+    if (!view.receivedMinor) { showPull("No payment is recorded on this invoice yet."); return; }
+    const subject = "Receipt for " + (doc.number || "your invoice") + " from " + view.business;
+    await shareOrDownloadPdf(SA.receiptPdfName(view), docPdf("receipt", view), subject, subject + ": " + view.received + " received.");
   }
 
   // The statement as a PDF: every open invoice for this client and how late each is.
