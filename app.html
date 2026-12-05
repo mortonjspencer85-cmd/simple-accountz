@@ -1732,13 +1732,14 @@
           <button class="pill-outline" id="dv-remind" onclick="remindLive()">Send reminder</button>
           <button class="pill-outline" id="dv-paid" onclick="markPaidLive()">Mark paid</button>
           <button class="pill-outline" id="dv-part" onclick="openPaymentForm()">Record a payment</button>
+          <button class="textlink" id="dv-refund" onclick="openPaymentForm(true)" hidden>Record a refund</button>
           <button class="textlink danger-link" id="dv-delete" onclick="deleteDraftLive()">Delete</button>
         </div>
         <div class="card" id="dv-pay-form" hidden>
-          <h3>Record a payment</h3>
-          <div class="field"><label for="dv-pay-amount">Amount received</label><input id="dv-pay-amount" inputmode="decimal"></div>
-          <div class="field"><label for="dv-pay-date">Date received</label><input id="dv-pay-date" type="date"></div>
-          <div class="field"><label for="dv-pay-method">How</label><select id="dv-pay-method"><option>Cash</option><option>Check</option><option>Bank transfer</option><option>Card</option><option>Other</option></select></div>
+          <h3 id="dv-pay-title">Record a payment</h3>
+          <div class="field"><label for="dv-pay-amount" id="dv-pay-amount-label">Amount received</label><input id="dv-pay-amount" inputmode="decimal"></div>
+          <div class="field"><label for="dv-pay-date" id="dv-pay-date-label">Date received</label><input id="dv-pay-date" type="date"></div>
+          <div class="field" id="dv-pay-method-row"><label for="dv-pay-method">How</label><select id="dv-pay-method"><option>Cash</option><option>Check</option><option>Bank transfer</option><option>Card</option><option>Other</option></select></div>
           <p class="note" id="dv-pay-msg"></p>
           <button class="pill" onclick="recordPaymentLive()">Save payment</button>
           <button class="textlink" onclick="document.getElementById('dv-pay-form').hidden = true">Cancel</button>
@@ -13232,7 +13233,9 @@
     const open = SA.isOpenInvoice(doc);
     document.getElementById("dv-remind").hidden = !open;
     document.getElementById("dv-paid").hidden = !open;
+    const rcpt0 = SA.calculateDocument(doc);
     document.getElementById("dv-part").hidden = !open || draft;
+    document.getElementById("dv-refund").hidden = !(rcpt0.ok && rcpt0.paidMinor - rcpt0.refundedMinor > 0) || draft;
     document.getElementById("dv-pay-form").hidden = true;
     const rcpt = SA.calculateDocument(doc);
     document.getElementById("dv-receipt").hidden = !(rcpt.ok && rcpt.paidMinor > 0) || draft;
@@ -13388,12 +13391,22 @@
     renderAll();
   }
 
-  function openPaymentForm() {
+  let payFormRefund = false;
+  function openPaymentForm(refund) {
     const doc = docs.find((item) => item.id === viewingDocId);
     if (!doc) return;
-    document.getElementById("dv-pay-amount").value = moneyBoxText(SA.balanceOf(doc), doc.currency);
+    payFormRefund = refund === true;
+    const calc = SA.calculateDocument(doc);
+    const paid = calc.ok ? calc.paidMinor - calc.refundedMinor : 0;
+    document.getElementById("dv-pay-title").textContent = payFormRefund ? "Record a refund" : "Record a payment";
+    document.getElementById("dv-pay-amount-label").textContent = payFormRefund ? "Amount refunded" : "Amount received";
+    document.getElementById("dv-pay-date-label").textContent = payFormRefund ? "Date refunded" : "Date received";
+    document.getElementById("dv-pay-method-row").hidden = payFormRefund;
+    document.getElementById("dv-pay-amount").value = moneyBoxText(payFormRefund ? paid : SA.balanceOf(doc), doc.currency);
     document.getElementById("dv-pay-date").value = SA.LEDGER_TODAY;
-    document.getElementById("dv-pay-msg").textContent = "Balance due " + SA.formatMoney(SA.balanceOf(doc), doc.currency) + ". Change the amount for a part payment.";
+    document.getElementById("dv-pay-msg").textContent = payFormRefund
+      ? SA.formatMoney(paid, doc.currency) + " has been paid on this invoice. You give the money back yourself; this records it and puts the balance back on the invoice."
+      : "Balance due " + SA.formatMoney(SA.balanceOf(doc), doc.currency) + ". Change the amount for a part payment.";
     document.getElementById("dv-pay-form").hidden = false;
   }
 
@@ -13404,6 +13417,17 @@
     const amount = typedNumber(document.getElementById("dv-pay-amount").value, curExponent(doc.currency));
     if (!amount.ok) { msg.textContent = "Use numbers only, like 250.00."; return; }
     const date = document.getElementById("dv-pay-date").value || SA.LEDGER_TODAY;
+    if (payFormRefund) {
+      const back = SA.recordRefund(docs, transactions, doc.id, amount.value, date);
+      if (!back.ok) { msg.textContent = back.error === "toomuch" ? "That is more than was paid on this invoice." : "Enter an amount above zero."; return; }
+      docs = SA.refreshStatuses(back.docs, SA.LEDGER_TODAY);
+      transactions = back.transactions;
+      logActivity([SA.activityEntry("paid", SA.formatMoney(amount.value, doc.currency) + " refunded on " + (doc.number || "an invoice") + " for " + doc.name + ".", null, { docId: doc.id })]);
+      renderAll();
+      showPull(SA.formatMoney(amount.value, doc.currency) + " refund recorded. " + SA.formatMoney(SA.balanceOf(docs.find((item) => item.id === doc.id)), doc.currency) + " is due again.");
+      openDoc(doc.id);
+      return;
+    }
     const result = SA.recordPartialPayment(docs, transactions, doc.id, amount.value, date, document.getElementById("dv-pay-method").value);
     if (!result.ok) { msg.textContent = result.error === "toomuch" ? "That is more than the balance due, " + SA.formatMoney(SA.balanceOf(doc), doc.currency) + "." : "Enter an amount above zero."; return; }
     docs = SA.refreshStatuses(result.docs, SA.LEDGER_TODAY);

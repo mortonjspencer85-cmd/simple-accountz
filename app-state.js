@@ -517,6 +517,31 @@ function recordPartialPayment(docs, transactions, invoiceId, amountMinor, date, 
   return { ok: true, docs: nextDocs, transactions: (transactions || []).concat([tx]), fullyPaid: amountMinor === balanceOf(invoice) };
 }
 
+// Money given back to a customer: the invoice's balance goes back up and the refund comes out of income
+// (with its share of the tax) on the day it was given. It cannot be more than was paid.
+function recordRefund(docs, transactions, invoiceId, amountMinor, date) {
+  const invoice = (docs || []).find((doc) => doc.id === invoiceId && doc.type === "invoice");
+  if (!invoice || !invoice.lines || !invoice.lines.length) return { ok: false, error: "invoice" };
+  if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) return { ok: false, error: "amount" };
+  const before = calculateDocument(invoice);
+  if (!before.ok) return { ok: false, error: "invoice" };
+  if (amountMinor > before.paidMinor - before.refundedMinor) return { ok: false, error: "toomuch" };
+  const day = isIso(date) ? date : LEDGER_TODAY;
+  let next = Array.isArray(invoice.payments)
+    ? Object.assign({}, invoice, { payments: invoice.payments.concat([{ kind: "refund", amountMinor, status: "succeeded" }]) })
+    : Object.assign({}, invoice, { paidMinor: (invoice.paidMinor || 0) - amountMinor });
+  const calc = calculateDocument(next);
+  if (!calc.ok) return { ok: false, error: "invoice" };
+  next = Object.assign({}, next, { balanceMinor: calc.balanceMinor, totalMinor: calc.totalMinor, taxMinor: calc.taxMinor });
+  const netPaid = calc.paidMinor - calc.refundedMinor;
+  const storedNow = calc.balanceMinor <= 0 ? "paid" : (netPaid > 0 ? "partially_paid" : "sent");
+  next = Object.assign(next, { stored: storedNow }, statusFor(Object.assign({}, next, { stored: storedNow }), day));
+  const count = (transactions || []).filter((tx) => tx.invoiceId === invoiceId).length;
+  const tx = { id: "refund-" + invoiceId + "-" + day + "-" + (count + 1), date: day, amountMinor, currency: invoice.currency, kind: "refund", name: invoice.name, accountId: "chk", invoiceId, memo: "Refund",
+    taxMinor: calc.taxMinor, totalMinor: calc.totalMinor };
+  return { ok: true, docs: docs.map((doc) => (doc.id === invoiceId ? next : doc)), transactions: (transactions || []).concat([tx]) };
+}
+
 function payInvoice(docs, invoiceId) {
   return docs.map((doc) => {
     if (doc.id !== invoiceId || doc.type !== "invoice") return doc;
@@ -4964,8 +4989,8 @@ const RECEIPT_WORDS = {
 function receiptView(doc, transactions, businessName, lang, locale) {
   const base = invoiceView(doc, businessName, "Tax", lang, locale);
   const cur = doc.currency || "USD";
-  const paidTx = (transactions || []).filter((tx) => tx && tx.kind === "in" && tx.invoiceId === doc.id && tx.currency === cur).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  let rows = paidTx.map((tx) => ({ date: tx.date, amountMinor: tx.amountMinor }));
+  const paidTx = (transactions || []).filter((tx) => tx && (tx.kind === "in" || tx.kind === "refund") && tx.invoiceId === doc.id && tx.currency === cur).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  let rows = paidTx.map((tx) => ({ date: tx.date, amountMinor: tx.kind === "refund" ? -tx.amountMinor : tx.amountMinor }));
   const calc = calculateDocument(doc);
   const movedMinor = calc.ok ? (calc.paidMinor != null ? calc.paidMinor : (calc.totalMinor - calc.balanceMinor)) : 0;
   const listed = rows.reduce((s, r) => s + r.amountMinor, 0);
@@ -8303,7 +8328,7 @@ const SA = {
   PLAN_ORDER, PLAN_NAMES, PLAN_LIMITS, ADDONS, planLimits, planGate, annualSaving, trialDaysLeft, upgradeCopy,
   PERSONAL_CATEGORIES, BUSINESS_CATEGORIES, FLEXIBLE_CATEGORIES, budgetCategories, guessPersonalCategory, categoryOf, cleanBudget, cleanBudgets, budgetStatus, suggestBudget, findRecurring, goalProgress, budgetCoach, canAfford, mergeBudgets,
   textLooksReadable, mergeScans, scanIsComplete, fixLabelWords, consistentTotal,
-  checkDetails, mapWorld, mapLatLon, fitMap, mapLinks, periodBreakdown, previousBounds, auditBooks, setTextLocale, receiptItems, paymentLabel, receiptExtras, cleanItems, itemsCheck, shopKey, learnedCategory, updateExpense, itemsToText, itemsFromText, cashAndChange, DIGEST_WORDS, digestWords, cleanNotifyPrefs, DOC_WORDS, docWords, printWords, paperFor, monthShort, docDate, receiptBankMatch, attachReceipt, sameShop, daysApart, cleanStripe, mergeStripe, stripeBookEntries, linkStripePayments, markPayouts, stripeDashboard, pdfCanEncode, pdfTextPen, imagePdf, PAY_FREQUENCIES, PAY_FREQUENCY_NAMES, payrollRules, cleanPayPerson, cleanPayPeople, newPayPerson, profitLossView, profitLossPdf, profitLossPdfName, receiptView, receiptPdf, receiptPdfName, recordPartialPayment, statementView, statementPdf, statementPdfName, payPersonEnded, payPersonRehired, monthEndIso, weekdayOf, payPeriodFrom, payPeriodLatest, payDayFor, nextPayDates, commonPayFrequency, payPersonHasHistory, removePayPerson, cleanPayRuns, cleanPaySettings, federalWithholding, payYearToDate, payLine, payRunTotals, createPayRun, payRunTransactions, ptoBalanceCenti, payrollQuarter, payrollDeadlines, payrollYearEnd, payStubPdf, payStubView, payStubName, securityWatch, securityCheckup, scamCheck, merchantKey, categorizeExpenses, answerReport, reportIntent, askPeriod,
+  checkDetails, mapWorld, mapLatLon, fitMap, mapLinks, periodBreakdown, previousBounds, auditBooks, setTextLocale, receiptItems, paymentLabel, receiptExtras, cleanItems, itemsCheck, shopKey, learnedCategory, updateExpense, itemsToText, itemsFromText, cashAndChange, DIGEST_WORDS, digestWords, cleanNotifyPrefs, DOC_WORDS, docWords, printWords, paperFor, monthShort, docDate, receiptBankMatch, attachReceipt, sameShop, daysApart, cleanStripe, mergeStripe, stripeBookEntries, linkStripePayments, markPayouts, stripeDashboard, pdfCanEncode, pdfTextPen, imagePdf, PAY_FREQUENCIES, PAY_FREQUENCY_NAMES, payrollRules, cleanPayPerson, cleanPayPeople, newPayPerson, profitLossView, profitLossPdf, profitLossPdfName, receiptView, receiptPdf, receiptPdfName, recordPartialPayment, recordRefund, statementView, statementPdf, statementPdfName, payPersonEnded, payPersonRehired, monthEndIso, weekdayOf, payPeriodFrom, payPeriodLatest, payDayFor, nextPayDates, commonPayFrequency, payPersonHasHistory, removePayPerson, cleanPayRuns, cleanPaySettings, federalWithholding, payYearToDate, payLine, payRunTotals, createPayRun, payRunTransactions, ptoBalanceCenti, payrollQuarter, payrollDeadlines, payrollYearEnd, payStubPdf, payStubView, payStubName, securityWatch, securityCheckup, scamCheck, merchantKey, categorizeExpenses, answerReport, reportIntent, askPeriod,
   padQuad,
   repairAmounts,
   placeText,
