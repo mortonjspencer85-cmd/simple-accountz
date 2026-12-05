@@ -17,6 +17,16 @@
     var q = location.search;
     var local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
     // Inside the App Store / Google Play app (Capacitor), the page is always the live app.
+    // Day and night: dark from 7 in the evening to 7 in the morning by this device's clock, unless turned off in Settings.
+    window.applyTheme = function () {
+      let on = true;
+      try { on = localStorage.getItem("simpleaccountz.theme") !== "off"; } catch (error) { /* keep the default */ }
+      const hour = new Date().getHours();
+      document.documentElement.setAttribute("data-theme", on && (hour >= 19 || hour < 7) ? "dark" : "light");
+    };
+    window.applyTheme();
+    window.setInterval(window.applyTheme, 60000);
+    document.addEventListener("visibilitychange", function () { window.applyTheme(); });
     window.SA_NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
     if (window.SA_NATIVE) document.documentElement.classList.add("native");
     window.SA_LIVE = window.SA_NATIVE || /[?&]live\b/.test(q) || (location.protocol.indexOf("http") === 0 && !local && !/[?&]preview\b/.test(q));
@@ -57,6 +67,10 @@
   }
 
   * { box-sizing: border-box; }
+  /* Night mode: the whole page is inverted, and pictures, video, and canvases are turned back. */
+  html[data-theme="dark"] { filter: invert(1) hue-rotate(180deg); background: #fff; color-scheme: dark; }
+  html[data-theme="dark"] img, html[data-theme="dark"] video, html[data-theme="dark"] canvas { filter: invert(1) hue-rotate(180deg); }
+  @media print { html[data-theme="dark"], html[data-theme="dark"] img, html[data-theme="dark"] video, html[data-theme="dark"] canvas { filter: none; } }
   html, body { margin: 0; height: 100%; }
   body {
     font-family: Inter, ui-sans-serif, system-ui, sans-serif;
@@ -2086,6 +2100,7 @@
         <button class="set-row" id="loc-row" onclick="toggleLocation()"><span class="name">Share my location</span><span class="switch" id="loc-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="loc-sub"></span></button>
         <button class="set-row" id="cam-perm-row" onclick="togglePerm('camera')"><span class="name">Use the camera</span><span class="switch" id="cam-perm-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="cam-perm-sub"></span></button>
         <button class="set-row" id="mic-perm-row" onclick="togglePerm('mic')"><span class="name">Use the microphone</span><span class="switch" id="mic-perm-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="mic-perm-sub"></span></button>
+        <button class="set-row" id="theme-row" onclick="toggleTheme()"><span class="name">Day and night mode</span><span class="switch" id="theme-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="theme-sub"></span></button>
         <button class="set-row" id="install-row" onclick="openInstallHelp()"><span class="name">Get the app</span><span class="sub">Add Simple Accountz to your Home Screen or desktop</span></button>
         <button class="set-row live-only" id="invite-row" onclick="shareInvite()"><span class="name">Invite a business</span><span class="sub" id="invite-sub">Share your link with someone who sends invoices</span></button>
         <button class="set-row" id="brand-row" onclick="toggleBrand()"><span class="name">&ldquo;Made with Simple Accountz&rdquo; on invoices</span><span class="switch" id="brand-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="brand-sub">On</span></button>
@@ -2494,6 +2509,8 @@
       <section class="screen no-tabs" id="pay-run">
         <button class="back" onclick="show('payroll')">Back</button>
         <h2 class="title">Run payroll</h2>
+        <div class="field"><label for="pr-freq">Pay schedule</label><select id="pr-freq" onchange="autoPayDates()"><option value="weekly">Every week</option><option value="biweekly">Every two weeks</option><option value="semimonthly">Twice a month</option><option value="monthly">Once a month</option></select></div>
+        <button class="set-row" id="pr-auto-row" onclick="togglePayDates()"><span class="name">Work out the dates for me</span><span class="switch" id="pr-auto-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="pr-auto-sub"></span></button>
         <div class="field"><label for="pr-date">Pay date</label><input id="pr-date" type="date" onchange="previewPayRun()"></div>
         <div class="field"><label for="pr-start">Pay period starts</label><input id="pr-start" type="date"></div>
         <div class="field"><label for="pr-end">Pay period ends</label><input id="pr-end" type="date"></div>
@@ -5537,13 +5554,36 @@
     showPull(p.name + " is deleted from payroll." + (result.kept ? " Their pay history stays for year-end forms." : ""));
   }
 
+  // Pay dates: worked out from the pay schedule and the last run, or picked by hand. The choice is remembered.
+  const PAYDATES_KEY = "simpleaccountz.paydates";
+  const payDatesAuto = () => { try { return localStorage.getItem(PAYDATES_KEY) !== "manual"; } catch (error) { return true; } };
+  function autoPayDates() {
+    const auto = payDatesAuto();
+    ["pr-date", "pr-start", "pr-end"].forEach((id) => { document.getElementById(id).disabled = auto; });
+    document.getElementById("pr-auto-switch").classList.toggle("off", !auto);
+    document.getElementById("pr-auto-sub").textContent = auto ? "On · the period and pay date follow your schedule and your last pay run. Weekend pay dates move to Friday." : "Off · pick the pay date and period yourself";
+    if (auto) {
+      const d = SA.nextPayDates(payRuns, document.getElementById("pr-freq").value, SA.LEDGER_TODAY);
+      document.getElementById("pr-date").value = d.payDate;
+      document.getElementById("pr-start").value = d.periodStart;
+      document.getElementById("pr-end").value = d.periodEnd;
+    }
+    previewPayRun();
+  }
+  function togglePayDates() {
+    try { localStorage.setItem(PAYDATES_KEY, payDatesAuto() ? "manual" : "auto"); } catch (error) {}
+    autoPayDates();
+  }
+
   function openPayRun() {
     const people = SA.cleanPayPeople(payPeople).filter((p) => p.active);
     if (!people.length) { openPayPerson(""); showPull("Add the first person you pay, then run payroll."); return; }
     const today = SA.LEDGER_TODAY;
+    document.getElementById("pr-freq").value = SA.commonPayFrequency(payPeople);
     document.getElementById("pr-date").value = today;
     document.getElementById("pr-end").value = today;
     document.getElementById("pr-start").value = SA.shiftDate(today, -13);
+    autoPayDates();
     const host = document.getElementById("pr-people");
     host.innerHTML = "";
     people.forEach((p) => {
@@ -12398,7 +12438,21 @@
     } catch (error) { offers = []; }
     renderEarnRows();
   }
+  function themeAutoOn() { try { return localStorage.getItem("simpleaccountz.theme") !== "off"; } catch (error) { return true; } }
+  function toggleTheme() {
+    try { localStorage.setItem("simpleaccountz.theme", themeAutoOn() ? "off" : "on"); } catch (error) {}
+    window.applyTheme();
+    renderThemeRow();
+  }
+  function renderThemeRow() {
+    const sw = document.getElementById("theme-switch");
+    const sub = document.getElementById("theme-sub");
+    if (sw) sw.classList.toggle("off", !themeAutoOn());
+    if (sub) sub.textContent = themeAutoOn() ? "On · dark from 7 PM to 7 AM by this device's clock, light in the day" : "Off · always light";
+  }
+
   function renderEarnRows() {
+    renderThemeRow();
     const installRow = document.getElementById("install-row");
     if (installRow) installRow.hidden = !installKind();
     const sw = document.getElementById("brand-switch");

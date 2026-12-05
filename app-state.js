@@ -5895,6 +5895,65 @@ function cleanPayPerson(raw) {
   raw.removed === true ? { removed: true, active: false } : {});
 }
 
+// ---- Pay dates, worked out for the pay schedule ----
+// Weekly is Monday to Sunday and biweekly is two of those weeks. Twice a month is the 1st to the 15th
+// and the 16th to the last day. Monthly is the whole calendar month. The pay date is the last day of
+// the period (weekly and biweekly: five days after it), moved back to the Friday before if it lands on
+// a weekend. Pay after a run starts the day after that run's period ended, so periods never overlap or skip.
+function monthEndIso(iso) {
+  const p = String(iso).split("-").map(Number);
+  const last = new Date(Date.UTC(p[0], p[1], 0)).getUTCDate();
+  return p[0] + "-" + String(p[1]).padStart(2, "0") + "-" + String(last).padStart(2, "0");
+}
+function weekdayOf(iso) {
+  const p = String(iso).split("-").map(Number);
+  return new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay();
+}
+function payPeriodFrom(freq, start) {
+  const f = PAY_FREQUENCIES[freq] ? freq : "biweekly";
+  if (f === "weekly") return { start, end: shiftDate(start, 6) };
+  if (f === "biweekly") return { start, end: shiftDate(start, 13) };
+  const day = Number(String(start).slice(8, 10));
+  if (f === "semimonthly") return { start, end: day < 16 ? start.slice(0, 8) + "15" : monthEndIso(start) };
+  return day === 1 ? { start, end: monthEndIso(start) } : { start, end: shiftDate(addMonthsIso(start, 1), -1) };
+}
+function payPeriodLatest(freq, today) {
+  const f = PAY_FREQUENCIES[freq] ? freq : "biweekly";
+  const dow = weekdayOf(today);
+  const lastSunday = shiftDate(today, dow === 0 ? -7 : -dow);
+  if (f === "weekly") return { start: shiftDate(lastSunday, -6), end: lastSunday };
+  if (f === "biweekly") return { start: shiftDate(lastSunday, -13), end: lastSunday };
+  const day = Number(String(today).slice(8, 10));
+  if (f === "semimonthly") return day >= 16 ? { start: today.slice(0, 8) + "01", end: today.slice(0, 8) + "15" } : (() => { const prev = shiftDate(today.slice(0, 8) + "01", -1); return { start: prev.slice(0, 8) + "16", end: prev }; })();
+  const prevEnd = shiftDate(today.slice(0, 8) + "01", -1);
+  return { start: prevEnd.slice(0, 8) + "01", end: prevEnd };
+}
+function payDayFor(freq, periodEnd) {
+  const lag = freq === "weekly" || freq === "biweekly" ? 5 : 0;
+  const day = shiftDate(periodEnd, lag);
+  const dow = weekdayOf(day);
+  return dow === 6 ? shiftDate(day, -1) : dow === 0 ? shiftDate(day, -2) : day;
+}
+// The dates for the next pay run: after the latest run's period if there is one, else the latest finished period.
+function nextPayDates(runs, freq, today) {
+  const f = PAY_FREQUENCIES[freq] ? freq : "biweekly";
+  const list = cleanPayRuns(runs).filter((r) => isIso(r.periodEnd));
+  let period;
+  if (list.length) {
+    const lastEnd = list.map((r) => r.periodEnd).sort().pop();
+    period = payPeriodFrom(f, shiftDate(lastEnd, 1));
+  } else period = payPeriodLatest(f, today);
+  const payDate = payDayFor(f, period.end);
+  return { periodStart: period.start, periodEnd: period.end, payDate: !list.length && payDate < today ? (weekdayOf(today) === 6 ? shiftDate(today, 2) : weekdayOf(today) === 0 ? shiftDate(today, 1) : today) : payDate, frequency: f };
+}
+// The schedule most of the current employees are on (biweekly when there is no one yet).
+function commonPayFrequency(people) {
+  const count = {};
+  cleanPayPeople(people).filter((p) => p.active && p.kind !== "contractor").forEach((p) => { count[p.frequency] = (count[p.frequency] || 0) + 1; });
+  const keys = Object.keys(count).sort((a, b) => count[b] - count[a]);
+  return keys.length ? keys[0] : "biweekly";
+}
+
 // Someone stops working here. Their pay runs, stubs, and year-end figures are all kept.
 function payPersonEnded(person, endDate) {
   const p = cleanPayPerson(person);
@@ -7915,7 +7974,7 @@ const SA = {
   PLAN_ORDER, PLAN_NAMES, PLAN_LIMITS, ADDONS, planLimits, planGate, annualSaving, trialDaysLeft, upgradeCopy,
   PERSONAL_CATEGORIES, BUSINESS_CATEGORIES, FLEXIBLE_CATEGORIES, budgetCategories, guessPersonalCategory, categoryOf, cleanBudget, cleanBudgets, budgetStatus, suggestBudget, findRecurring, goalProgress, budgetCoach, canAfford, mergeBudgets,
   textLooksReadable, mergeScans, scanIsComplete, fixLabelWords, consistentTotal,
-  checkDetails, mapWorld, mapLatLon, fitMap, mapLinks, periodBreakdown, previousBounds, auditBooks, setTextLocale, receiptItems, paymentLabel, receiptExtras, cleanItems, itemsCheck, shopKey, learnedCategory, updateExpense, itemsToText, itemsFromText, cashAndChange, DIGEST_WORDS, digestWords, cleanNotifyPrefs, DOC_WORDS, docWords, printWords, paperFor, monthShort, docDate, receiptBankMatch, attachReceipt, sameShop, daysApart, cleanStripe, mergeStripe, stripeBookEntries, linkStripePayments, markPayouts, stripeDashboard, pdfCanEncode, pdfTextPen, imagePdf, PAY_FREQUENCIES, PAY_FREQUENCY_NAMES, payrollRules, cleanPayPerson, cleanPayPeople, newPayPerson, payPersonEnded, payPersonRehired, payPersonHasHistory, removePayPerson, cleanPayRuns, cleanPaySettings, federalWithholding, payYearToDate, payLine, payRunTotals, createPayRun, payRunTransactions, ptoBalanceCenti, payrollQuarter, payrollDeadlines, payrollYearEnd, payStubPdf, payStubView, payStubName, securityWatch, securityCheckup, scamCheck, merchantKey, categorizeExpenses, answerReport, reportIntent, askPeriod,
+  checkDetails, mapWorld, mapLatLon, fitMap, mapLinks, periodBreakdown, previousBounds, auditBooks, setTextLocale, receiptItems, paymentLabel, receiptExtras, cleanItems, itemsCheck, shopKey, learnedCategory, updateExpense, itemsToText, itemsFromText, cashAndChange, DIGEST_WORDS, digestWords, cleanNotifyPrefs, DOC_WORDS, docWords, printWords, paperFor, monthShort, docDate, receiptBankMatch, attachReceipt, sameShop, daysApart, cleanStripe, mergeStripe, stripeBookEntries, linkStripePayments, markPayouts, stripeDashboard, pdfCanEncode, pdfTextPen, imagePdf, PAY_FREQUENCIES, PAY_FREQUENCY_NAMES, payrollRules, cleanPayPerson, cleanPayPeople, newPayPerson, payPersonEnded, payPersonRehired, monthEndIso, weekdayOf, payPeriodFrom, payPeriodLatest, payDayFor, nextPayDates, commonPayFrequency, payPersonHasHistory, removePayPerson, cleanPayRuns, cleanPaySettings, federalWithholding, payYearToDate, payLine, payRunTotals, createPayRun, payRunTransactions, ptoBalanceCenti, payrollQuarter, payrollDeadlines, payrollYearEnd, payStubPdf, payStubView, payStubName, securityWatch, securityCheckup, scamCheck, merchantKey, categorizeExpenses, answerReport, reportIntent, askPeriod,
   padQuad,
   repairAmounts,
   placeText,
