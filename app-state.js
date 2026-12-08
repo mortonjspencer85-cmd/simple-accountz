@@ -3207,6 +3207,9 @@ function emptyBooks() {
     jobs: [],
     payPeople: [],
     payRuns: [],
+    timePunches: [],
+    timeOff: [],
+    timeSettings: cleanTimeSettings(null),
     paySettings: cleanPaySettings(null),
     notifyPrefs: cleanNotifyPrefs(null),
     stripe: cleanStripe(null),
@@ -3235,6 +3238,9 @@ function serializeBooks(state) {
     jobs: cleanJobs(s.jobs),
     payPeople: cleanPayPeople(s.payPeople),
     payRuns: cleanPayRuns(s.payRuns),
+    timePunches: cleanTimePunches(s.timePunches),
+    timeOff: cleanTimeOff(s.timeOff),
+    timeSettings: cleanTimeSettings(s.timeSettings),
     paySettings: cleanPaySettings(s.paySettings),
     notifyPrefs: cleanNotifyPrefs(s.notifyPrefs),
     stripe: cleanStripe(s.stripe),
@@ -3267,6 +3273,9 @@ function restoreBooks(text) {
     jobs: cleanJobs(raw.jobs),
     payPeople: cleanPayPeople(raw.payPeople),
     payRuns: cleanPayRuns(raw.payRuns),
+    timePunches: cleanTimePunches(raw.timePunches),
+    timeOff: cleanTimeOff(raw.timeOff),
+    timeSettings: cleanTimeSettings(raw.timeSettings),
     paySettings: cleanPaySettings(raw.paySettings),
     notifyPrefs: cleanNotifyPrefs(raw.notifyPrefs),
     stripe: cleanStripe(raw.stripe),
@@ -3511,7 +3520,10 @@ function mergeBooks(local, server) {
     jobs: withoutDeleted(mergeJobs(mine.jobs, theirs.jobs), deleted),
     payPeople: withoutDeleted(mergePayPeople(mine.payPeople, theirs.payPeople), deleted),
     payRuns: withoutDeleted(cleanPayRuns(unionById(mine.payRuns, theirs.payRuns)), deleted),
-    paySettings: cleanPaySettings(mine.paySettings),
+    timePunches: withoutDeleted(mergeTimePunches(mine.timePunches, theirs.timePunches), deleted),
+    timeOff: withoutDeleted(mergeTimeOff(mine.timeOff, theirs.timeOff), deleted),
+    timeSettings: cleanTimeSettings((theirs.timeSettings && theirs.timeSettings.updated > ((mine.timeSettings && mine.timeSettings.updated) || 0)) ? theirs.timeSettings : mine.timeSettings),
+    paySettings: cleanPaySettings(Object.assign({}, mine.paySettings, { filed: Object.assign({}, theirs.paySettings && theirs.paySettings.filed, mine.paySettings && mine.paySettings.filed) })),
     // The newer choice wins, whichever device made it.
     notifyPrefs: cleanNotifyPrefs((theirs.notifyPrefs && theirs.notifyPrefs.updated > ((mine.notifyPrefs && mine.notifyPrefs.updated) || 0)) ? theirs.notifyPrefs : mine.notifyPrefs),
     stripe: mergeStripe(mine.stripe, theirs.stripe),
@@ -6426,6 +6438,8 @@ function cleanPayPerson(raw) {
     healthMinor: centsOf(raw.healthMinor, 1e9),
     ptoPer40Centi: centsOf(raw.ptoPer40Centi, 4000),
     ptoStartCenti: centsOf(raw.ptoStartCenti, 1e6),
+    perms: cleanTimePerms(raw.perms),
+    pin: cleanPinHash(raw.pin),
     start: isIso(raw.start) ? raw.start : "",
     active: raw.active !== false,
     updated: Number(raw.updated) || 0
@@ -6583,8 +6597,99 @@ function cleanPayRuns(list) {
 function cleanPaySettings(raw) {
   const s = raw && typeof raw === "object" ? raw : {};
   return { sutaBps: bpsOf(s.sutaBps, 2000), sutaBaseMinor: centsOf(s.sutaBaseMinor, 1e9) || 700000, depositor: s.depositor === "semiweekly" ? "semiweekly" : "monthly",
-    country: /^[A-Z]{2}$/.test(String(s.country || "")) ? s.country : "US", employerSocialBps: bpsOf(s.employerSocialBps, 6000) };
+    country: /^[A-Z]{2}$/.test(String(s.country || "")) ? s.country : "US", employerSocialBps: bpsOf(s.employerSocialBps, 6000), filed: cleanFiled(s.filed) };
 }
+
+// Which returns the person says they have filed: { "941-2026-1": { date, conf } }.
+function cleanFiled(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  Object.keys(raw).filter((k) => /^(941-\d{4}-[1-4]|940-\d{4})$/.test(k)).slice(0, 80).forEach((k) => {
+    const v = raw[k];
+    if (v && isIso(v.date)) out[k] = { date: v.date, conf: String(v.conf || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 40) };
+  });
+  return out;
+}
+
+function markFiled(settings, key, date, conf) {
+  const cur = cleanPaySettings(settings);
+  const filed = Object.assign({}, cur.filed);
+  if (date) filed[key] = { date, conf };
+  else delete filed[key];
+  return cleanPaySettings(Object.assign({}, cur, { filed }));
+}
+
+// The payroll returns for a year: each quarter's Form 941 lines, the year's Form 940, and the W-2 and 1099-NEC
+// figures, with due dates and what has been marked filed. These are worksheets to fill the real forms from;
+// Simple Accountz does not file anything with a tax agency.
+function taxFilingPlan(people, runs, settings, year, today) {
+  const st = cleanPaySettings(settings);
+  const list = cleanPayRuns(runs);
+  const quarters = [1, 2, 3, 4].map((q) => {
+    const t = payrollQuarter(list, year, q);
+    const due = q === 4 ? (year + 1) + "-01-31" : year + "-" + ["04-30", "07-31", "10-31"][q - 1];
+    const end = year + "-" + ["03-31", "06-30", "09-30", "12-31"][q - 1];
+    const filed = st.filed["941-" + year + "-" + q] || null;
+    const wages = t.wagesMinor;
+    return { q, due, end, filed, wagesMinor: wages, fitMinor: t.fitMinor, ssMinor: t.ssMinor, medicareMinor: t.medicareMinor, totalTaxMinor: t.fitMinor + t.ssMinor + t.medicareMinor, stateMinor: t.stateMinor, sutaMinor: t.sutaMinor,
+      status: !wages ? "none" : filed ? "filed" : today > due ? "late" : today > end ? "due" : "upcoming" };
+  });
+  let futaWages = 0, futa = 0, wages = 0;
+  list.filter((r) => r.payDate.slice(0, 4) === String(year)).forEach((r) => r.lines.forEach((l) => { if (l.kind !== "contractor") { futaWages += l.futaWagesMinor; futa += l.futaMinor; wages += l.grossMinor; } }));
+  const due940 = (year + 1) + "-01-31";
+  const filed940 = st.filed["940-" + year] || null;
+  return { year, quarters, form940: { wagesMinor: wages, futaWagesMinor: futaWages, futaMinor: futa, due: due940, filed: filed940, status: !wages ? "none" : filed940 ? "filed" : today > due940 ? "late" : "upcoming" },
+    forms: payrollYearEnd(people, list, year, st.country) };
+}
+
+function filingCsv(plan) {
+  const lines = [["Return", "Period", "Due", "Wages", "Federal income tax withheld", "Social Security tax (both shares)", "Medicare tax (both shares)", "Total taxes", "Status"].map(csvCell).join(",")];
+  const m = (v) => (v / 100).toFixed(2);
+  plan.quarters.forEach((q) => lines.push(["Form 941", plan.year + " Q" + q.q, q.due, m(q.wagesMinor), m(q.fitMinor), m(q.ssMinor), m(q.medicareMinor), m(q.totalTaxMinor), q.status].map(csvCell).join(",")));
+  const f = plan.form940;
+  lines.push(["Form 940", String(plan.year), f.due, m(f.wagesMinor), "", "", "", m(f.futaMinor), f.status].map(csvCell).join(","));
+  return lines.join("\r\n") + "\r\n";
+}
+
+// W-2 and 1099-NEC figures, one line each, with no Social Security number (that is never kept here).
+function yearEndCsv(plan) {
+  const m = (v) => (v == null ? "" : (v / 100).toFixed(2));
+  const lines = [["Form", "Name", "Box 1", "Box 2 federal tax", "Box 3 SS wages", "Box 4 SS tax", "Box 5 Medicare wages", "Box 6 Medicare tax", "Box 12 D retirement", "Box 16/17 state tax"].map(csvCell).join(",")];
+  plan.forms.forEach((f) => lines.push([f.form, f.name, m(f.box1Minor), m(f.box2Minor), m(f.box3Minor), m(f.box4Minor), m(f.box5Minor), m(f.box6Minor), m(f.box12dMinor), m(f.box17Minor)].map(csvCell).join(",")));
+  return lines.join("\r\n") + "\r\n";
+}
+
+// State quarterly wage report figures per person: gross wages, state tax withheld, and unemployment-taxable wages.
+function stateWageCsv(runs, year, quarter) {
+  const months = [(quarter - 1) * 3 + 1, (quarter - 1) * 3 + 3];
+  const by = {};
+  cleanPayRuns(runs).forEach((r) => {
+    const mo = Number(r.payDate.slice(5, 7));
+    if (r.payDate.slice(0, 4) !== String(year) || mo < months[0] || mo > months[1]) return;
+    r.lines.filter((l) => l.kind !== "contractor").forEach((l) => {
+      const o = (by[l.personId] = by[l.personId] || { name: l.name, gross: 0, state: 0, suta: 0 });
+      o.gross += l.grossMinor; o.state += l.stateMinor; o.suta += l.sutaWagesMinor;
+    });
+  });
+  const lines = [["Name", "Gross wages", "State tax withheld", "Unemployment-taxable wages"].map(csvCell).join(",")];
+  Object.keys(by).forEach((id) => lines.push([by[id].name, (by[id].gross / 100).toFixed(2), (by[id].state / 100).toFixed(2), (by[id].suta / 100).toFixed(2)].map(csvCell).join(",")));
+  return lines.join("\r\n") + "\r\n";
+}
+
+// What the employer's app tells the clock server about each employee. Pay is shared only for people allowed to see it.
+function clockRoster(people, runs, today, currency) {
+  return cleanPayPeople(people).filter((p) => p.kind === "employee" && !p.removed).slice(0, 500).map((p) => {
+    const mine = cleanPayRuns(runs).filter((r) => r.lines.some((l) => l.personId === p.id)).sort((a, b) => (a.payDate < b.payDate ? 1 : -1));
+    const line = mine.length ? mine[0].lines.find((l) => l.personId === p.id) : null;
+    const out = { id: p.id, name: p.name, title: p.title, active: p.active, perms: p.perms };
+    if (p.perms.pay) {
+      out.pay = { payType: p.payType, rateMinor: p.rateMinor, lastDate: mine.length ? mine[0].payDate : "", lastNetMinor: line ? line.netMinor : 0, lastGrossMinor: line ? line.grossMinor : 0, currency: currency || "USD",
+        ytdGrossMinor: mine.filter((r) => r.payDate.slice(0, 4) === String(today).slice(0, 4)).reduce((a, r) => a + r.lines.filter((l) => l.personId === p.id).reduce((b, l) => b + l.grossMinor, 0), 0) };
+    }
+    return out;
+  });
+}
+
 
 // The person with the newer edit wins; runs are kept from both devices.
 function mergePayPeople(mine, theirs) {
@@ -6745,6 +6850,412 @@ function payRunTransactions(run) {
   });
   add("tax", "Payroll taxes (employer share)", payRunTotals(r).employerTaxMinor, "Payroll taxes");
   return out;
+}
+
+// ---- Time clock: clock in, lunch, clock out, timesheets, time off, and the employer's dashboard ----
+// Employees do not sign in to Simple Accountz. They clock in on a device the employer sets up, with a PIN the
+// employer gave them; every punch is a record in the employer's books. The employer decides, per person,
+// which features that person can use.
+const TIME_PERMS = ["clock", "lunch", "hours", "pay", "timeOff", "fixes"];
+const TIME_PERM_DEFAULTS = { clock: true, lunch: true, hours: true, pay: false, timeOff: true, fixes: true };
+const TIME_OFF_KINDS = ["pto", "sick", "unpaid"];
+const TIME_PUNCH_MAX = 6000;
+const TC_MIN = 60 * 1000;
+
+function cleanTimePerms(raw) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const out = {};
+  TIME_PERMS.forEach((k) => { out[k] = typeof r[k] === "boolean" ? r[k] : TIME_PERM_DEFAULTS[k]; });
+  return out;
+}
+
+function cleanPinHash(value) {
+  return /^[0-9a-f]{64}$/.test(String(value || "")) ? String(value) : "";
+}
+
+function cleanTimeSettings(raw) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const pick = (v, list, d) => (list.indexOf(Number(v)) !== -1 ? Number(v) : d);
+  return {
+    enabled: r.enabled !== false,
+    // Weekly hours after which overtime starts; 0 turns overtime off.
+    overtimeAfterMin: Math.min(Math.round(Number(r.overtimeAfterMin) || 0), 100 * 60) || (r.overtimeAfterMin === 0 ? 0 : 40 * 60),
+    overtimeBps: Math.min(Math.max(Math.round(Number(r.overtimeBps)) || 15000, 10000), 30000),
+    lunchPaid: r.lunchPaid === true,
+    // Taken off shifts of six hours or more with no lunch punched.
+    autoLunchMin: Math.min(Math.max(Math.round(Number(r.autoLunchMin)) || 0, 0), 120),
+    roundMin: pick(r.roundMin, [0, 5, 10, 15], 0),
+    maxShiftHours: Math.min(Math.max(Math.round(Number(r.maxShiftHours)) || 16, 4), 24),
+    pinRequired: r.pinRequired !== false,
+    // Employees' own devices check where they are against these sites: off, warn the employer, or require.
+    geoMode: r.geoMode === "warn" || r.geoMode === "require" ? r.geoMode : "off",
+    sites: cleanWorkSites(r.sites),
+    updated: Number(r.updated) || 0
+  };
+}
+
+function cleanWorkSites(list) {
+  return (Array.isArray(list) ? list : []).slice(0, 20).map((s) => {
+    const lat = Number(s && s.lat), lng = Number(s && s.lng);
+    return { name: String((s && s.name) || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 60), lat, lng, radiusM: Math.min(Math.max(Math.round(Number(s && s.radiusM)) || 100, 25), 5000) };
+  }).filter((s) => s.name && Number.isFinite(s.lat) && Number.isFinite(s.lng) && Math.abs(s.lat) <= 90 && Math.abs(s.lng) <= 180);
+}
+
+function cleanTimePunch(raw) {
+  if (!raw || typeof raw !== "object" || typeof raw.id !== "string" || typeof raw.personId !== "string") return null;
+  const inAt = Math.round(Number(raw.inAt));
+  if (!Number.isFinite(inAt) || inAt <= 0 || !isIso(raw.day)) return null;
+  const outAt = Math.round(Number(raw.outAt));
+  const out = Number.isFinite(outAt) && outAt >= inAt ? outAt : 0;
+  const breaks = (Array.isArray(raw.breaks) ? raw.breaks : []).slice(0, 8).map((b) => {
+    const s = Math.round(Number(b && b.s));
+    const e = Math.round(Number(b && b.e));
+    if (!Number.isFinite(s) || s < inAt) return null;
+    return { s, e: Number.isFinite(e) && e >= s ? e : 0 };
+  }).filter(Boolean);
+  const geo = {};
+  ["in", "out"].forEach((k) => {
+    const g = raw.geo && raw.geo[k];
+    if (g && typeof g === "object") geo[k] = { ok: g.ok !== false, site: String(g.site || "").slice(0, 60), distM: Math.min(Math.max(Math.round(Number(g.distM)) || 0, 0), 99999999), reason: String(g.reason || "").slice(0, 20) };
+  });
+  return {
+    id: raw.id.slice(0, 60), personId: raw.personId.slice(0, 60), day: raw.day, inAt, outAt: out, breaks, geo,
+    note: String(raw.note || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 200),
+    by: raw.by === "employer" ? "employer" : "employee",
+    edited: raw.edited === true, auto: raw.auto === true, approved: raw.approved === true,
+    updated: Number(raw.updated) || 0
+  };
+}
+
+function cleanTimePunches(list) {
+  const seen = {};
+  return (Array.isArray(list) ? list : []).map(cleanTimePunch).filter((p) => p && !seen[p.id] && (seen[p.id] = true))
+    .sort((a, b) => a.inAt - b.inAt).slice(-TIME_PUNCH_MAX);
+}
+
+function mergeTimePunches(mine, theirs) {
+  const byId = {};
+  cleanTimePunches(theirs).concat(cleanTimePunches(mine)).forEach((p) => { if (!byId[p.id] || p.updated >= byId[p.id].updated) byId[p.id] = p; });
+  return cleanTimePunches(Object.keys(byId).map((id) => byId[id]));
+}
+
+function cleanTimeOffItem(raw) {
+  if (!raw || typeof raw !== "object" || typeof raw.id !== "string" || typeof raw.personId !== "string") return null;
+  if (!isIso(raw.start)) return null;
+  const end = isIso(raw.end) && raw.end >= raw.start ? raw.end : raw.start;
+  return {
+    id: raw.id.slice(0, 60), personId: raw.personId.slice(0, 60), start: raw.start, end,
+    kind: TIME_OFF_KINDS.indexOf(raw.kind) !== -1 ? raw.kind : "pto",
+    hoursCenti: centsOf(raw.hoursCenti, 100000),
+    note: String(raw.note || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 200),
+    status: raw.status === "approved" || raw.status === "declined" ? raw.status : "pending",
+    updated: Number(raw.updated) || 0
+  };
+}
+
+function cleanTimeOff(list) {
+  const seen = {};
+  return (Array.isArray(list) ? list : []).map(cleanTimeOffItem).filter((p) => p && !seen[p.id] && (seen[p.id] = true))
+    .sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0)).slice(-1500);
+}
+
+function mergeTimeOff(mine, theirs) {
+  const byId = {};
+  cleanTimeOff(theirs).concat(cleanTimeOff(mine)).forEach((p) => { if (!byId[p.id] || p.updated >= byId[p.id].updated) byId[p.id] = p; });
+  return cleanTimeOff(Object.keys(byId).map((id) => byId[id]));
+}
+
+// Day arithmetic on YYYY-MM-DD strings, safe across time zones and daylight saving.
+function tcDayMs(day) { return Date.parse(day + "T00:00:00Z"); }
+function tcAddDays(day, n) { return new Date(tcDayMs(day) + n * 86400000).toISOString().slice(0, 10); }
+// Weeks run Monday to Sunday.
+function tcWeekStart(day) { const dow = (new Date(tcDayMs(day)).getUTCDay() + 6) % 7; return tcAddDays(day, -dow); }
+function tcWorkdays(start, end) {
+  let n = 0;
+  for (let d = start, i = 0; d <= end && i < 400; d = tcAddDays(d, 1), i++) { const w = new Date(tcDayMs(d)).getUTCDay(); if (w !== 0 && w !== 6) n++; }
+  return n;
+}
+
+function timeOpenPunch(punches, personId) {
+  const mine = (Array.isArray(punches) ? punches : []).filter((p) => p.personId === personId && !p.outAt);
+  return mine.length ? mine[mine.length - 1] : null;
+}
+
+// Minutes worked in one shift: lunch is taken off unless the employer pays for it.
+function punchMinutes(punch, settings, now) {
+  const s = cleanTimeSettings(settings);
+  const end = punch.outAt || now || punch.inAt;
+  let total = Math.max(0, (end - punch.inAt) / TC_MIN);
+  let lunch = 0;
+  punch.breaks.forEach((b) => { lunch += Math.max(0, ((b.e || end) - b.s) / TC_MIN); });
+  if (!lunch && s.autoLunchMin && total >= 360) lunch = s.autoLunchMin;
+  if (!s.lunchPaid) total = Math.max(0, total - lunch);
+  total = Math.round(total);
+  return s.roundMin ? Math.round(total / s.roundMin) * s.roundMin : total;
+}
+
+// What the person is doing now: "in", "lunch", or "out".
+function timeStatus(punches, personId) {
+  const open = timeOpenPunch(punches, personId);
+  if (!open) return { state: "out", since: 0 };
+  const lunch = open.breaks.length && !open.breaks[open.breaks.length - 1].e ? open.breaks[open.breaks.length - 1] : null;
+  return lunch ? { state: "lunch", since: lunch.s, shiftSince: open.inAt } : { state: "in", since: open.inAt, shiftSince: open.inAt };
+}
+
+// The actions a person may take right now, with the employer's switches applied.
+function timeActions(person, punches) {
+  const p = cleanPayPerson(person);
+  if (!p || !p.active || p.kind !== "employee") return [];
+  const state = timeStatus(punches, p.id).state;
+  const out = [];
+  if (state === "out" && p.perms.clock) out.push("in");
+  if (state === "in") { if (p.perms.lunch) out.push("lunchStart"); if (p.perms.clock) out.push("out"); }
+  if (state === "lunch") { out.push("lunchEnd"); if (p.perms.clock) out.push("out"); }
+  return out;
+}
+
+// Clock in, start or end lunch, or clock out. Returns the new list of punches or an error code.
+function clockAction(punches, person, action, nowMs, day, settings) {
+  const s = cleanTimeSettings(settings);
+  const p = cleanPayPerson(person);
+  const list = cleanTimePunches(punches);
+  if (!p || p.kind !== "employee" || !p.active) return { ok: false, error: "not-employee" };
+  if (!s.enabled) return { ok: false, error: "off" };
+  if (!isIso(day) || !Number.isFinite(nowMs) || nowMs <= 0) return { ok: false, error: "time" };
+  let closedStale = false;
+  // A shift left open for too long was forgotten; close it at a normal day's length so it cannot grow without end.
+  let open = timeOpenPunch(list, p.id);
+  if (open && nowMs - open.inAt > s.maxShiftHours * 3600000) {
+    const end = open.inAt + Math.min(8, s.maxShiftHours) * 3600000;
+    const fixed = Object.assign({}, open, { outAt: end, auto: true, updated: nowMs, breaks: open.breaks.map((b) => (b.e ? b : { s: b.s, e: Math.min(Math.max(b.s, end), end) })) });
+    list[list.indexOf(open)] = fixed;
+    closedStale = true;
+    open = null;
+  }
+  const state = open ? timeStatus([open], p.id).state : "out";
+  const allowed = (open ? timeActions(p, list) : timeActions(p, list));
+  if (action === "in") {
+    if (!p.perms.clock) return { ok: false, error: "not-allowed" };
+    if (state !== "out") return { ok: false, error: "already-in" };
+    const punch = cleanTimePunch({ id: uniqueId("punch"), personId: p.id, day, inAt: nowMs, outAt: 0, breaks: [], by: "employee", updated: nowMs });
+    return { ok: true, punches: cleanTimePunches(list.concat(punch)), punch, closedStale };
+  }
+  if (!open) return { ok: false, error: closedStale ? "was-stale" : "not-in", punches: closedStale ? cleanTimePunches(list) : undefined, closedStale };
+  if (action === "lunchStart") {
+    if (!p.perms.lunch) return { ok: false, error: "not-allowed" };
+    if (state === "lunch") return { ok: false, error: "on-lunch" };
+    const next = Object.assign({}, open, { breaks: open.breaks.concat({ s: nowMs, e: 0 }), updated: nowMs });
+    list[list.indexOf(open)] = next;
+    return { ok: true, punches: cleanTimePunches(list), punch: next };
+  }
+  if (action === "lunchEnd") {
+    if (state !== "lunch") return { ok: false, error: "not-on-lunch" };
+    const breaks = open.breaks.map((b, i) => (i === open.breaks.length - 1 ? { s: b.s, e: Math.max(nowMs, b.s) } : b));
+    const next = Object.assign({}, open, { breaks, updated: nowMs });
+    list[list.indexOf(open)] = next;
+    return { ok: true, punches: cleanTimePunches(list), punch: next };
+  }
+  if (action === "out") {
+    if (!p.perms.clock) return { ok: false, error: "not-allowed" };
+    const end = Math.max(nowMs, open.inAt);
+    const breaks = open.breaks.map((b) => (b.e ? b : { s: b.s, e: end }));
+    const next = Object.assign({}, open, { outAt: end, breaks, updated: nowMs });
+    list[list.indexOf(open)] = next;
+    return { ok: true, punches: cleanTimePunches(list), punch: next };
+  }
+  void allowed;
+  return { ok: false, error: "action" };
+}
+
+// The employer adds or corrects a shift. Times are in milliseconds; lunchMin is a number of minutes.
+function employerPunch(punches, personId, fields, nowMs) {
+  const f = fields || {};
+  const list = cleanTimePunches(punches);
+  const inAt = Math.round(Number(f.inAt));
+  const outAt = Math.round(Number(f.outAt));
+  if (!Number.isFinite(inAt) || !Number.isFinite(outAt) || outAt <= inAt || outAt - inAt > 24 * 3600000) return { ok: false, error: "times" };
+  const lunch = Math.min(Math.max(Math.round(Number(f.lunchMin)) || 0, 0), 240);
+  const breaks = lunch ? [{ s: inAt + Math.floor((outAt - inAt) / 2) - lunch * TC_MIN / 2, e: inAt + Math.floor((outAt - inAt) / 2) + lunch * TC_MIN / 2 }].filter((b) => b.s >= inAt && b.e <= outAt) : [];
+  const base = f.id ? list.find((p) => p.id === f.id) : null;
+  const next = cleanTimePunch(Object.assign({}, base || {}, {
+    id: base ? base.id : uniqueId("punch"), personId: base ? base.personId : personId, day: isIso(f.day) ? f.day : (base ? base.day : ""),
+    inAt, outAt, breaks, note: f.note !== undefined ? f.note : (base ? base.note : ""), by: "employer", edited: !!base, approved: false, auto: false, updated: nowMs
+  }));
+  if (!next) return { ok: false, error: "times" };
+  return { ok: true, punches: cleanTimePunches(list.filter((p) => p.id !== next.id).concat(next)), punch: next };
+}
+
+function approveTimesheet(punches, personId, start, end, nowMs) {
+  return cleanTimePunches(punches).map((p) => (p.personId === personId && p.day >= start && p.day <= end && p.outAt && !p.approved
+    ? Object.assign({}, p, { approved: true, updated: nowMs }) : p));
+}
+
+// One person's hours between two days: by day, with the overtime the weekly threshold makes.
+function timesheet(punches, personId, start, end, settings, now) {
+  const s = cleanTimeSettings(settings);
+  const mine = cleanTimePunches(punches).filter((p) => p.personId === personId && p.day >= start && p.day <= end);
+  const days = {};
+  const weeks = {};
+  let total = 0;
+  mine.forEach((p) => {
+    const m = punchMinutes(p, s, now);
+    (days[p.day] = days[p.day] || { day: p.day, minutes: 0, punches: [] });
+    days[p.day].minutes += m;
+    days[p.day].punches.push(p);
+    const w = tcWeekStart(p.day);
+    weeks[w] = (weeks[w] || 0) + m;
+    total += m;
+  });
+  let overtime = 0;
+  if (s.overtimeAfterMin) Object.keys(weeks).forEach((w) => { overtime += Math.max(0, weeks[w] - s.overtimeAfterMin); });
+  return {
+    days: Object.keys(days).sort().map((d) => days[d]), totalMin: total, overtimeMin: overtime, regularMin: total - overtime,
+    unapproved: mine.filter((p) => p.outAt && !p.approved).length, open: mine.some((p) => !p.outAt)
+  };
+}
+
+const tcCenti = (min) => Math.round(min * 100 / 60);
+
+// Hours for a pay run, in hundredths: regular, overtime, and the paid time off the employer approved.
+function hoursForPayRun(punches, timeOff, person, start, end, settings, now) {
+  const p = cleanPayPerson(person);
+  if (!p || p.kind !== "employee") return { hoursCenti: 0, overtimeCenti: 0, ptoCenti: 0, unapproved: 0 };
+  const sheet = timesheet(punches, p.id, start, end, settings, now);
+  let pto = 0;
+  cleanTimeOff(timeOff).filter((t) => t.personId === p.id && t.status === "approved" && t.kind === "pto" && t.end >= start && t.start <= end).forEach((t) => {
+    const a = t.start < start ? start : t.start;
+    const b = t.end > end ? end : t.end;
+    const wanted = t.hoursCenti && a === t.start && b === t.end ? t.hoursCenti : tcWorkdays(a, b) * 800;
+    pto += wanted;
+  });
+  return { hoursCenti: tcCenti(sheet.regularMin), overtimeCenti: tcCenti(sheet.overtimeMin), ptoCenti: pto, unapproved: sheet.unapproved };
+}
+
+// A person asks for time off, if the employer let them.
+function requestTimeOff(list, person, fields, nowMs) {
+  const p = cleanPayPerson(person);
+  if (!p || p.kind !== "employee" || !p.active) return { ok: false, error: "not-employee" };
+  if (!p.perms.timeOff) return { ok: false, error: "not-allowed" };
+  const f = fields || {};
+  if (!isIso(f.start)) return { ok: false, error: "dates" };
+  const item = cleanTimeOffItem({ id: uniqueId("off"), personId: p.id, start: f.start, end: f.end, kind: f.kind, hoursCenti: f.hoursCenti, note: f.note, status: "pending", updated: nowMs });
+  if (!item || (isIso(f.end) && f.end < f.start)) return { ok: false, error: "dates" };
+  return { ok: true, timeOff: cleanTimeOff(cleanTimeOff(list).concat(item)), item };
+}
+
+function decideTimeOff(list, id, status, nowMs) {
+  if (status !== "approved" && status !== "declined" && status !== "pending") return cleanTimeOff(list);
+  return cleanTimeOff(list).map((t) => (t.id === id ? Object.assign({}, t, { status, updated: nowMs }) : t));
+}
+
+// What one employee may see on the time clock. Anything the employer switched off is left out.
+// A person adds a note to one of their own shifts (a forgotten punch, say) for the employer to see, if allowed.
+function noteTimePunch(punches, person, punchId, text, nowMs) {
+  const p = cleanPayPerson(person);
+  const list = cleanTimePunches(punches);
+  const hit = p && list.find((x) => x.id === punchId && x.personId === p.id);
+  if (!p || !hit) return { ok: false, error: "not-found" };
+  if (!p.perms.fixes) return { ok: false, error: "not-allowed" };
+  const next = cleanTimePunch(Object.assign({}, hit, { note: text, approved: false, updated: nowMs }));
+  return { ok: true, punches: cleanTimePunches(list.map((x) => (x.id === punchId ? next : x))) };
+}
+
+function employeeTimeView(person, punches, timeOff, settings, now, today, runs) {
+  const p = cleanPayPerson(person);
+  if (!p) return null;
+  const status = timeStatus(punches, p.id);
+  const week = tcWeekStart(today);
+  const view = { id: p.id, name: p.name, state: status.state, since: status.since, shiftSince: status.shiftSince || 0, actions: timeActions(p, punches), perms: p.perms };
+  if (p.perms.hours) {
+    const t = timesheet(punches, p.id, today, today, settings, now);
+    const w = timesheet(punches, p.id, week, tcAddDays(week, 6), settings, now);
+    view.todayMin = t.totalMin;
+    view.weekMin = w.totalMin;
+    view.weekOvertimeMin = w.overtimeMin;
+    view.recent = cleanTimePunches(punches).filter((x) => x.personId === p.id && x.outAt).slice(-6).reverse()
+      .map((x) => ({ id: x.id, day: x.day, minutes: punchMinutes(x, settings, now), inAt: x.inAt, outAt: x.outAt, note: x.note, approved: x.approved }));
+  }
+  if (p.perms.pay) {
+    const mine = cleanPayRuns(runs).filter((r) => r.lines.some((l) => l.personId === p.id)).sort((a, b) => (a.payDate < b.payDate ? 1 : -1));
+    const line = mine.length ? mine[0].lines.find((l) => l.personId === p.id) : null;
+    view.pay = { rateMinor: p.rateMinor, payType: p.payType, lastDate: mine.length ? mine[0].payDate : "", lastNetMinor: line ? line.netMinor : 0, lastGrossMinor: line ? line.grossMinor : 0,
+      ytdGrossMinor: mine.filter((r) => r.payDate.slice(0, 4) === String(today).slice(0, 4)).reduce((sum, r) => sum + r.lines.filter((l) => l.personId === p.id).reduce((a, l) => a + l.grossMinor, 0), 0) };
+  }
+  if (p.perms.timeOff) view.timeOff = cleanTimeOff(timeOff).filter((t) => t.personId === p.id && t.end >= tcAddDays(today, -30)).slice(-8);
+  return view;
+}
+
+// The employer's dashboard: everyone, right now and over time.
+function timeDashboard(people, punches, timeOff, settings, now, today) {
+  const s = cleanTimeSettings(settings);
+  const staff = cleanPayPeople(people).filter((p) => p.active && !p.removed && p.kind === "employee");
+  const list = cleanTimePunches(punches);
+  const offs = cleanTimeOff(timeOff);
+  const week = tcWeekStart(today);
+  const weekEnd = tcAddDays(week, 6);
+  const since14 = tcAddDays(today, -13);
+  const flags = [];
+  const rows = staff.map((p) => {
+    const status = timeStatus(list, p.id);
+    const t = timesheet(list, p.id, today, today, s, now);
+    const w = timesheet(list, p.id, week, weekEnd, s, now);
+    const f = timesheet(list, p.id, since14, today, s, now);
+    const leave = offs.find((o) => o.personId === p.id && o.status === "approved" && o.start <= today && o.end >= today);
+    const hourly = p.payType === "hourly";
+    const rate = p.rateMinor;
+    const labor = hourly
+      ? Math.round(w.regularMin * rate / 60 + w.overtimeMin * rate * s.overtimeBps / 10000 / 60)
+      : Math.round(rate / 52);
+    const open = timeOpenPunch(list, p.id);
+    if (open && now - open.inAt > s.maxShiftHours * 3600000) flags.push({ personId: p.id, name: p.name, kind: "open-long" });
+    if (s.overtimeAfterMin && w.totalMin >= s.overtimeAfterMin - 300 && w.overtimeMin === 0) flags.push({ personId: p.id, name: p.name, kind: "near-overtime" });
+    if (w.overtimeMin > 0) flags.push({ personId: p.id, name: p.name, kind: "overtime" });
+    if (list.some((x) => x.personId === p.id && x.auto && x.day >= since14)) flags.push({ personId: p.id, name: p.name, kind: "auto-closed" });
+    return {
+      personId: p.id, name: p.name, title: p.title, state: leave && status.state === "out" ? "leave" : status.state, since: status.since,
+      todayMin: t.totalMin, weekMin: w.totalMin, overtimeMin: w.overtimeMin, daysWorked14: f.days.length, minutes14: f.totalMin,
+      laborMinor: labor, unapproved: w.unapproved, pendingOff: offs.filter((o) => o.personId === p.id && o.status === "pending").length,
+      hasPin: !!p.pin, perms: p.perms, off: Object.keys(p.perms).filter((k) => !p.perms[k])
+    };
+  });
+  const chart = [];
+  for (let i = 13; i >= 0; i--) {
+    const d = tcAddDays(today, -i);
+    chart.push({ day: d, minutes: rows.reduce((sum, r) => sum + timesheet(list, r.personId, d, d, s, now).totalMin, 0) });
+  }
+  const sum = (key) => rows.reduce((a, r) => a + r[key], 0);
+  const shifts14 = list.filter((x) => x.day >= since14 && x.outAt && rows.some((r) => r.personId === x.personId));
+  return {
+    rows, flags, chart,
+    totals: {
+      people: rows.length,
+      in: rows.filter((r) => r.state === "in").length,
+      lunch: rows.filter((r) => r.state === "lunch").length,
+      out: rows.filter((r) => r.state === "out").length,
+      leave: rows.filter((r) => r.state === "leave").length,
+      todayMin: sum("todayMin"), weekMin: sum("weekMin"), overtimeMin: sum("overtimeMin"), laborMinor: sum("laborMinor"),
+      unapproved: sum("unapproved"),
+      avgShiftMin: shifts14.length ? Math.round(shifts14.reduce((a, x) => a + punchMinutes(x, s, now), 0) / shifts14.length) : 0,
+      noPin: rows.filter((r) => !r.hasPin).length
+    },
+    pendingOff: offs.filter((o) => o.status === "pending" && rows.some((r) => r.personId === o.personId)),
+    upcomingOff: offs.filter((o) => o.status === "approved" && o.end >= today && o.start <= tcAddDays(today, 14) && rows.some((r) => r.personId === o.personId))
+  };
+}
+
+// A spreadsheet of one pay period's hours, one line per person per day.
+function timesheetCsv(people, punches, start, end, settings, now) {
+  const s = cleanTimeSettings(settings);
+  const lines = [["Name", "Date", "Clock in", "Clock out", "Lunch (min)", "Hours", "Approved"].map(csvCell).join(",")];
+  cleanPayPeople(people).filter((p) => p.kind === "employee" && !p.removed).forEach((p) => {
+    timesheet(punches, p.id, start, end, s, now).days.forEach((d) => d.punches.forEach((x) => {
+      let lunch = 0;
+      x.breaks.forEach((b) => { lunch += Math.max(0, ((b.e || x.outAt || now) - b.s) / TC_MIN); });
+      lines.push([p.name, x.day, new Date(x.inAt).toISOString(), x.outAt ? new Date(x.outAt).toISOString() : "", Math.round(lunch),
+        (punchMinutes(x, s, now) / 60).toFixed(2), x.approved ? "yes" : "no"].map(csvCell).join(","));
+    }));
+  });
+  return lines.join("\r\n") + "\r\n";
 }
 
 // Paid-time-off hours left for a person.
@@ -8509,6 +9020,230 @@ function creditReadiness(input) {
   return { score, label: score >= 80 ? "Strong" : score >= 65 ? "Good" : score >= 50 ? "Fair" : "Building", kind: business ? "business" : "personal", factors, tips };
 }
 
+// ---- QR codes, made on the device: byte mode, error correction level M (about 15% of the code can be
+// damaged and still scan), versions 1 to 10 (up to 213 bytes, plenty for a link). The standard's own
+// steps: data and padding, Reed-Solomon error correction in interleaved blocks, the fixed patterns, the
+// zigzag placement, and the mask with the lowest penalty. ----
+const QR_ECC_M = [-1, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26];
+const QR_BLOCKS_M = [-1, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5];
+function qrRawModules(ver) {
+  let r = (16 * ver + 128) * ver + 64;
+  if (ver >= 2) {
+    const n = Math.floor(ver / 7) + 2;
+    r -= (25 * n - 10) * n - 55;
+    if (ver >= 7) r -= 36;
+  }
+  return r;
+}
+function qrMul(x, y) {
+  let z = 0;
+  for (let i = 7; i >= 0; i--) {
+    z = (z << 1) ^ ((z >>> 7) * 0x11d);
+    z ^= ((y >>> i) & 1) * x;
+  }
+  return z & 0xff;
+}
+function qrDivisor(degree) {
+  const r = new Array(degree).fill(0);
+  r[degree - 1] = 1;
+  let root = 1;
+  for (let i = 0; i < degree; i++) {
+    for (let j = 0; j < r.length; j++) {
+      r[j] = qrMul(r[j], root);
+      if (j + 1 < r.length) r[j] ^= r[j + 1];
+    }
+    root = qrMul(root, 0x02);
+  }
+  return r;
+}
+function qrRemainder(data, divisor) {
+  const r = divisor.map(() => 0);
+  data.forEach((b) => {
+    const f = b ^ r.shift();
+    r.push(0);
+    divisor.forEach((c, i) => { r[i] ^= qrMul(c, f); });
+  });
+  return r;
+}
+function qrCode(text, forceMask) {
+  const bytes = Array.from(new TextEncoder().encode(String(text == null ? "" : text)));
+  let ver = 0;
+  for (let v = 1; v <= 10; v++) {
+    const cap = (Math.floor(qrRawModules(v) / 8) - QR_ECC_M[v] * QR_BLOCKS_M[v]) * 8;
+    if (4 + (v < 10 ? 8 : 16) + bytes.length * 8 <= cap) { ver = v; break; }
+  }
+  if (!ver) return null;
+  const size = ver * 4 + 17;
+  const dataLen = Math.floor(qrRawModules(ver) / 8) - QR_ECC_M[ver] * QR_BLOCKS_M[ver];
+  // The data: mode, length, bytes, terminator, then padding to fill every data codeword.
+  const bits = [];
+  const put = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+  put(4, 4);
+  put(bytes.length, ver < 10 ? 8 : 16);
+  bytes.forEach((b) => put(b, 8));
+  put(0, Math.min(4, dataLen * 8 - bits.length));
+  put(0, (8 - bits.length % 8) % 8);
+  for (let pad = 0xec; bits.length < dataLen * 8; pad ^= 0xec ^ 0x11) put(pad, 8);
+  const data = [];
+  for (let i = 0; i < bits.length; i += 8) data.push(bits.slice(i, i + 8).reduce((a, b) => (a << 1) | b, 0));
+  // Error correction, block by block, then interleaved.
+  const numBlocks = QR_BLOCKS_M[ver];
+  const eccLen = QR_ECC_M[ver];
+  const raw = Math.floor(qrRawModules(ver) / 8);
+  const numShort = numBlocks - raw % numBlocks;
+  const shortLen = Math.floor(raw / numBlocks);
+  const div = qrDivisor(eccLen);
+  const blocks = [];
+  for (let i = 0, k = 0; i < numBlocks; i++) {
+    const dat = data.slice(k, k + shortLen - eccLen + (i < numShort ? 0 : 1));
+    k += dat.length;
+    const ecc = qrRemainder(dat, div);
+    if (i < numShort) dat.push(0);
+    blocks.push(dat.concat(ecc));
+  }
+  const codewords = [];
+  for (let i = 0; i < blocks[0].length; i++) {
+    blocks.forEach((block, j) => { if (i !== shortLen - eccLen || j >= numShort) codewords.push(block[i]); });
+  }
+  // The fixed patterns.
+  const mods = [];
+  const fixed = [];
+  for (let y = 0; y < size; y++) { mods.push(new Array(size).fill(false)); fixed.push(new Array(size).fill(false)); }
+  const setF = (x, y, dark) => { mods[y][x] = dark; fixed[y][x] = true; };
+  for (let i = 0; i < size; i++) { setF(6, i, i % 2 === 0); setF(i, 6, i % 2 === 0); }
+  const finder = (cx, cy) => {
+    for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+      const d = Math.max(Math.abs(dx), Math.abs(dy));
+      const x = cx + dx, y = cy + dy;
+      if (x >= 0 && x < size && y >= 0 && y < size) setF(x, y, d !== 2 && d !== 4);
+    }
+  };
+  finder(3, 3); finder(size - 4, 3); finder(3, size - 4);
+  const align = [];
+  if (ver > 1) {
+    const n = Math.floor(ver / 7) + 2;
+    const step = Math.floor((ver * 8 + n * 3 + 5) / (n * 4 - 4)) * 2;
+    align.push(6);
+    for (let pos = size - 7; align.length < n; pos -= step) align.splice(1, 0, pos);
+  }
+  align.forEach((ay, i) => align.forEach((ax, j) => {
+    if ((i === 0 && j === 0) || (i === 0 && j === align.length - 1) || (i === align.length - 1 && j === 0)) return;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) setF(ax + dx, ay + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+  }));
+  const bit = (v, i) => ((v >>> i) & 1) !== 0;
+  const format = (mask) => {
+    const d = mask; // level M is 00
+    let rem = d;
+    for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+    const b = ((d << 10) | rem) ^ 0x5412;
+    for (let i = 0; i <= 5; i++) setF(8, i, bit(b, i));
+    setF(8, 7, bit(b, 6)); setF(8, 8, bit(b, 7)); setF(7, 8, bit(b, 8));
+    for (let i = 9; i < 15; i++) setF(14 - i, 8, bit(b, i));
+    for (let i = 0; i < 8; i++) setF(size - 1 - i, 8, bit(b, i));
+    for (let i = 8; i < 15; i++) setF(8, size - 15 + i, bit(b, i));
+    setF(8, size - 8, true);
+  };
+  format(0);
+  if (ver >= 7) {
+    let rem = ver;
+    for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25);
+    const b = (ver << 12) | rem;
+    for (let i = 0; i < 18; i++) { const a = size - 11 + i % 3, c = Math.floor(i / 3); setF(a, c, bit(b, i)); setF(c, a, bit(b, i)); }
+  }
+  // The codewords, in the zigzag from the bottom right.
+  let i = 0;
+  for (let right = size - 1; right >= 1; right -= 2) {
+    if (right === 6) right = 5;
+    for (let vert = 0; vert < size; vert++) {
+      for (let j = 0; j < 2; j++) {
+        const x = right - j;
+        const y = ((right + 1) & 2) === 0 ? size - 1 - vert : vert;
+        if (!fixed[y][x] && i < codewords.length * 8) { mods[y][x] = bit(codewords[i >>> 3], 7 - (i & 7)); i++; }
+      }
+    }
+  }
+  // The mask that gives the fewest confusing patterns.
+  const flip = (mask) => {
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      let inv;
+      switch (mask) {
+        case 0: inv = (x + y) % 2 === 0; break;
+        case 1: inv = y % 2 === 0; break;
+        case 2: inv = x % 3 === 0; break;
+        case 3: inv = (x + y) % 3 === 0; break;
+        case 4: inv = (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0; break;
+        case 5: inv = (x * y) % 2 + (x * y) % 3 === 0; break;
+        case 6: inv = ((x * y) % 2 + (x * y) % 3) % 2 === 0; break;
+        default: inv = ((x + y) % 2 + (x * y) % 3) % 2 === 0;
+      }
+      if (inv && !fixed[y][x]) mods[y][x] = !mods[y][x];
+    }
+  };
+  const penalty = () => {
+    let score = 0;
+    const lineScore = (get) => {
+      for (let a = 0; a < size; a++) {
+        let color = false, run = 0;
+        const hist = [0, 0, 0, 0, 0, 0, 0];
+        const addHist = (len) => { if (hist[0] === 0) len += size; hist.pop(); hist.unshift(len); };
+        const count = () => {
+          const n = hist[1];
+          const core = n > 0 && hist[2] === n && hist[3] === n * 3 && hist[4] === n && hist[5] === n;
+          return (core && hist[0] >= n * 4 && hist[6] >= n ? 1 : 0) + (core && hist[6] >= n * 4 && hist[0] >= n ? 1 : 0);
+        };
+        for (let b = 0; b < size; b++) {
+          if (get(a, b) === color) {
+            run++;
+            if (run === 5) score += 3; else if (run > 5) score++;
+          } else {
+            addHist(run);
+            if (!color) score += count() * 40;
+            color = get(a, b);
+            run = 1;
+          }
+        }
+        if (color) { addHist(run); run = 0; }
+        run += size;
+        addHist(run);
+        score += count() * 40;
+      }
+    };
+    lineScore((a, b) => mods[a][b]);
+    lineScore((a, b) => mods[b][a]);
+    let dark = 0;
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      if (mods[y][x]) dark++;
+      if (y < size - 1 && x < size - 1) {
+        const c = mods[y][x];
+        if (c === mods[y][x + 1] && c === mods[y + 1][x] && c === mods[y + 1][x + 1]) score += 3;
+      }
+    }
+    const total = size * size;
+    score += (Math.ceil(Math.abs(dark * 20 - total * 10) / total) - 1) * 10;
+    return score;
+  };
+  let best = 0, bestScore = Infinity;
+  for (let m = 0; m < 8; m++) {
+    if (Number.isInteger(forceMask) && forceMask >= 0 && forceMask < 8 && m !== forceMask) continue;
+    flip(m); format(m);
+    const s = penalty();
+    if (s < bestScore) { best = m; bestScore = s; }
+    flip(m);
+  }
+  flip(best); format(best);
+  return { version: ver, size, mask: best, modules: mods };
+}
+
+// The code as a picture: black squares on white with the four-square quiet border scanners need.
+function qrSvg(text) {
+  const qr = qrCode(text);
+  if (!qr) return "";
+  const n = qr.size + 8;
+  let path = "";
+  qr.modules.forEach((row, y) => row.forEach((dark, x) => { if (dark) path += "M" + (x + 4) + " " + (y + 4) + "h1v1h-1z"; }));
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + n + " " + n + '" shape-rendering="crispEdges"><rect width="' + n + '" height="' + n + '" fill="#fff"/><path d="' + path + '" fill="#000"/></svg>';
+}
+
 function goalProgress(goal, today) {
   const left = Math.max(0, goal.targetMinor - goal.savedMinor);
   const pct = Math.min(100, Math.round(goal.savedMinor / goal.targetMinor * 100));
@@ -8751,7 +9486,7 @@ const SA = {
   BOOKS_KEY,
   todayIso,
   shiftDate,
-  nextInvoiceNumber, setInvoiceNumbering, cleanNumbering, smartMoney, cleanNetItems, creditReadiness, netWorth, debtPayoff, emergencyFund,
+  nextInvoiceNumber, setInvoiceNumbering, cleanNumbering, mergeTimePunches, mergeTimeOff, cleanWorkSites, taxFilingPlan, filingCsv, yearEndCsv, stateWageCsv, markFiled, clockRoster, TIME_PERMS, cleanTimePerms, cleanTimeSettings, cleanTimePunches, cleanTimeOff, clockAction, employerPunch, approveTimesheet, timesheet, hoursForPayRun, requestTimeOff, decideTimeOff, employeeTimeView, noteTimePunch, timeDashboard, timeStatus, timeActions, punchMinutes, timesheetCsv, tcAddDays, tcWeekStart, smartMoney, qrCode, qrSvg, cleanNetItems, creditReadiness, netWorth, debtPayoff, emergencyFund,
   statusFor,
   createInvoice, canEditInvoice, updateInvoice, duplicateInvoice, claimDraft, voidInvoice, writeOffInvoice, respondEstimate, convertEstimate, nextEstimateNumber,
   markSent,

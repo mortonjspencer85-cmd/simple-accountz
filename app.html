@@ -6,7 +6,7 @@
 <title>Simple Accountz</title>
 <meta name="description" content="Invoices, expenses, receipt photos, and an assistant that does the bookkeeping for you.">
 <meta name="theme-color" content="#163300">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://weather-production-032f27e2.up.railway.app; media-src 'self' blob:; connect-src 'self' https://api.simpleaccountz.com https://weather-production-032f27e2.up.railway.app; object-src 'none'; base-uri 'none'; form-action 'none'; manifest-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://weather-production-032f27e2.up.railway.app; media-src 'self' blob:; connect-src 'self' https://api.simpleaccountz.com https://weather-production-032f27e2.up.railway.app https://pusher-production-b18b0648.up.railway.app; object-src 'none'; base-uri 'none'; form-action 'none'; manifest-src 'self'">
 <meta name="referrer" content="no-referrer">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -681,6 +681,7 @@
   .notice.danger { background: #fde8e4; border-color: #f2a99b; color: #7a1d0c; }
   .notice { background: #fff8db; border: 1px solid #ffe27a; border-radius: 12px; padding: 12px 14px; font-size: 13px; margin: 16px 0 0;
     display: flex; justify-content: space-between; gap: 10px; align-items: center; color: #4a3b00; }
+  .qr-box.big { width: 248px; height: 248px; padding: 0; }
   .qr-box { display: block; width: 208px; height: 208px; margin: 8px auto 12px; padding: 10px; background: #fff; border-radius: 16px; border: 1px solid #e3e6e0; }
   .secret { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; text-align: center; word-break: break-all; background: var(--fog);
     border-radius: 10px; padding: 10px; margin: 0 0 16px; user-select: all; }
@@ -1299,7 +1300,9 @@
         <div class="drawer-label" data-admin hidden>Admin</div>
         <button class="go" data-admin hidden onclick="closeDrawer(); openAdmin('overview')">Admin area</button>
         <button class="go" data-admin hidden onclick="closeDrawer(); openAdmin('people')">People</button>
+        <button class="go" data-admin hidden onclick="closeDrawer(); openShareQr('home')">Share a QR code</button>
         <div class="drawer-label">You</div>
+        <button class="go" data-go="share-qr" onclick="closeDrawer(); openShareQr('home')">Share with a QR code</button>
         <button class="go live-only" data-go="account" onclick="goFromDrawer('account')">Account and sign-in</button>
         <button class="go" data-go="contact" onclick="goFromDrawer('contact')">Contact us</button>
         <button class="go" data-go="settings" onclick="goFromDrawer('settings')">Settings</button>
@@ -1542,6 +1545,7 @@
             <img class="auth-logo" src="icon.svg" alt="">
             <h2 class="auth-title" id="auth-title">Welcome back</h2>
             <p class="auth-sub" id="auth-sub">Sign in to back up your books and use them on every device.</p>
+            <button class="textlink" onclick="openEmployeeJoin('')">I am an employee: join my employer's time clock</button>
             <div class="auth-tabs" role="tablist">
               <button role="tab" id="tab-signin" onclick="setAcctView('signin')">Sign in</button>
               <button role="tab" id="tab-signup" onclick="setAcctView('signup')">Create account</button>
@@ -2132,6 +2136,7 @@
         <button class="set-row" id="mic-perm-row" onclick="togglePerm('mic')"><span class="name">Use the microphone</span><span class="switch" id="mic-perm-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="mic-perm-sub"></span></button>
         <button class="set-row" id="theme-row" onclick="toggleTheme()"><span class="name">Day and night mode</span><span class="switch" id="theme-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="theme-sub"></span></button>
         <button class="set-row" id="install-row" onclick="openInstallHelp()"><span class="name">Get the app</span><span class="sub">Add Simple Accountz to your Home Screen or desktop</span></button>
+        <button class="set-row" id="qr-row" onclick="openShareQr('settings')"><span class="name">Share with a QR code</span><span class="sub">Someone scans it with their phone and Simple Accountz opens</span></button>
         <button class="set-row live-only" id="invite-row" onclick="shareInvite()"><span class="name">Invite a business</span><span class="sub" id="invite-sub">Share your link with someone who sends invoices</span></button>
         <div class="card live-only" id="inv-defaults">
           <h3>Invoice numbers and note</h3>
@@ -2435,6 +2440,21 @@
         </div>
       </section>
 
+      <section class="screen no-tabs" id="share-qr">
+        <button class="back" onclick="qrGoBack()">Back</button>
+        <div class="top"><h2 class="title">Share Simple Accountz</h2></div>
+        <p class="note">Hold this up to someone&rsquo;s phone. Their camera scans it and opens Simple Accountz.</p>
+        <img class="qr-box big" id="qr-img" alt="QR code that opens Simple Accountz">
+        <p class="note" id="qr-link" style="text-align:center;word-break:break-all"></p>
+        <p class="note" id="qr-who"></p>
+        <div class="row" style="justify-content:center;flex-wrap:wrap;gap:8px">
+          <button class="pill small" onclick="shareQrLink()">Share the link</button>
+          <button class="pill-outline small" onclick="saveQrImage()">Save the QR code</button>
+          <button class="pill-outline small" onclick="copyQrLink()">Copy the link</button>
+        </div>
+        <p class="note">The code is made on this device. It holds only the link above.</p>
+      </section>
+
       <section class="screen no-tabs" id="credit">
         <button class="back" onclick="show('home')">Back</button>
         <div class="top"><h2 class="title">Credit health</h2></div>
@@ -2542,6 +2562,9 @@
         <div class="top"><h2 class="title">Payroll</h2><button class="pill small" onclick="openPayRun()">Run payroll</button></div>
         <p class="note">Pay employees and contractors with taxes, deductions, and time off worked out for you. Simple Accountz keeps the records and makes the pay stubs; you pay people and the tax agencies from your bank, or hand the figures to your accountant. Tax amounts are estimates from the 2026 federal rules: check them against IRS Publication 15-T and your state.</p>
         <div class="card" id="pay-summary"><h3 id="pay-ytd">$0.00</h3><p id="pay-ytd-sub">paid in wages this year</p></div>
+        <div class="section-label">Time clock</div>
+        <button class="card" style="text-align:left" onclick="openTimeDash()"><h3>Time clock and dashboard</h3><p>Clock in, lunch, clock out, hours, overtime, time off, and what each person can use</p></button>
+        <button class="card" style="text-align:left" onclick="openTaxFile()"><h3>Payroll tax filing</h3><p>Form 941, 940, W-2, 1099-NEC, and state wage figures, with due dates</p></button>
         <div class="section-label">People</div>
         <div id="pay-people"></div>
         <button class="pill-outline small" onclick="openPayPerson('')">Add a person</button>
@@ -2561,6 +2584,180 @@
         <div class="field"><label for="pay-suta">State unemployment tax rate (%)</label><input id="pay-suta" inputmode="decimal" placeholder="2.7" onchange="savePaySettings()"></div>
         <div class="field"><label for="pay-suta-base">State unemployment wage base</label><input id="pay-suta-base" inputmode="decimal" placeholder="7,000.00" onchange="savePaySettings()"></div>
         <p class="note" id="pay-settings-note">Your state tells you both when you register as an employer.</p>
+      </section>
+
+      <section class="screen no-tabs" id="timedash">
+        <button class="back" onclick="show('payroll')">Back</button>
+        <div class="top"><h2 class="title">Time clock</h2><button class="pill small" onclick="openTimeClock()">Open the clock</button></div>
+        <p class="note">Your employees clock in, take lunch, and clock out on a device you set up. Everything they do lands here. You choose, person by person, what each of them can use.</p>
+        <div id="td-tiles"></div>
+        <div class="section-label">Needs a look</div>
+        <div id="td-flags"></div>
+        <div class="section-label">Everyone right now</div>
+        <div id="td-rows"></div>
+        <div class="section-label">Time off to answer</div>
+        <div id="td-off"></div>
+        <div class="section-label">Time off coming up</div>
+        <div id="td-soon"></div>
+        <div class="section-label">Hours worked, last 14 days</div>
+        <div class="card" id="td-chart"></div>
+        <div class="section-label">Timesheets</div>
+        <div class="field"><label for="td-from">From</label><input id="td-from" type="date"></div>
+        <div class="field"><label for="td-to">To</label><input id="td-to" type="date"></div>
+        <div class="stack-btns">
+          <button class="pill-outline" onclick="downloadTimesheets()">Download timesheets (spreadsheet)</button>
+          <button class="pill-outline" onclick="openPayRun()">Run payroll with these hours</button>
+        </div>
+        <div class="section-label">Time clock rules</div>
+        <label class="check-row"><input type="checkbox" id="ts-enabled" onchange="saveTimeSettings()"> <span>Employees can use the time clock</span></label>
+        <label class="check-row"><input type="checkbox" id="ts-pin" onchange="saveTimeSettings()"> <span>Ask for a PIN before anyone clocks in</span></label>
+        <label class="check-row"><input type="checkbox" id="ts-lunch-paid" onchange="saveTimeSettings()"> <span>Lunch is paid</span></label>
+        <div class="field"><label for="ts-ot-hours">Overtime starts after this many hours in a week (0 for none)</label><input id="ts-ot-hours" inputmode="decimal" onchange="saveTimeSettings()"></div>
+        <div class="field"><label for="ts-ot-rate">Overtime pays this many times the hourly rate</label><input id="ts-ot-rate" inputmode="decimal" onchange="saveTimeSettings()"></div>
+        <div class="field"><label for="ts-auto-lunch">Take this many minutes off long shifts with no lunch punched (0 for none)</label><input id="ts-auto-lunch" inputmode="numeric" onchange="saveTimeSettings()"></div>
+        <div class="field"><label for="ts-round">Round each shift to</label><select id="ts-round" onchange="saveTimeSettings()"><option value="0">The minute</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option></select></div>
+        <div class="section-label">Work sites (geofence)</div>
+        <p class="note">Employees on their own phones and computers are checked against these places when they clock in or out. Only whether they were inside is kept, never where they were.</p>
+        <div id="ts-sites"></div>
+        <div class="field"><label for="ts-site-name">Name of this place</label><input id="ts-site-name" maxlength="60" placeholder="Main shop"></div>
+        <div class="field"><label for="ts-site-radius">How close, in meters</label><input id="ts-site-radius" inputmode="numeric" value="100"></div>
+        <div class="stack-btns"><button class="pill-outline" onclick="addWorkSite()">Add the place I am standing</button></div>
+        <div class="field"><label for="ts-geo">When someone is not at a work site</label><select id="ts-geo" onchange="saveGeoMode()"><option value="off">Do not check</option><option value="warn">Let them clock, and tell me</option><option value="require">Do not let them clock</option></select></div>
+        <p class="note">A shift left open for more than 16 hours is closed for you after a normal day, and shown above so you can correct it. PINs protect against a coworker clocking in for someone else; they are not a lock on this device.</p>
+      </section>
+
+      <section class="screen no-tabs" id="timeperson">
+        <button class="back" onclick="show('timedash')">Back</button>
+        <h2 class="title" id="tp-title">Timesheet</h2>
+        <div class="top"><button class="pill-outline small" onclick="clkShiftWeek(-1)">Earlier</button><span class="note" id="tp-week"></span><button class="pill-outline small" onclick="clkShiftWeek(1)">Later</button></div>
+        <div class="card" id="tp-total"></div>
+        <div id="tp-shifts"></div>
+        <div class="stack-btns"><button class="pill" id="tp-approve" onclick="approveWeek()">Approve this week</button></div>
+        <div class="section-label" id="tp-form-title">Add a shift</div>
+        <div class="field"><label for="tp-day">Day</label><input id="tp-day" type="date"></div>
+        <div class="field"><label for="tp-in">Clocked in</label><input id="tp-in" type="time"></div>
+        <div class="field"><label for="tp-out">Clocked out</label><input id="tp-out" type="time"></div>
+        <div class="field"><label for="tp-lunch">Lunch (minutes)</label><input id="tp-lunch" inputmode="numeric" placeholder="0"></div>
+        <div class="field"><label for="tp-note">Note (optional)</label><input id="tp-note" maxlength="200"></div>
+        <div class="stack-btns"><button class="pill" onclick="saveShift()">Save the shift</button><button class="textlink" id="tp-cancel" onclick="clkEditShift('')" hidden>Cancel the change</button></div>
+        <div class="section-label">Their own phone or computer</div>
+        <p class="note" id="tp-dev-note"></p>
+        <div class="stack-btns"><button class="pill" onclick="inviteEmployee()">Invite them to clock in on their own device</button><button class="textlink" id="tp-revoke" onclick="revokeEmployee()" hidden>Disconnect their devices</button></div>
+        <div class="card" id="tp-invite" hidden><h3 id="tp-invite-code"></h3><img id="tp-invite-img" alt="QR code to join the time clock" width="200" height="200" style="background:#fff"><p id="tp-invite-note"></p><button class="pill-outline small" onclick="shareClockInvite()">Share the invite</button></div>
+        <div class="section-label">What they can use</div>
+        <label class="check-row"><input type="checkbox" id="tp-perm-clock" onchange="savePerms()"> <span>Clock in and out</span></label>
+        <label class="check-row"><input type="checkbox" id="tp-perm-lunch" onchange="savePerms()"> <span>Start and end lunch</span></label>
+        <label class="check-row"><input type="checkbox" id="tp-perm-hours" onchange="savePerms()"> <span>See their own hours</span></label>
+        <label class="check-row"><input type="checkbox" id="tp-perm-pay" onchange="savePerms()"> <span>See their own pay</span></label>
+        <label class="check-row"><input type="checkbox" id="tp-perm-timeOff" onchange="savePerms()"> <span>Ask for time off</span></label>
+        <label class="check-row"><input type="checkbox" id="tp-perm-fixes" onchange="savePerms()"> <span>Add a note to a shift, like a missed punch</span></label>
+        <div class="section-label">Their PIN</div>
+        <div class="field"><label for="tp-pin">New PIN (4 to 6 digits)</label><input id="tp-pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></div>
+        <div class="stack-btns"><button class="pill-outline" onclick="savePin()">Save the PIN</button><button class="textlink" id="tp-pin-clear" onclick="clearPin()">Remove the PIN</button></div>
+        <p class="note" id="tp-pin-note"></p>
+        <div class="section-label">Their time off</div>
+        <div id="tp-off"></div>
+      </section>
+
+      <section class="screen no-tabs" id="timeclock">
+        <button class="back" id="clk-back" onclick="clkLeave()">Back</button>
+        <h2 class="title" id="clk-title">Time clock</h2>
+        <div id="clk-names">
+          <p class="note" id="clk-now"></p>
+          <div id="clk-list"></div>
+        </div>
+        <div id="clk-pinbox" hidden>
+          <p class="note" id="clk-pin-who"></p>
+          <div class="field"><label for="clk-pin">Your PIN</label><input id="clk-pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></div>
+          <div class="stack-btns"><button class="pill" onclick="clkCheckPin()">Continue</button><button class="textlink" onclick="clkDone()">Not me</button></div>
+        </div>
+        <div id="clk-me" hidden>
+          <div class="card"><h3 id="clk-state">Clocked out</h3><p id="clk-state-sub"></p></div>
+          <div class="stack-btns" id="clk-actions"></div>
+          <div id="clk-hours" hidden>
+            <div class="section-label">Your hours</div>
+            <div class="card"><h3 id="clk-today">0h 00m</h3><p id="clk-week"></p></div>
+            <div id="clk-recent"></div>
+          </div>
+          <div id="clk-pay" hidden>
+            <div class="section-label">Your pay</div>
+            <div class="card"><h3 id="clk-pay-last"></h3><p id="clk-pay-sub"></p></div>
+          </div>
+          <div id="clk-off" hidden>
+            <div class="section-label">Time off</div>
+            <div class="field"><label for="clk-off-start">First day</label><input id="clk-off-start" type="date"></div>
+            <div class="field"><label for="clk-off-end">Last day</label><input id="clk-off-end" type="date"></div>
+            <div class="field"><label for="clk-off-kind">Kind</label><select id="clk-off-kind"><option value="pto">Paid time off</option><option value="sick">Sick</option><option value="unpaid">Unpaid</option></select></div>
+            <div class="field"><label for="clk-off-note">Note (optional)</label><input id="clk-off-note" maxlength="200"></div>
+            <div class="stack-btns"><button class="pill-outline" onclick="clkAskOff()">Ask for this time off</button></div>
+            <div id="clk-off-list"></div>
+          </div>
+          <div class="stack-btns"><button class="pill-outline" onclick="clkDone()">Done</button></div>
+        </div>
+        <p class="note">Only what your employer allows is shown here. This screen signs you out by itself after a minute.</p>
+      </section>
+
+      <section class="screen no-tabs" id="emp-join">
+        <button class="back" onclick="show('account')">Back</button>
+        <h2 class="title">Join your employer's time clock</h2>
+        <p class="note">Your employer gives you a code (or a QR code to scan). Enter it here once. After that this phone or computer lets you clock in, take lunch, and clock out. You do not need a Simple Accountz account.</p>
+        <div class="field"><label for="emp-code">Your code</label><input id="emp-code" maxlength="9" autocomplete="off" autocapitalize="characters" placeholder="ABCD-EFGH"></div>
+        <div class="stack-btns"><button class="pill" onclick="empJoin()">Join</button></div>
+        <p class="note" id="emp-join-note"></p>
+      </section>
+
+      <section class="screen no-tabs" id="emp-clock">
+        <h2 class="title" id="emp-title">Time clock</h2>
+        <p class="note" id="emp-sub"></p>
+        <p class="note" id="emp-offline" hidden>No connection. Showing what was last loaded. Clocking needs a connection.</p>
+        <div class="card"><h3 id="emp-state">Clocked out</h3><p id="emp-state-sub"></p></div>
+        <div class="stack-btns" id="emp-actions"></div>
+        <p class="note" id="emp-geo" hidden></p>
+        <div id="emp-hours" hidden>
+          <div class="section-label">Your hours</div>
+          <div class="card"><h3 id="emp-today">0h 00m</h3><p id="emp-week"></p></div>
+          <div id="emp-recent"></div>
+        </div>
+        <div id="emp-pay" hidden>
+          <div class="section-label">Your pay</div>
+          <div class="card"><h3 id="emp-pay-last"></h3><p id="emp-pay-sub"></p></div>
+        </div>
+        <div id="emp-off" hidden>
+          <div class="section-label">Time off</div>
+          <div class="field"><label for="emp-off-start">First day</label><input id="emp-off-start" type="date"></div>
+          <div class="field"><label for="emp-off-end">Last day</label><input id="emp-off-end" type="date"></div>
+          <div class="field"><label for="emp-off-kind">Kind</label><select id="emp-off-kind"><option value="pto">Paid time off</option><option value="sick">Sick</option><option value="unpaid">Unpaid</option></select></div>
+          <div class="field"><label for="emp-off-note">Note (optional)</label><input id="emp-off-note" maxlength="200"></div>
+          <div class="stack-btns"><button class="pill-outline" onclick="empAskOff()">Ask for this time off</button></div>
+          <div id="emp-off-list"></div>
+        </div>
+        <div class="stack-btns"><button class="textlink" onclick="empLeave()">Stop using this device for the time clock</button></div>
+      </section>
+
+      <section class="screen no-tabs" id="taxfile">
+        <button class="back" onclick="show('payroll')">Back</button>
+        <h2 class="title">Payroll tax filing</h2>
+        <p class="note">Everything you need to fill in your payroll returns, worked out from your pay runs, with due dates and a place to mark what you filed. Simple Accountz does not send anything to the IRS or your state: you file with the agency's own system, and the buttons below take you there.</p>
+        <div class="field"><label for="tf-year">Year</label><select id="tf-year" onchange="renderTaxFile()"></select></div>
+        <div id="tf-quarters"></div>
+        <div class="section-label">Form 940 (unemployment tax, once a year)</div>
+        <div id="tf-940"></div>
+        <div class="section-label">Year-end: W-2 and 1099-NEC</div>
+        <p class="note" id="tf-forms-note"></p>
+        <div class="section-label">Download</div>
+        <div class="stack-btns">
+          <button class="pill-outline" onclick="downloadFiling('returns')">Form 941 and 940 figures (spreadsheet)</button>
+          <button class="pill-outline" onclick="downloadFiling('yearend')">W-2 and 1099-NEC figures (spreadsheet)</button>
+        </div>
+        <div class="field"><label for="tf-state-q">State wage report for</label><select id="tf-state-q"><option value="1">Quarter 1</option><option value="2">Quarter 2</option><option value="3">Quarter 3</option><option value="4">Quarter 4</option></select></div>
+        <div class="stack-btns"><button class="pill-outline" onclick="downloadFiling('state')">State quarterly wages (spreadsheet)</button></div>
+        <div class="section-label">File with the agency</div>
+        <div class="stack-btns">
+          <button class="pill-outline" onclick="openOutside('https://www.eftps.gov/')">Pay payroll taxes (EFTPS)</button>
+          <button class="pill-outline" onclick="openOutside('https://www.irs.gov/e-file-providers/e-file-for-business-and-self-employed-taxpayers')">File Form 941 or 940 electronically (IRS)</button>
+          <button class="pill-outline" onclick="openOutside('https://www.ssa.gov/employer/')">File W-2s (Social Security Business Services)</button>
+        </div>
+        <p class="note">Figures are estimates from the pay runs you recorded. Deposits you made, adjustments, and credits are not here, so check each form against your records or a payroll professional before filing. Social Security numbers are never stored here.</p>
       </section>
 
       <section class="screen no-tabs" id="pay-person">
@@ -2613,6 +2810,7 @@
         <div class="field"><label for="pr-date">Pay date</label><input id="pr-date" type="date" onchange="previewPayRun()"></div>
         <div class="field"><label for="pr-start">Pay period starts</label><input id="pr-start" type="date"></div>
         <div class="field"><label for="pr-end">Pay period ends</label><input id="pr-end" type="date"></div>
+        <button class="pill-outline small" onclick="fillHoursFromClock()">Fill hours from the time clock</button>
         <div id="pr-people"></div>
         <div class="card" id="pr-totals"><h3 id="pr-cost">$0.00</h3><p id="pr-cost-sub">Enter hours or amounts above.</p></div>
         <p class="note">Recording the pay run adds the wages, the employer's share of taxes, and contractor payments to your expenses, and makes a pay stub for each person. No money is moved.</p>
@@ -3281,6 +3479,7 @@
   function show(id) {
     if (id === "home" && canSeePlatform()) id = "platform";
     if (id === "platform" && !canSeePlatform()) return;
+    if (employeeMode && id.indexOf("emp-") !== 0) return;
     const next = document.getElementById(id);
     if (!next || !next.classList.contains("screen")) return;
     noteScreen(id);
@@ -5767,10 +5966,773 @@
     if (!rate.ok || !base.ok) { showPull("Use numbers only for the unemployment rate and wage base."); return; }
     const employerSocial = payHundredths("pay-employer-social");
     if (!employerSocial.ok) { showPull("Use numbers only for the contribution rate."); return; }
-    paySettings = SA.cleanPaySettings({ sutaBps: rate.value, sutaBaseMinor: base.value || 700000, depositor: paySettings.depositor, employerSocialBps: employerSocial.value });
+    paySettings = SA.cleanPaySettings({ sutaBps: rate.value, sutaBaseMinor: base.value || 700000, depositor: paySettings.depositor, employerSocialBps: employerSocial.value, country: paySettings.country, filed: paySettings.filed });
     saveBooks();
     renderPayroll();
     showPull("Payroll settings saved.");
+  }
+
+  // ---- Time clock: employees clock in, take lunch, and clock out; the employer sees everyone ----
+  let timePunches = [];
+  let timeOff = [];
+  let timeSettings = SA.cleanTimeSettings(null);
+  let clkPerson = "";
+  let clkPending = "";
+  let clkViewing = "";
+  let clkWeek = "";
+  let clkEditing = "";
+  let clkIdle = 0;
+  const clkFails = {};
+  const clkSettings = () => SA.cleanTimeSettings(timeSettings);
+  const clkStaff = () => SA.cleanPayPeople(payPeople).filter((p) => p.active && !p.removed && p.kind === "employee");
+  const clkText = (id, text) => { const n = document.getElementById(id); if (n) n.textContent = text; };
+  const clkTime = (ms) => new Date(ms).toLocaleTimeString(appLocale(), { hour: "numeric", minute: "2-digit" });
+  const clkHM = (min) => { const m = Math.max(0, Math.round(min)); return Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m"; };
+  function clkDay(ms) {
+    const d = new Date(ms);
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+  function clkMs(day, time) { const t = new Date(day + "T" + (time || "00:00")).getTime(); return Number.isFinite(t) ? t : 0; }
+  function clkTimeBox(ms) { const d = new Date(ms); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
+  async function clkHash(id, pin) {
+    const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(id + ":" + pin)));
+    return Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  function clkRow(parent, title, sub, onclick) {
+    const row = document.createElement(onclick ? "button" : "div");
+    row.className = "card";
+    row.style.textAlign = "left";
+    row.innerHTML = "<h3></h3><p></p>";
+    row.querySelector("h3").textContent = title;
+    row.querySelector("p").textContent = sub;
+    if (onclick) row.onclick = onclick;
+    parent.appendChild(row);
+    return row;
+  }
+  function clkNoteLine(host, text) { const p = document.createElement("p"); p.className = "note"; p.textContent = text; host.appendChild(p); }
+  function clkAnswerButtons(row, id) {
+    const box = document.createElement("div");
+    box.className = "stack-btns";
+    [["approved", "Approve", "pill"], ["declined", "Decline", "pill-outline"]].forEach(([status, label, cls]) => {
+      const b = document.createElement("button");
+      b.className = cls + " small";
+      b.textContent = label;
+      b.onclick = () => answerTimeOff(id, status);
+      box.appendChild(b);
+    });
+    row.appendChild(box);
+  }
+  const CLK_ACTIONS = { in: "Clock in", lunchStart: "Start lunch", lunchEnd: "End lunch", out: "Clock out" };
+  const CLK_ERRORS = { "already-in": "You are already clocked in.", "not-in": "You are not clocked in.", "on-lunch": "You are already on lunch.", "not-on-lunch": "You are not on lunch.",
+    "not-allowed": "Your employer has not turned that on for you.", off: "The time clock is turned off.", "was-stale": "Your last shift was left open, so it was closed for you. Tell your employer, then clock in.", time: "The time could not be read." };
+  const CLK_KINDS = { pto: "Paid time off", sick: "Sick", unpaid: "Unpaid" };
+  const clkRange = (o) => shortDate(o.start) + (o.end !== o.start ? " to " + shortDate(o.end) : "");
+
+  // ---- Employee side ----
+  function openTimeClock() { clkPerson = ""; clkPending = ""; renderTimeClock(); show("timeclock"); }
+  function clkDone() {
+    clkPerson = ""; clkPending = "";
+    clearTimeout(clkIdle);
+    const pin = document.getElementById("clk-pin");
+    if (pin) pin.value = "";
+    renderTimeClock();
+  }
+  function clkLeave() { clkDone(); show("timedash"); }
+  function clkTouch() {
+    clearTimeout(clkIdle);
+    if (clkPerson || clkPending) clkIdle = setTimeout(clkDone, 60000);
+  }
+
+  function renderTimeClock() {
+    const settings = clkSettings();
+    const names = document.getElementById("clk-names");
+    if (!names) return;
+    names.hidden = !!(clkPerson || clkPending);
+    document.getElementById("clk-pinbox").hidden = !clkPending;
+    document.getElementById("clk-me").hidden = !clkPerson;
+    document.getElementById("clk-back").hidden = !!(clkPerson || clkPending);
+    clkText("clk-title", "Time clock");
+    clkTouch();
+    if (clkPerson) { renderClockMe(); return; }
+    if (clkPending) { const w = clkStaff().find((x) => x.id === clkPending); clkText("clk-pin-who", "Hello, " + (w ? w.name : "") + ". Enter your PIN."); return; }
+    clkText("clk-now", settings.enabled ? "Tap your name." : "The time clock is turned off. Your employer can turn it on.");
+    const list = document.getElementById("clk-list");
+    list.innerHTML = "";
+    if (!settings.enabled) return;
+    const staff = clkStaff();
+    if (!staff.length) clkText("clk-now", "No employees yet. Add them under Payroll, then they can clock in here.");
+    staff.forEach((p) => {
+      const st = SA.timeStatus(timePunches, p.id);
+      clkRow(list, p.name, st.state === "in" ? "Clocked in" : st.state === "lunch" ? "On lunch" : "Clocked out", () => clkPick(p.id));
+    });
+  }
+
+  function clkPick(id) {
+    const p = clkStaff().find((x) => x.id === id);
+    if (!p) return;
+    if (!clkSettings().pinRequired) { clkPerson = id; renderTimeClock(); return; }
+    if (!p.pin) { showPull("No PIN is set for " + p.name + ". Ask your employer to set one."); return; }
+    clkPending = id;
+    renderTimeClock();
+    const box = document.getElementById("clk-pin");
+    if (box) { box.value = ""; box.focus(); }
+  }
+
+  async function clkCheckPin() {
+    const p = clkStaff().find((x) => x.id === clkPending);
+    if (!p) { clkDone(); return; }
+    const fail = clkFails[p.id] || { n: 0, until: 0 };
+    if (fail.until > Date.now()) { showPull("Too many tries. Wait a minute, then try again."); return; }
+    let ok = false;
+    try { ok = (await clkHash(p.id, payVal("clk-pin"))) === p.pin; } catch (error) { showPull("This device cannot check a PIN here."); return; }
+    if (!ok) {
+      fail.n += 1;
+      if (fail.n >= 5) { fail.n = 0; fail.until = Date.now() + 60000; }
+      clkFails[p.id] = fail;
+      showPull("That PIN is not right.");
+      document.getElementById("clk-pin").value = "";
+      return;
+    }
+    delete clkFails[p.id];
+    clkPerson = p.id;
+    clkPending = "";
+    document.getElementById("clk-pin").value = "";
+    renderTimeClock();
+  }
+
+  function renderClockMe() {
+    const p = clkStaff().find((x) => x.id === clkPerson);
+    if (!p) { clkDone(); return; }
+    const now = Date.now();
+    const view = SA.employeeTimeView(p, timePunches, timeOff, clkSettings(), now, clkDay(now), payRuns);
+    clkText("clk-title", p.name);
+    clkText("clk-state", view.state === "in" ? "Clocked in" : view.state === "lunch" ? "On lunch" : "Clocked out");
+    clkText("clk-state-sub", view.state === "out" ? (view.actions.length ? "Ready when you are." : "Your employer has not turned on clocking for you.")
+      : (view.state === "lunch" ? "Lunch began at " + clkTime(view.since) + ". " : "") + "Shift began at " + clkTime(view.shiftSince) + ".");
+    const box = document.getElementById("clk-actions");
+    box.innerHTML = "";
+    view.actions.forEach((a) => {
+      const b = document.createElement("button");
+      b.className = a === "out" ? "pill-outline" : "pill";
+      b.textContent = CLK_ACTIONS[a];
+      b.onclick = () => clkAct(a);
+      box.appendChild(b);
+    });
+    document.getElementById("clk-hours").hidden = view.todayMin === undefined;
+    if (view.todayMin !== undefined) {
+      clkText("clk-today", clkHM(view.todayMin) + " today");
+      clkText("clk-week", clkHM(view.weekMin) + " this week" + (view.weekOvertimeMin ? " · " + clkHM(view.weekOvertimeMin) + " overtime" : ""));
+      const rec = document.getElementById("clk-recent");
+      rec.innerHTML = "";
+      view.recent.forEach((r) => {
+        clkRow(rec, shortDate(r.day) + " · " + clkHM(r.minutes), clkTime(r.inAt) + " to " + clkTime(r.outAt) + (r.approved ? " · approved" : "") + (r.note ? " · " + r.note : ""), view.perms.fixes ? () => clkNote(r.id, r.note) : null);
+      });
+    }
+    document.getElementById("clk-pay").hidden = !view.pay;
+    if (view.pay) {
+      clkText("clk-pay-last", view.pay.lastDate ? payMoney(view.pay.lastNetMinor) + " take-home on " + shortDate(view.pay.lastDate) : "No pay run yet");
+      clkText("clk-pay-sub", (view.pay.payType === "salary" ? payMoney(view.pay.rateMinor) + " a year" : payMoney(view.pay.rateMinor) + " an hour") + " · " + payMoney(view.pay.ytdGrossMinor) + " earned this year");
+    }
+    document.getElementById("clk-off").hidden = !view.timeOff;
+    if (view.timeOff) {
+      const start = document.getElementById("clk-off-start");
+      if (start && !start.value) { start.value = SA.LEDGER_TODAY; document.getElementById("clk-off-end").value = SA.LEDGER_TODAY; }
+      const host = document.getElementById("clk-off-list");
+      host.innerHTML = "";
+      view.timeOff.forEach((t) => clkRow(host, clkRange(t), CLK_KINDS[t.kind] + " · " + t.status));
+    }
+  }
+
+  function clkAct(action) {
+    const p = clkStaff().find((x) => x.id === clkPerson);
+    if (!p) return;
+    const now = Date.now();
+    const r = SA.clockAction(timePunches, p, action, now, clkDay(now), clkSettings());
+    if (r.punches) { timePunches = r.punches; saveBooks(); }
+    if (!r.ok) { showPull(CLK_ERRORS[r.error] || "That did not work."); renderTimeClock(); return; }
+    showPull({ in: "Clocked in at ", lunchStart: "Lunch started at ", lunchEnd: "Lunch ended at ", out: "Clocked out at " }[action] + clkTime(now) + ".");
+    renderTimeClock();
+  }
+
+  function clkNote(id, current) {
+    const p = clkStaff().find((x) => x.id === clkPerson);
+    const text = window.prompt("Add a note to this shift for your employer:", current || "");
+    if (!p || text === null) return;
+    const r = SA.noteTimePunch(timePunches, p, id, text, Date.now());
+    if (!r.ok) { showPull(CLK_ERRORS[r.error] || "That note could not be added."); return; }
+    timePunches = r.punches;
+    saveBooks();
+    renderTimeClock();
+  }
+
+  function clkAskOff() {
+    const p = clkStaff().find((x) => x.id === clkPerson);
+    if (!p) return;
+    const r = SA.requestTimeOff(timeOff, p, { start: payVal("clk-off-start"), end: payVal("clk-off-end"), kind: payVal("clk-off-kind"), note: payVal("clk-off-note") }, Date.now());
+    if (!r.ok) { showPull(r.error === "not-allowed" ? CLK_ERRORS["not-allowed"] : "Check the dates. The last day cannot come before the first."); return; }
+    timeOff = r.timeOff;
+    saveBooks();
+    document.getElementById("clk-off-note").value = "";
+    showPull("Asked. Your employer will answer.");
+    renderTimeClock();
+  }
+
+  // ---- Employer side ----
+  function openTimeDash() { renderTimeDash(); show("timedash"); clockRefreshScreens(); }
+
+  function renderTimeDash() {
+    const now = Date.now();
+    const today = clkDay(now);
+    const s = clkSettings();
+    const d = SA.timeDashboard(payPeople, timePunches, timeOff, s, now, today);
+    const tiles = document.getElementById("td-tiles");
+    tiles.innerHTML = "";
+    const t = d.totals;
+    [[t.in + " of " + t.people, "clocked in now" + (t.lunch ? " (" + t.lunch + " at lunch)" : "")],
+      [clkHM(t.weekMin), "worked this week · " + clkHM(t.todayMin) + " today"],
+      [clkHM(t.overtimeMin), "overtime this week"],
+      [payMoney(t.laborMinor), "labor cost this week, before taxes"],
+      [clkHM(t.avgShiftMin), "average shift, last 14 days"],
+      [String(t.unapproved), "shifts this week not yet approved"]].forEach((x) => clkRow(tiles, x[0], x[1]));
+    const flags = document.getElementById("td-flags");
+    flags.innerHTML = "";
+    const FLAG = { "open-long": "has been clocked in for a very long time. Did they forget to clock out?", "near-overtime": "is close to overtime this week.", overtime: "is in overtime this week.", "auto-closed": "forgot to clock out, and a shift was closed for them." };
+    d.flags.forEach((f) => clkRow(flags, f.name, FLAG[f.kind], () => openTimePerson(f.personId)));
+    if (t.noPin && s.pinRequired) clkRow(flags, t.noPin + " without a PIN", "They cannot clock in until you set one. Tap a person below.");
+    if (!flags.children.length) clkNoteLine(flags, "Nothing needs a look.");
+    const rows = document.getElementById("td-rows");
+    rows.innerHTML = "";
+    if (!d.rows.length) clkNoteLine(rows, "Add employees under Payroll and they appear here.");
+    d.rows.forEach((r) => {
+      const state = r.state === "in" ? "Clocked in since " + clkTime(r.since) : r.state === "lunch" ? "On lunch since " + clkTime(r.since) : r.state === "leave" ? "Out today (time off)" : "Clocked out";
+      clkRow(rows, r.name + (r.title ? " · " + r.title : ""), state + " · " + clkHM(r.todayMin) + " today · " + clkHM(r.weekMin) + " this week" + (r.off.length ? " · " + r.off.length + " feature" + (r.off.length === 1 ? "" : "s") + " off" : ""), () => openTimePerson(r.personId));
+    });
+    const nameOf = (id) => { const p = SA.cleanPayPeople(payPeople).find((x) => x.id === id); return p ? p.name : "Someone"; };
+    const off = document.getElementById("td-off");
+    off.innerHTML = "";
+    d.pendingOff.forEach((o) => clkAnswerButtons(clkRow(off, nameOf(o.personId), clkRange(o) + " · " + CLK_KINDS[o.kind] + (o.note ? " · " + o.note : "")), o.id));
+    if (!d.pendingOff.length) clkNoteLine(off, "No requests waiting.");
+    const soon = document.getElementById("td-soon");
+    soon.innerHTML = "";
+    d.upcomingOff.forEach((o) => clkRow(soon, nameOf(o.personId), clkRange(o) + " · " + CLK_KINDS[o.kind]));
+    if (!d.upcomingOff.length) clkNoteLine(soon, "Nobody is booked off in the next two weeks.");
+    const chart = document.getElementById("td-chart");
+    chart.innerHTML = "";
+    const top = Math.max(60, ...d.chart.map((c) => c.minutes));
+    d.chart.forEach((c) => {
+      const line = document.createElement("div");
+      line.style.cssText = "display:grid;grid-template-columns:64px 1fr 56px;gap:8px;align-items:center;font-size:12px;margin:3px 0";
+      const bar = document.createElement("div");
+      bar.style.cssText = "height:10px;border-radius:5px;background:#2f7d32;width:" + Math.max(2, Math.round(c.minutes / top * 100)) + "%";
+      const a = document.createElement("span"); a.textContent = shortDate(c.day);
+      const z = document.createElement("span"); z.textContent = clkHM(c.minutes);
+      const wrap = document.createElement("div"); wrap.appendChild(bar);
+      line.appendChild(a); line.appendChild(wrap); line.appendChild(z);
+      chart.appendChild(line);
+    });
+    const put = (id, v) => { const n = document.getElementById(id); if (n && document.activeElement !== n) n.value = v; };
+    document.getElementById("ts-enabled").checked = s.enabled;
+    document.getElementById("ts-pin").checked = s.pinRequired;
+    document.getElementById("ts-lunch-paid").checked = s.lunchPaid;
+    put("ts-ot-hours", String(s.overtimeAfterMin / 60));
+    put("ts-ot-rate", String(s.overtimeBps / 10000));
+    put("ts-auto-lunch", String(s.autoLunchMin));
+    put("ts-round", String(s.roundMin));
+    const sitesBox = document.getElementById("ts-sites");
+    sitesBox.innerHTML = "";
+    s.sites.forEach((site, i) => {
+      const row = clkRow(sitesBox, site.name, "Within " + site.radiusM + " meters");
+      const rm = document.createElement("button"); rm.className = "textlink"; rm.textContent = "Remove"; rm.onclick = () => removeWorkSite(i); row.appendChild(rm);
+    });
+    if (!s.sites.length) clkNoteLine(sitesBox, "No places yet. Stand at your workplace and add it.");
+    put("ts-geo", s.geoMode);
+    const wk = SA.tcWeekStart(today);
+    put("td-from", payVal("td-from") || wk);
+    put("td-to", payVal("td-to") || SA.tcAddDays(wk, 6));
+  }
+
+  function saveTimeSettings() {
+    const hours = Number(payVal("ts-ot-hours").replace(",", "."));
+    const rate = Number(payVal("ts-ot-rate").replace(",", "."));
+    const lunch = Number(payVal("ts-auto-lunch"));
+    if (![hours, rate, lunch].every(Number.isFinite) || hours < 0 || rate < 1 || lunch < 0) { showPull("Use numbers only. Overtime pays at least 1 times the rate."); return; }
+    timeSettings = SA.cleanTimeSettings(Object.assign({}, clkSettings(), {
+      enabled: document.getElementById("ts-enabled").checked, pinRequired: document.getElementById("ts-pin").checked, lunchPaid: document.getElementById("ts-lunch-paid").checked,
+      overtimeAfterMin: Math.round(hours * 60), overtimeBps: Math.round(rate * 10000), autoLunchMin: Math.round(lunch), roundMin: Number(payVal("ts-round")), updated: Date.now()
+    }));
+    saveBooks();
+    renderTimeDash();
+  }
+
+  function answerTimeOff(id, status) {
+    timeOff = SA.decideTimeOff(timeOff, id, status, Date.now());
+    saveBooks();
+    renderTimeDash();
+    if (clkViewing && document.querySelector(".screen.on").id === "timeperson") renderTimePerson();
+    showPull(status === "approved" ? "Approved. Paid time off fills into the pay run." : "Declined.");
+  }
+
+  function downloadTimesheets() {
+    const from = payVal("td-from"), to = payVal("td-to");
+    if (!from || !to || to < from) { showPull("Pick the first and last day."); return; }
+    saveFile("timesheets-" + from + "-to-" + to + ".csv", "text/csv", SA.timesheetCsv(payPeople, timePunches, from, to, clkSettings(), Date.now()), false);
+  }
+
+  function openTimePerson(id) {
+    clkViewing = id;
+    clkWeek = SA.tcWeekStart(clkDay(Date.now()));
+    clkEditing = "";
+    document.getElementById("tp-invite").hidden = true;
+    renderTimePerson();
+    show("timeperson");
+    clockRefreshScreens();
+  }
+
+  function clkShiftWeek(n) { clkWeek = SA.tcAddDays(clkWeek, n * 7); renderTimePerson(); }
+
+  function renderTimePerson() {
+    const p = SA.cleanPayPeople(payPeople).find((x) => x.id === clkViewing);
+    if (!p) { show("timedash"); return; }
+    const now = Date.now();
+    const end = SA.tcAddDays(clkWeek, 6);
+    const sheet = SA.timesheet(timePunches, p.id, clkWeek, end, clkSettings(), now);
+    clkText("tp-title", p.name);
+    clkText("tp-week", shortDate(clkWeek) + " to " + shortDate(end));
+    const total = document.getElementById("tp-total");
+    total.innerHTML = "<h3></h3><p></p>";
+    total.querySelector("h3").textContent = clkHM(sheet.totalMin) + " worked";
+    total.querySelector("p").textContent = (sheet.overtimeMin ? clkHM(sheet.overtimeMin) + " of it overtime · " : "") + sheet.days.length + " day" + (sheet.days.length === 1 ? "" : "s") + (sheet.unapproved ? " · " + sheet.unapproved + " not yet approved" : "");
+    document.getElementById("tp-approve").hidden = !sheet.unapproved;
+    const host = document.getElementById("tp-shifts");
+    host.innerHTML = "";
+    if (!sheet.days.length) clkNoteLine(host, "No shifts this week.");
+    sheet.days.forEach((day) => day.punches.forEach((x) => {
+      const lunch = x.breaks.reduce((a, b) => a + Math.max(0, ((b.e || x.outAt || now) - b.s) / 60000), 0);
+      const row = clkRow(host, shortDate(x.day) + " · " + clkTime(x.inAt) + " to " + (x.outAt ? clkTime(x.outAt) : "still in"),
+        clkHM(SA.punchMinutes(x, clkSettings(), now)) + (lunch ? " · lunch " + Math.round(lunch) + " min" : "") + (x.approved ? " · approved" : "") + (x.auto ? " · closed automatically" : "") + (x.edited ? " · corrected" : "") + (x.note ? " · " + x.note : ""));
+      const box = document.createElement("div");
+      box.className = "stack-btns";
+      if (x.outAt) { const e = document.createElement("button"); e.className = "pill-outline small"; e.textContent = "Correct"; e.onclick = () => clkEditShift(x.id); box.appendChild(e); }
+      const g = document.createElement("button"); g.className = "textlink"; g.textContent = "Delete"; g.onclick = () => deleteShift(x.id); box.appendChild(g);
+      row.appendChild(box);
+    }));
+    SA.TIME_PERMS.forEach((k) => { const c = document.getElementById("tp-perm-" + k); if (c) c.checked = !!p.perms[k]; });
+    clkText("tp-pin-note", p.pin ? "A PIN is set. Saving a new one replaces it." : "No PIN yet. They cannot clock in until you set one" + (clkSettings().pinRequired ? "." : ", unless you turn PINs off in the time clock rules."));
+    document.getElementById("tp-pin-clear").hidden = !p.pin;
+    const devs = clockDevices[p.id] || 0;
+    clkText("tp-dev-note", !CLOCK_URL ? "Employee devices are not connected yet." : !sync.signedIn ? "Sign in to your Simple Accountz account to invite people." : devs ? p.name + " is connected on " + devs + " device" + (devs === 1 ? "" : "s") + "." : "Not connected yet. Make a one-time code, and they clock in on their own phone or computer.");
+    document.getElementById("tp-revoke").hidden = !devs;
+    const off = document.getElementById("tp-off");
+    off.innerHTML = "";
+    SA.cleanTimeOff(timeOff).filter((o) => o.personId === p.id).slice(-8).reverse().forEach((o) => {
+      const row = clkRow(off, clkRange(o), CLK_KINDS[o.kind] + " · " + o.status + (o.note ? " · " + o.note : ""));
+      if (o.status === "pending") clkAnswerButtons(row, o.id);
+    });
+    clkEditShift(clkEditing);
+  }
+
+  function clkEditShift(id) {
+    clkEditing = id || "";
+    const x = clkEditing ? SA.cleanTimePunches(timePunches).find((p) => p.id === clkEditing) : null;
+    const put = (fid, v) => { const n = document.getElementById(fid); if (n) n.value = v; };
+    clkText("tp-form-title", x ? "Correct a shift" : "Add a shift");
+    document.getElementById("tp-cancel").hidden = !x;
+    const lunch = x ? Math.round(x.breaks.reduce((a, b) => a + Math.max(0, ((b.e || x.outAt) - b.s) / 60000), 0)) : 0;
+    put("tp-day", x ? x.day : clkDay(Date.now()));
+    put("tp-in", x ? clkTimeBox(x.inAt) : "09:00");
+    put("tp-out", x ? clkTimeBox(x.outAt) : "17:00");
+    put("tp-lunch", lunch ? String(lunch) : "");
+    put("tp-note", x ? x.note : "");
+  }
+
+  function saveShift() {
+    const day = payVal("tp-day");
+    const inAt = clkMs(day, payVal("tp-in"));
+    let outAt = clkMs(day, payVal("tp-out"));
+    // A shift that ends after midnight is written as an earlier time on the next day.
+    if (outAt && inAt && outAt <= inAt) outAt += 86400000;
+    const r = SA.employerPunch(timePunches, clkViewing, { id: clkEditing, day, inAt, outAt, lunchMin: Number(payVal("tp-lunch")) || 0, note: payVal("tp-note") }, Date.now());
+    if (!r.ok) { showPull("Check the day and the times. A shift cannot be longer than 24 hours."); return; }
+    timePunches = r.punches;
+    clkEditing = "";
+    saveBooks();
+    renderTimePerson();
+    showPull("Saved.");
+  }
+
+  function deleteShift(id) {
+    if (!window.confirm("Delete this shift? This cannot be undone.")) return;
+    timePunches = SA.cleanTimePunches(timePunches).filter((x) => x.id !== id);
+    tombstone(id);
+    saveBooks();
+    renderTimePerson();
+  }
+
+  function approveWeek() {
+    timePunches = SA.approveTimesheet(timePunches, clkViewing, clkWeek, SA.tcAddDays(clkWeek, 6), Date.now());
+    saveBooks();
+    renderTimePerson();
+    showPull("Approved.");
+  }
+
+  function savePerms() {
+    const p = SA.cleanPayPeople(payPeople).find((x) => x.id === clkViewing);
+    if (!p) return;
+    const perms = {};
+    SA.TIME_PERMS.forEach((k) => { perms[k] = document.getElementById("tp-perm-" + k).checked; });
+    payPeople = SA.cleanPayPeople(payPeople).map((x) => (x.id === p.id ? SA.cleanPayPerson(Object.assign({}, p, { perms, updated: Date.now() })) : x));
+    saveBooks();
+  }
+
+  async function savePin() {
+    const p = SA.cleanPayPeople(payPeople).find((x) => x.id === clkViewing);
+    const pin = payVal("tp-pin");
+    if (!p) return;
+    if (!/^\d{4,6}$/.test(pin)) { showPull("A PIN is 4 to 6 digits."); return; }
+    let hash = "";
+    try { hash = await clkHash(p.id, pin); } catch (error) { showPull("This device cannot make a PIN here."); return; }
+    payPeople = SA.cleanPayPeople(payPeople).map((x) => (x.id === p.id ? SA.cleanPayPerson(Object.assign({}, p, { pin: hash, updated: Date.now() })) : x));
+    document.getElementById("tp-pin").value = "";
+    saveBooks();
+    renderTimePerson();
+    showPull("PIN saved. Tell " + p.name + " the PIN in person.");
+  }
+
+  function clearPin() {
+    const p = SA.cleanPayPeople(payPeople).find((x) => x.id === clkViewing);
+    if (!p) return;
+    payPeople = SA.cleanPayPeople(payPeople).map((x) => (x.id === p.id ? SA.cleanPayPerson(Object.assign({}, p, { pin: "", updated: Date.now() })) : x));
+    saveBooks();
+    renderTimePerson();
+  }
+
+  // On the pay run screen: fill each employee's hours from their timesheet for the pay period.
+  function fillHoursFromClock() {
+    const start = payVal("pr-start"), end = payVal("pr-end");
+    if (!start || !end || end < start) { showPull("Pick the pay period's first and last day first."); return; }
+    let filled = 0, loose = 0;
+    document.querySelectorAll("#pr-people [data-person]").forEach((box) => {
+      const p = SA.cleanPayPeople(payPeople).find((x) => x.id === box.dataset.person);
+      if (!p || p.kind !== "employee") return;
+      const h = SA.hoursForPayRun(timePunches, timeOff, p, start, end, clkSettings(), Date.now());
+      const set = (key, centi) => { const n = box.querySelector('input[data-key="' + key + '"]'); if (n) n.value = centi ? numberBoxText(centi, 2, true) : ""; };
+      if (p.payType === "hourly") { set("hours", h.hoursCenti); set("overtime", h.overtimeCenti); }
+      set("pto", h.ptoCenti);
+      loose += h.unapproved;
+      if (h.hoursCenti || h.ptoCenti) filled++;
+    });
+    previewPayRun();
+    showPull(filled ? "Filled from the time clock for " + filled + " " + (filled === 1 ? "person" : "people") + (loose ? ". " + loose + " shift" + (loose === 1 ? " is" : "s are") + " not approved yet." : ".") : "No hours on the time clock for those dates.");
+  }
+
+  // ---- Employees on their own phones and computers, and the employer's side of it ----
+  // The clock runs inside the pusher Railway function (server/clock.ts, joined by make-pusher.mjs) and holds the punches.
+  const CLOCK_URL = "https://pusher-production-b18b0648.up.railway.app/";
+  const EMP_KEY = "sa-employee";
+  let employeeMode = false;
+  let empState = null;
+  let empOffline = false;
+  let clockSince = 0;
+  let clockPushed = 0;
+  let clockDevices = {};
+  let clockBusy = false;
+  let clkInviteLink = "";
+  try {
+    const saved = JSON.parse(localStorage.getItem(EMP_KEY) || "null");
+    employeeMode = !!(saved && typeof saved.token === "string");
+    const marks = JSON.parse(localStorage.getItem("sa-clock-sync") || "null");
+    if (marks) { clockSince = Number(marks.since) || 0; clockPushed = Number(marks.pushed) || 0; }
+  } catch (error) {}
+  const empSaved = () => { try { const v = JSON.parse(localStorage.getItem(EMP_KEY) || "null"); return v && typeof v.token === "string" ? v : null; } catch (error) { return null; } };
+  const clockOnline = () => !!CLOCK_URL && LIVE && !!sync.signedIn && !!sync.email;
+  const empPost = (path, extra) => fetch(CLOCK_URL + "clock/" + path, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(Object.assign({ token: (empSaved() || {}).token }, extra || {})), signal: AbortSignal.timeout(20000)
+  }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) })).catch(() => ({ status: 0, body: null }));
+  function empPosition() {
+    return new Promise((resolve) => {
+      if (!navigator.geolocation) { resolve(null); return; }
+      navigator.geolocation.getCurrentPosition((p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }), () => resolve(null), { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
+    });
+  }
+
+  // ---- The employee's device ----
+  function openEmployeeJoin(code) {
+    if (!CLOCK_URL) { showPull("The employee time clock is not connected yet."); return; }
+    const box = document.getElementById("emp-code");
+    if (box && code) box.value = String(code).toUpperCase();
+    show("emp-join");
+  }
+
+  async function empJoin() {
+    const code = payVal("emp-code").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (code.length !== 8) { clkText("emp-join-note", "The code has 8 letters and numbers."); return; }
+    clkText("emp-join-note", "Joining...");
+    const r = await fetch(CLOCK_URL + "clock/join", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }), signal: AbortSignal.timeout(20000) })
+      .then(async (res) => ({ status: res.status, body: await res.json().catch(() => null) })).catch(() => ({ status: 0, body: null }));
+    if (r.status !== 200 || !r.body || !r.body.token) { clkText("emp-join-note", r.status === 0 ? "No connection. Try again." : "That code is not right, or it has expired. Ask your employer for a new one."); return; }
+    try { localStorage.setItem(EMP_KEY, JSON.stringify({ token: r.body.token, employer: r.body.employerName || "", at: Date.now() })); } catch (error) { clkText("emp-join-note", "This browser cannot keep the sign-in. Allow site storage and try again."); return; }
+    employeeMode = true;
+    document.getElementById("emp-code").value = "";
+    clkText("emp-join-note", "");
+    await empRefresh();
+    show("emp-clock");
+  }
+
+  async function empRefresh() {
+    if (!employeeMode || !CLOCK_URL) return;
+    const r = await empPost("me/state");
+    if (r.status === 401) { empForget(); showPull("Your employer disconnected this device."); show("account"); return; }
+    if (r.status === 200 && r.body) { empState = r.body; empOffline = false; } else empOffline = true;
+    renderEmp();
+  }
+
+  function empForget() {
+    try { localStorage.removeItem(EMP_KEY); } catch (error) {}
+    employeeMode = false;
+    empState = null;
+  }
+
+  async function empLeave() {
+    if (!window.confirm("Stop using this device for the time clock? Your employer keeps your past hours.")) return;
+    if (CLOCK_URL) await empPost("me/leave");
+    empForget();
+    show("home");
+  }
+
+  function empBoot() {
+    show("emp-clock");
+    empRefresh();
+    setInterval(() => { const on = document.querySelector(".screen.on"); if (employeeMode && document.visibilityState === "visible" && on && on.id === "emp-clock") empRefresh(); }, 30000);
+  }
+
+  function renderEmp() {
+    if (!empState) { clkText("emp-state", "Loading..."); return; }
+    const st = empState.staff;
+    const now = Date.now();
+    const person = SA.cleanPayPerson({ id: st.id, name: st.name || "Employee", kind: "employee", active: st.active, perms: st.perms, title: st.title });
+    const settings = SA.cleanTimeSettings(empState.settings);
+    const view = SA.employeeTimeView(person, empState.punches, empState.off, settings, now, clkDay(now), []);
+    document.getElementById("emp-offline").hidden = !empOffline;
+    clkText("emp-title", person.name);
+    clkText("emp-sub", (empState.employerName ? empState.employerName + " · " : "") + (person.title || "Time clock"));
+    clkText("emp-state", view.state === "in" ? "Clocked in" : view.state === "lunch" ? "On lunch" : "Clocked out");
+    clkText("emp-state-sub", view.state === "out" ? (view.actions.length ? "Ready when you are." : "Your employer has not turned on clocking for you.")
+      : (view.state === "lunch" ? "Lunch began at " + clkTime(view.since) + ". " : "") + "Shift began at " + clkTime(view.shiftSince) + ".");
+    const box = document.getElementById("emp-actions");
+    box.innerHTML = "";
+    view.actions.forEach((a) => {
+      const b = document.createElement("button");
+      b.className = a === "out" ? "pill-outline" : "pill";
+      b.textContent = CLK_ACTIONS[a];
+      b.onclick = () => empAct(a);
+      box.appendChild(b);
+    });
+    const geo = document.getElementById("emp-geo");
+    geo.hidden = settings.geoMode === "off" || !empState.sites.length;
+    geo.textContent = settings.geoMode === "require" ? "Your employer needs you to be at work to clock in or out. Only whether you were inside is kept, never where you were."
+      : "Your employer notes whether you were at work when you clock in or out. Only that is kept, never where you were.";
+    document.getElementById("emp-hours").hidden = view.todayMin === undefined;
+    if (view.todayMin !== undefined) {
+      clkText("emp-today", clkHM(view.todayMin) + " today");
+      clkText("emp-week", clkHM(view.weekMin) + " this week" + (view.weekOvertimeMin ? " · " + clkHM(view.weekOvertimeMin) + " overtime" : ""));
+      const rec = document.getElementById("emp-recent");
+      rec.innerHTML = "";
+      view.recent.forEach((r) => clkRow(rec, shortDate(r.day) + " · " + clkHM(r.minutes), clkTime(r.inAt) + " to " + clkTime(r.outAt) + (r.approved ? " · approved" : "") + (r.note ? " · " + r.note : ""), view.perms.fixes ? () => empNote(r.id, r.note) : null));
+    }
+    const pay = st.perms.pay && st.pay ? st.pay : null;
+    document.getElementById("emp-pay").hidden = !pay;
+    if (pay) {
+      const money = (m) => SA.formatMoney(m || 0, pay.currency || "USD");
+      clkText("emp-pay-last", pay.lastDate ? money(pay.lastNetMinor) + " take-home on " + shortDate(pay.lastDate) : "No pay yet");
+      clkText("emp-pay-sub", (pay.payType === "salary" ? money(pay.rateMinor) + " a year" : money(pay.rateMinor) + " an hour") + " · " + money(pay.ytdGrossMinor) + " earned this year");
+    }
+    document.getElementById("emp-off").hidden = !view.timeOff;
+    if (view.timeOff) {
+      const start = document.getElementById("emp-off-start");
+      if (start && !start.value) { start.value = SA.LEDGER_TODAY; document.getElementById("emp-off-end").value = SA.LEDGER_TODAY; }
+      const host = document.getElementById("emp-off-list");
+      host.innerHTML = "";
+      view.timeOff.forEach((t) => clkRow(host, clkRange(t), CLK_KINDS[t.kind] + " · " + t.status));
+    }
+  }
+
+  const EMP_ERRORS = { already_in: "You are already clocked in.", not_in: "You are not clocked in.", on_lunch: "You are already on lunch.", not_on_lunch: "You are not on lunch.", not_allowed: "Your employer has not turned that on for you.",
+    off: "The time clock is turned off.", was_stale: "Your last shift was left open, so it was closed for you. Tell your employer, then clock in.", bad_day: "This device's date looks wrong." };
+
+  async function empAct(action) {
+    const settings = SA.cleanTimeSettings(empState && empState.settings);
+    let geo = null;
+    if ((action === "in" || action === "out") && settings.geoMode !== "off" && empState.sites.length) {
+      showPull("Checking where you are...");
+      geo = await empPosition();
+    }
+    const r = await empPost("me/act", { action, day: clkDay(Date.now()), geo });
+    if (r.status === 200 && r.body) {
+      showPull((r.body.warn ? "Done, but you do not seem to be at work. Your employer will see that. " : "") + { in: "Clocked in at ", lunchStart: "Lunch started at ", lunchEnd: "Lunch ended at ", out: "Clocked out at " }[action] + clkTime(Date.now()) + ".");
+    } else if (r.status === 403 && r.body && r.body.error === "outside") {
+      showPull("You are about " + Math.round(r.body.distM) + " meters from " + (r.body.site || "work") + ". Go to your workplace to clock " + (action === "in" ? "in" : "out") + ".");
+    } else if (r.status === 403 && r.body && r.body.error === "no_location") {
+      showPull("Allow location for Simple Accountz so your employer can see you are at work, then try again.");
+    } else if (r.status === 0) {
+      showPull("No connection. Try again when you are online.");
+    } else showPull(EMP_ERRORS[(r.body || {}).error] || "That did not work.");
+    empRefresh();
+  }
+
+  async function empNote(id, current) {
+    const text = window.prompt("Add a note to this shift for your employer:", current || "");
+    if (text === null) return;
+    const r = await empPost("me/note", { id, text });
+    showPull(r.status === 200 ? "Note added." : (EMP_ERRORS[(r.body || {}).error] || "That note could not be added."));
+    empRefresh();
+  }
+
+  async function empAskOff() {
+    const r = await empPost("me/off", { start: payVal("emp-off-start"), end: payVal("emp-off-end"), kind: payVal("emp-off-kind"), note: payVal("emp-off-note") });
+    showPull(r.status === 200 ? "Asked. Your employer will answer." : r.status === 403 ? "Your employer has not turned that on for you." : "Check the dates and your connection.");
+    if (r.status === 200) document.getElementById("emp-off-note").value = "";
+    empRefresh();
+  }
+
+  // ---- The employer's side: sync, invites, work sites ----
+  async function clockSyncNow() {
+    if (!clockOnline() || clockBusy) return false;
+    clockBusy = true;
+    try {
+      const key = await helperKey();
+      const s = clkSettings();
+      const started = Date.now();
+      const gone = Object.keys(deletedIds).filter((k) => /^punch-/.test(k)).slice(-500);
+      const res = await fetch(CLOCK_URL + "clock/employer/sync", {
+        method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(30000),
+        body: JSON.stringify({ email: sync.email, key, since: clockSince, name: businessName, settings: s, sites: s.sites, staff: SA.clockRoster(payPeople, payRuns, SA.LEDGER_TODAY, businessCurrency),
+          punches: SA.cleanTimePunches(timePunches).filter((p) => p.updated > clockPushed).slice(0, 1500), off: SA.cleanTimeOff(timeOff).filter((o) => o.updated > clockPushed).slice(0, 500), gone })
+      });
+      if (!res.ok) return false;
+      const body = await res.json();
+      const before = JSON.stringify([timePunches.length, timeOff.length]) + SA.cleanTimePunches(timePunches).reduce((a, p) => a + p.updated, 0);
+      timePunches = SA.mergeTimePunches(timePunches, body.punches);
+      timeOff = SA.mergeTimeOff(timeOff, body.off);
+      clockDevices = body.devices || {};
+      clockSince = Math.max(0, Number(body.now) - 60000) || clockSince;
+      clockPushed = started;
+      try { localStorage.setItem("sa-clock-sync", JSON.stringify({ since: clockSince, pushed: clockPushed })); } catch (error) {}
+      const after = JSON.stringify([timePunches.length, timeOff.length]) + SA.cleanTimePunches(timePunches).reduce((a, p) => a + p.updated, 0);
+      if (before !== after) saveBooks();
+      return before !== after;
+    } catch (error) { return false; } finally { clockBusy = false; }
+  }
+
+  async function clockRefreshScreens() {
+    const on = (document.querySelector(".screen.on") || {}).id;
+    if (on === "timedash" || on === "timeperson") {
+      const changed = await clockSyncNow();
+      const now = (document.querySelector(".screen.on") || {}).id;
+      if (changed || now === on) { if (on === "timedash") renderTimeDash(); else renderTimePerson(); }
+    }
+  }
+
+  async function inviteEmployee() {
+    if (!clockOnline()) { showPull(CLOCK_URL ? "Sign in to your Simple Accountz account first." : "The employee time clock is not connected yet."); return; }
+    showPull("Making a code...");
+    await clockSyncNow();
+    const key = await helperKey();
+    const res = await fetch(CLOCK_URL + "clock/employer/invite", { method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(20000), body: JSON.stringify({ email: sync.email, key, staffId: clkViewing }) })
+      .then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) })).catch(() => ({ status: 0, body: null }));
+    if (res.status !== 200 || !res.body) { showPull("The code could not be made. Check your connection and try again."); return; }
+    const code = res.body.code;
+    const link = "https://simpleaccountz.com/app.html?join=" + code;
+    const svg = SA.qrSvg(link);
+    document.getElementById("tp-invite").hidden = false;
+    document.getElementById("tp-invite-img").src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+    clkText("tp-invite-code", code.slice(0, 4) + "-" + code.slice(4));
+    clkText("tp-invite-note", "Good for 7 days, and works once. They scan the QR code or open Simple Accountz, tap Sign in, then I'm an employee, and type the code. Show it to them in person.");
+    clkInviteLink = link;
+  }
+
+  function shareClockInvite() {
+    const text = "Join our time clock on Simple Accountz: " + clkInviteLink;
+    if (navigator.share) navigator.share({ title: "Time clock", text }).catch(() => {});
+    else if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => showPull("Copied."), () => showPull("Could not copy."));
+  }
+
+  async function revokeEmployee() {
+    if (!window.confirm("Disconnect this person's phones and computers? They will need a new code.")) return;
+    const key = await helperKey();
+    const res = await fetch(CLOCK_URL + "clock/employer/revoke", { method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(20000), body: JSON.stringify({ email: sync.email, key, staffId: clkViewing }) }).catch(() => null);
+    if (res && res.ok) { delete clockDevices[clkViewing]; showPull("Disconnected."); renderTimePerson(); } else showPull("That did not work. Try again.");
+  }
+
+  async function addWorkSite() {
+    const name = payVal("ts-site-name");
+    const radius = Number(payVal("ts-site-radius")) || 100;
+    if (!name) { showPull("Name the place first, like Main shop."); return; }
+    showPull("Finding where you are...");
+    const here = await empPosition();
+    if (!here) { showPull("Allow location for Simple Accountz, stand at the workplace, and try again."); return; }
+    const s = clkSettings();
+    timeSettings = SA.cleanTimeSettings(Object.assign({}, s, { sites: s.sites.concat([{ name, lat: here.lat, lng: here.lng, radiusM: radius }]), updated: Date.now() }));
+    document.getElementById("ts-site-name").value = "";
+    saveBooks(); renderTimeDash(); clockSyncNow();
+    showPull(name + " added. Employees must be within " + Math.max(25, Math.min(5000, Math.round(radius))) + " meters of it.");
+  }
+
+  function removeWorkSite(i) {
+    const s = clkSettings();
+    timeSettings = SA.cleanTimeSettings(Object.assign({}, s, { sites: s.sites.filter((x, n) => n !== i), updated: Date.now() }));
+    saveBooks(); renderTimeDash(); clockSyncNow();
+  }
+
+  function saveGeoMode() {
+    timeSettings = SA.cleanTimeSettings(Object.assign({}, clkSettings(), { geoMode: payVal("ts-geo"), updated: Date.now() }));
+    saveBooks(); renderTimeDash(); clockSyncNow();
+  }
+
+  // ---- Payroll tax filing worksheets ----
+  let taxYear = 0;
+  function openTaxFile() { taxYear = Number(SA.LEDGER_TODAY.slice(0, 4)); renderTaxFile(); show("taxfile"); }
+  const TF_STATUS = { filed: "Filed", late: "Past due", due: "Due now", upcoming: "Not due yet", none: "No wages" };
+  function renderTaxFile() {
+    const sel = document.getElementById("tf-year");
+    const thisYear = Number(SA.LEDGER_TODAY.slice(0, 4));
+    if (!sel.options.length) [thisYear, thisYear - 1, thisYear - 2].forEach((y) => { const o = document.createElement("option"); o.value = String(y); o.textContent = String(y); sel.appendChild(o); });
+    if (taxYear && document.activeElement !== sel) sel.value = String(taxYear);
+    taxYear = Number(sel.value) || thisYear;
+    const plan = SA.taxFilingPlan(payPeople, payRuns, paySettings, taxYear, SA.LEDGER_TODAY);
+    const host = document.getElementById("tf-quarters");
+    host.innerHTML = "";
+    plan.quarters.forEach((q) => {
+      const row = clkRow(host, "Form 941, quarter " + q.q + " \u00b7 " + TF_STATUS[q.status], q.status === "none" ? "No wages paid this quarter." : "Due " + shortDate(q.due) + ". Wages " + payMoney(q.wagesMinor) + " \u00b7 federal income tax withheld " + payMoney(q.fitMinor) + " \u00b7 Social Security " + payMoney(q.ssMinor) + " \u00b7 Medicare " + payMoney(q.medicareMinor) + " \u00b7 total taxes " + payMoney(q.totalTaxMinor) + (q.filed ? " \u00b7 filed " + shortDate(q.filed.date) + (q.filed.conf ? ", confirmation " + q.filed.conf : "") : ""));
+      if (q.status !== "none") taxFiledButton(row, "941-" + plan.year + "-" + q.q, !!q.filed);
+    });
+    const f = plan.form940;
+    const h = document.getElementById("tf-940");
+    h.innerHTML = "";
+    const r940 = clkRow(h, "Form 940 \u00b7 " + TF_STATUS[f.status], f.status === "none" ? "No wages paid this year." : "Due " + shortDate(f.due) + ". Wages " + payMoney(f.wagesMinor) + " \u00b7 unemployment-taxable wages " + payMoney(f.futaWagesMinor) + " \u00b7 tax " + payMoney(f.futaMinor) + (f.filed ? " \u00b7 filed " + shortDate(f.filed.date) : ""));
+    if (f.status !== "none") taxFiledButton(r940, "940-" + plan.year, !!f.filed);
+    clkText("tf-forms-note", plan.forms.length ? plan.forms.filter((x) => x.form === "W-2").length + " W-2 and " + plan.forms.filter((x) => x.form === "1099-NEC").length + " 1099-NEC figures are on the Payroll screen. Both are due January 31." : "Year-end figures appear once you run payroll.");
+  }
+  function taxFiledButton(row, key, filed) {
+    const b = document.createElement("button");
+    b.className = "textlink";
+    b.textContent = filed ? "Not filed after all" : "Mark as filed";
+    b.onclick = () => {
+      if (filed) { paySettings = SA.markFiled(paySettings, key, "", ""); }
+      else {
+        const conf = window.prompt("Confirmation number from the agency (optional):", "");
+        if (conf === null) return;
+        paySettings = SA.markFiled(paySettings, key, SA.LEDGER_TODAY, conf);
+      }
+      saveBooks(); renderTaxFile();
+    };
+    row.appendChild(b);
+  }
+  function downloadFiling(kind) {
+    const plan = SA.taxFilingPlan(payPeople, payRuns, paySettings, taxYear, SA.LEDGER_TODAY);
+    if (kind === "returns") saveFile("payroll-returns-" + taxYear + ".csv", "text/csv", SA.filingCsv(plan), false);
+    else if (kind === "yearend") saveFile("w2-1099-figures-" + taxYear + ".csv", "text/csv", SA.yearEndCsv(plan), false);
+    else saveFile("state-wages-" + taxYear + "-q" + payVal("tf-state-q") + ".csv", "text/csv", SA.stateWageCsv(payRuns, taxYear, Number(payVal("tf-state-q")) || 1), false);
   }
 
   function openPayPerson(id) {
@@ -10803,6 +11765,7 @@
     }
     offerInstall();
     startAutoRefresh();
+    if (employeeMode) empBoot();
     countSession();
     setTimeout(() => helloStats(false), 4000);
     setTimeout(loadOffers, 2500);
@@ -10877,6 +11840,7 @@
       if (document.visibilityState !== "visible" || navigator.onLine === false || !sync.signedIn) return;
       autoTicks += 1;
       syncNow(false);
+      clockRefreshScreens();
       if (autoTicks % 2 === 0 && !bankPending()) syncBanks(false);
       if (autoTicks % 5 === 0) { adoptAppUpdate(); SA.LEDGER_TODAY = SA.todayIso(); }
     }, 60 * 1000);
@@ -10906,6 +11870,9 @@
     jobs = SA.cleanJobs(saved.jobs);
     payPeople = SA.cleanPayPeople(saved.payPeople);
     payRuns = SA.cleanPayRuns(saved.payRuns);
+    timePunches = SA.cleanTimePunches(saved.timePunches);
+    timeOff = SA.cleanTimeOff(saved.timeOff);
+    timeSettings = SA.cleanTimeSettings(saved.timeSettings);
     paySettings = SA.cleanPaySettings(saved.paySettings);
     notifyPrefs = SA.cleanNotifyPrefs(saved.notifyPrefs);
     stripeState = SA.cleanStripe(saved.stripe);
@@ -10930,7 +11897,7 @@
     const business = accountKind === "business" ? transactions : businessTransactions;
     const personal = accountKind === "personal" ? transactions : personalTransactions;
     return {
-      businessName, accountKind, docs, business, personal, uploads, autoMode, autoHandled, autoSkip, deleted: deletedIds, activity: activityLog, budgets, itinerary, jobs, payPeople, payRuns, paySettings, notifyPrefs, stripe: stripeState, desk
+      businessName, accountKind, docs, business, personal, uploads, autoMode, autoHandled, autoSkip, deleted: deletedIds, activity: activityLog, budgets, itinerary, jobs, payPeople, payRuns, timePunches, timeOff, timeSettings, paySettings, notifyPrefs, stripe: stripeState, desk
     };
   }
 
@@ -12364,6 +13331,12 @@
   }
 
   function handleEmailLink() {
+    const joinCode = /[?&]join=([A-Za-z0-9-]{8,12})/.exec(location.search);
+    if (joinCode && !employeeMode) {
+      try { history.replaceState(null, "", location.pathname); } catch (error) {}
+      setTimeout(() => openEmployeeJoin(joinCode[1]), 400);
+      return;
+    }
     const qr = /^#login=([a-f0-9]{64})$/.exec(location.hash || "");
     if (qr) {
       try { history.replaceState(null, "", location.pathname + location.search); } catch (error) {}
@@ -12786,6 +13759,7 @@
       const q = new URLSearchParams(location.search);
       const ref = document.referrer ? new URL(document.referrer).hostname.replace(/^www\./, "") : "";
       if (q.get("utm_source") || q.get("ref")) src = String(q.get("utm_source") || q.get("ref"));
+      else if (q.get("via") === "qr") src = "qr code";
       else if (window.SA_NATIVE) src = "app store";
       else if (ref && ref !== location.hostname.replace(/^www\./, "")) src = ref;
     } catch (error) {}
@@ -12876,6 +13850,53 @@
     } catch (error) {}
     return "https://simpleaccountz.com/app.html" + (code ? "?ref=" + code : "");
   }
+  // ---- Share Simple Accountz with a QR code (everyone: the owner, admins, and every user) ----
+  // The code is drawn on this device from the invite link, tagged so a scan is counted as coming from a QR code.
+  let qrBack = "settings";
+  let qrUrl = "https://simpleaccountz.com/app.html?via=qr";
+  function qrGoBack() { show(qrBack || "settings"); }
+  async function openShareQr(from) {
+    const current = document.querySelector(".screen.on");
+    qrBack = from || (current && current.id !== "share-qr" ? current.id : "settings");
+    let base = "https://simpleaccountz.com/app.html";
+    try { base = await inviteLink(); } catch (error) {}
+    qrUrl = base + (base.indexOf("?") === -1 ? "?" : "&") + "via=qr";
+    if (!SA.qrSvg(qrUrl)) qrUrl = "https://simpleaccountz.com/app.html?via=qr";
+    const svg = SA.qrSvg(qrUrl);
+    document.getElementById("qr-img").src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+    document.getElementById("qr-link").textContent = qrUrl;
+    const staff = typeof canSeePlatform === "function" && canSeePlatform();
+    document.getElementById("qr-who").textContent = /[?&]ref=/.test(qrUrl)
+      ? (staff ? "It carries your invite code, so the people it brings show under Invites in the admin area." : "It carries your invite code, so Simple Accountz knows you shared it.")
+      : "Sign in first if you want the people it brings counted as your invites.";
+    show("share-qr");
+  }
+  async function shareQrLink() {
+    const text = "Simple Accountz: invoices, receipts, budgets, and payroll in one app.";
+    try { if (navigator.share) { await navigator.share({ title: "Simple Accountz", text, url: qrUrl }); return; } }
+    catch (error) { if (error && error.name === "AbortError") return; }
+    copyQrLink();
+  }
+  async function copyQrLink() {
+    try { await navigator.clipboard.writeText(qrUrl); showPull("Link copied."); } catch (error) { showPull(qrUrl); }
+  }
+  function saveQrImage() {
+    const qr = SA.qrCode(qrUrl);
+    if (!qr) return;
+    const scale = 12;
+    const n = (qr.size + 8) * scale;
+    const canvas = document.createElement("canvas");
+    canvas.width = n;
+    canvas.height = n;
+    const g = canvas.getContext("2d");
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, n, n);
+    g.fillStyle = "#000";
+    qr.modules.forEach((row, y) => row.forEach((dark, x) => { if (dark) g.fillRect((x + 4) * scale, (y + 4) * scale, scale, scale); }));
+    const b64 = canvas.toDataURL("image/png").split(",")[1] || "";
+    saveFile("simple-accountz-qr.png", "image/png", atob(b64), true);
+  }
+
   async function shareInvite() {
     const url = await inviteLink();
     const text = "I use Simple Accountz for invoices, receipts, and payroll. It's free to start:";
