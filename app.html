@@ -2813,8 +2813,8 @@
         <div class="field"><label for="pr-freq">Pay schedule</label><select id="pr-freq" onchange="autoPayDates()"><option value="weekly">Every week</option><option value="biweekly">Every two weeks</option><option value="semimonthly">Twice a month</option><option value="monthly">Once a month</option></select></div>
         <button class="set-row" id="pr-auto-row" onclick="togglePayDates()"><span class="name">Work out the dates for me</span><span class="switch" id="pr-auto-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="pr-auto-sub"></span></button>
         <div class="field"><label for="pr-date">Pay date</label><input id="pr-date" type="date" onchange="previewPayRun()"></div>
-        <div class="field"><label for="pr-start">Pay period starts</label><input id="pr-start" type="date"></div>
-        <div class="field"><label for="pr-end">Pay period ends</label><input id="pr-end" type="date"></div>
+        <div class="field"><label for="pr-start">Pay period starts</label><input id="pr-start" type="date" onchange="refillClockHours()"></div>
+        <div class="field"><label for="pr-end">Pay period ends</label><input id="pr-end" type="date" onchange="refillClockHours()"></div>
         <button class="pill-outline small" onclick="fillHoursFromClock()">Fill hours from the time clock</button>
         <div id="pr-people"></div>
         <div class="card" id="pr-totals"><h3 id="pr-cost">$0.00</h3><p id="pr-cost-sub">Enter hours or amounts above.</p></div>
@@ -6451,6 +6451,15 @@
     set("pto", h.ptoCenti);
     return h;
   }
+  // People whose hours come from the time clock follow the pay period's dates as they change.
+  function refillClockHours() {
+    const start = payVal("pr-start"), end = payVal("pr-end");
+    if (start && end && end >= start) document.querySelectorAll("#pr-people [data-person]").forEach((box) => {
+      const p = SA.cleanPayPeople(payPeople).find((x) => x.id === box.dataset.person);
+      if (p && p.kind === "employee" && SA.effectiveHoursSource(paySettings, p) === "clock") fillPersonHours(box, p, start, end);
+    });
+    previewPayRun();
+  }
   function fillHoursFromClock() {
     const start = payVal("pr-start"), end = payVal("pr-end");
     if (!start || !end || end < start) { showPull("Pick the pay period's first and last day first."); return; }
@@ -6942,7 +6951,7 @@
       document.getElementById("pr-start").value = d.periodStart;
       document.getElementById("pr-end").value = d.periodEnd;
     }
-    previewPayRun();
+    refillClockHours();
   }
   function togglePayDates() {
     try { localStorage.setItem(PAYDATES_KEY, payDatesAuto() ? "manual" : "auto"); } catch (error) {}

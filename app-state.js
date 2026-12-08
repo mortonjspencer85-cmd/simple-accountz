@@ -7093,7 +7093,7 @@ function employerPunch(punches, personId, fields, nowMs) {
   const base = f.id ? list.find((p) => p.id === f.id) : null;
   const next = cleanTimePunch(Object.assign({}, base || {}, {
     id: base ? base.id : uniqueId("punch"), personId: base ? base.personId : personId, day: isIso(f.day) ? f.day : (base ? base.day : ""),
-    inAt, outAt, breaks, note: f.note !== undefined ? f.note : (base ? base.note : ""), by: "employer", edited: !!base, approved: false, auto: false, updated: nowMs
+    inAt, outAt, breaks, note: f.note !== undefined ? f.note : (base ? base.note : ""), by: "employer", edited: !!base, approved: false, confirmed: false, auto: false, updated: nowMs
   }));
   if (!next) return { ok: false, error: "times" };
   return { ok: true, punches: cleanTimePunches(list.filter((p) => p.id !== next.id).concat(next)), punch: next };
@@ -7187,9 +7187,11 @@ function confirmShift(punches, person, punchId, ok, text, nowMs) {
   return { ok: true, punches: cleanTimePunches(list.map((x) => (x.id === punchId ? next : x))) };
 }
 
-// A person's own finished shifts they have not yet confirmed, oldest first.
-function unconfirmedShifts(punches, personId) {
-  return cleanTimePunches(punches).filter((p) => p.personId === personId && p.outAt && !p.confirmed).slice(-60);
+// A person's own finished shifts from sinceDay on that they have not yet confirmed, oldest first.
+// Older shifts (including every shift from before confirming existed) are never asked about.
+function unconfirmedShifts(punches, personId, sinceDay) {
+  const from = isIso(sinceDay) ? sinceDay : "";
+  return cleanTimePunches(punches).filter((p) => p.personId === personId && p.outAt && !p.confirmed && p.day >= from).slice(-60);
 }
 
 function employeeTimeView(person, punches, timeOff, settings, now, today, runs) {
@@ -7206,7 +7208,7 @@ function employeeTimeView(person, punches, timeOff, settings, now, today, runs) 
     view.weekOvertimeMin = w.overtimeMin;
     view.recent = cleanTimePunches(punches).filter((x) => x.personId === p.id && x.outAt).slice(-6).reverse()
       .map((x) => ({ id: x.id, day: x.day, minutes: punchMinutes(x, settings, now), inAt: x.inAt, outAt: x.outAt, note: x.note, approved: x.approved, confirmed: x.confirmed }));
-    view.unconfirmed = unconfirmedShifts(punches, p.id).map((x) => ({ id: x.id, day: x.day, minutes: punchMinutes(x, settings, now), inAt: x.inAt, outAt: x.outAt }));
+    view.unconfirmed = unconfirmedShifts(punches, p.id, tcAddDays(today, -13)).map((x) => ({ id: x.id, day: x.day, minutes: punchMinutes(x, settings, now), inAt: x.inAt, outAt: x.outAt }));
   }
   if (p.perms.pay) {
     const mine = cleanPayRuns(runs).filter((r) => r.lines.some((l) => l.personId === p.id)).sort((a, b) => (a.payDate < b.payDate ? 1 : -1));
@@ -7244,7 +7246,7 @@ function timeDashboard(people, punches, timeOff, settings, now, today) {
     if (s.overtimeAfterMin && w.totalMin >= s.overtimeAfterMin - 300 && w.overtimeMin === 0) flags.push({ personId: p.id, name: p.name, kind: "near-overtime" });
     if (w.overtimeMin > 0) flags.push({ personId: p.id, name: p.name, kind: "overtime" });
     if (list.some((x) => x.personId === p.id && x.auto && x.day >= since14)) flags.push({ personId: p.id, name: p.name, kind: "auto-closed" });
-    const unconfirmed = unconfirmedShifts(list, p.id);
+    const unconfirmed = unconfirmedShifts(list, p.id, since14).filter((x) => !x.approved);
     if (unconfirmed.some((x) => x.day < tcAddDays(today, -1))) flags.push({ personId: p.id, name: p.name, kind: "unconfirmed" });
     return {
       personId: p.id, name: p.name, title: p.title, state: leave && status.state === "out" ? "leave" : status.state, since: status.since,
