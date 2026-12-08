@@ -2602,6 +2602,9 @@ function pdfTextWidth(text, size, bold) {
     if (/[0-9$€£¥#]/.test(ch)) units += 556;
     else if (/[.,:;' ]/.test(ch)) units += 278;
     else if (ch === "-") units += 333;
+    else if (ch === "™") units += 1000;
+    else if (ch === "©") units += 737;
+    else if (ch === "|") units += 260;
     else if (/[A-Z]/.test(ch)) units += bold ? 722 : 667;
     else if (/[a-z]/.test(ch)) units += bold ? 556 : 500;
     else units += 556;
@@ -2656,6 +2659,32 @@ function imagePdf(jpegs, W, H, pixelW, pixelH) {
   offsets.forEach((offset) => { out += String(offset).padStart(10, "0") + " 00000 n \n"; });
   out += "trailer\n<< /Size " + (objects.length + 1) + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n";
   return out;
+}
+
+// The Free plan's line at the foot of a page: a hairline across the page, then one quiet centered
+// line with a small mark, the name in bold with its trademark sign, the website, and the copyright
+// notice, set well below the business's own content.
+function brandFooter(pen, W, M, made, year) {
+  const grey = [128, 134, 124];
+  const forest = [22, 51, 0];
+  const lime = [159, 232, 112];
+  const name = "Simple Accountz";
+  const said = String(made || "Made with Simple Accountz");
+  const at = said.indexOf(name);
+  const before = at === -1 ? said + " " : said.slice(0, at);
+  const after = at === -1 ? "" : said.slice(at + name.length);
+  const yr = Number.isInteger(year) && year > 2000 ? year : new Date().getUTCFullYear();
+  const site = "   |   simpleaccountz.com   |   © " + yr + " SJM Enterprises";
+  const size = 7.5;
+  const mark = 9;
+  const parts = [[before, false, grey], [at === -1 ? "" : name + "™", true, forest], [after, false, grey], [site, false, grey]].filter((p) => p[0]);
+  const width = mark + 6 + parts.reduce((t, p) => t + pen.measure(p[0], size, p[1]), 0);
+  let x = Math.round((W - width) / 2);
+  pen.rule(M, 38, W - M);
+  pen.rect(x, 19, mark, mark, forest);
+  pen.rect(x + 2.5, 21.5, mark - 5, mark - 5, lime);
+  x += mark + 6;
+  parts.forEach((p) => { pen.text(x, 20.5, p[0], size, p[1], p[2]); x += pen.measure(p[0], size, p[1]); });
 }
 
 function invoicePdf(view, givenPen) {
@@ -2747,10 +2776,7 @@ function invoicePdf(view, givenPen) {
   }
   text(M, 56, w.thanks, 11, false, slate);
   // On Free every invoice carries a small line back to Simple Accountz; a paid plan can turn it off.
-  if (view.brand !== false) {
-    text(W - M, 56, w.made, 9, false, slate, "right");
-    text(W - M, 44, "simpleaccountz.com", 8, false, slate, "right");
-  }
+  if (view.brand !== false) brandFooter(pen, W, M, w.made);
   return pen.finish();
 }
 
@@ -5253,10 +5279,7 @@ function receiptPdf(view, givenPen) {
   text(316, y, view.balanceMinor > 0 ? r.remaining : r.paidInFull, 12, true, lime);
   text(W - M - 10, y, view.balance, 13, true, [255, 255, 255], "right");
   text(M, 56, r.thanks, 11, false, slate);
-  if (view.brand !== false) {
-    text(W - M, 56, w.made, 9, false, slate, "right");
-    text(W - M, 44, "simpleaccountz.com", 8, false, slate, "right");
-  }
+  if (view.brand !== false) brandFooter(pen, W, M, w.made);
   return pen.finish();
 }
 
@@ -5360,10 +5383,7 @@ function profitLossPdf(view, givenPen) {
   if (view.margin != null) { text(W - M - 10, y, p.margin + ": " + view.margin + "%", 10, false, slate, "right"); y -= 16; }
   if (view.taxMinor) text(M, y, p.taxNote + " (" + view.tax + ")", 9, false, slate);
   text(M, 56, p.basis, 9, false, slate);
-  if (view.brand !== false) {
-    text(W - M, 56, w.made, 9, false, slate, "right");
-    text(W - M, 44, "simpleaccountz.com", 8, false, slate, "right");
-  }
+  if (view.brand !== false) brandFooter(pen, W, M, w.made);
   return pen.finish();
 }
 
@@ -5469,10 +5489,7 @@ function statementPdf(view, givenPen) {
   text(W - M - 10, y, view.total, 13, true, [255, 255, 255], "right");
   if (view.others) text(M, y - 30, s.otherCur + " " + view.others, 10, false, slate);
   text(M, 56, w.thanks, 11, false, slate);
-  if (view.brand !== false) {
-    text(W - M, 56, w.made, 9, false, slate, "right");
-    text(W - M, 44, "simpleaccountz.com", 8, false, slate, "right");
-  }
+  if (view.brand !== false) brandFooter(pen, W, M, w.made);
   return pen.finish();
 }
 
@@ -8160,6 +8177,10 @@ function cleanBudget(raw) {
     });
   });
   out.items = cleanNetItems(raw.items);
+  const scores = cleanScores(raw.scores);
+  if (scores.length) out.scores = scores;
+  const history = cleanNetHistory(raw.history);
+  if (history.length) out.history = history;
   return out;
 }
 
@@ -8577,7 +8598,8 @@ function cleanBudgets(raw) {
 function mergeBudgets(mine, theirs) {
   const a = cleanBudgets(mine);
   const b = cleanBudgets(theirs);
-  const one = (x, y) => ({ limits: Object.assign({}, y.limits, x.limits), goals: unionById(x.goals, y.goals), items: unionById(x.items, y.items) });
+  const one = (x, y) => cleanBudget({ limits: Object.assign({}, y.limits, x.limits), goals: unionById(x.goals, y.goals), items: unionById(x.items, y.items),
+    scores: unionById(x.scores || [], y.scores || []), history: (y.history || []).concat(x.history || []) });
   return { business: one(a.business, b.business), personal: one(a.personal, b.personal) };
 }
 
@@ -8927,16 +8949,95 @@ function smartMoney(transactions, today, currency, kind, budget) {
 const NET_KINDS = ["cash", "asset", "debt"];
 function cleanNetItems(raw) {
   const out = [];
-  (Array.isArray(raw) ? raw : []).slice(0, 40).forEach((item) => {
+  (Array.isArray(raw) ? raw : []).slice(0, 200).forEach((item) => {
     if (!item || typeof item.id !== "string" || typeof item.name !== "string" || NET_KINDS.indexOf(item.kind) === -1) return;
     const name = item.name.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 60);
     if (!name || !Number.isSafeInteger(item.balanceMinor) || item.balanceMinor < 0 || item.balanceMinor >= 1e12) return;
     const apr = Number.isSafeInteger(item.aprBps) && item.aprBps >= 0 && item.aprBps <= 10000 ? item.aprBps : 0;
     const min = Number.isSafeInteger(item.minMinor) && item.minMinor >= 0 && item.minMinor < 1e12 ? item.minMinor : 0;
     const limit = Number.isSafeInteger(item.limitMinor) && item.limitMinor > 0 && item.limitMinor < 1e12 ? item.limitMinor : 0;
-    out.push({ id: item.id.slice(0, 60), name, kind: item.kind, balanceMinor: item.balanceMinor, aprBps: item.kind === "debt" ? apr : 0, minMinor: item.kind === "debt" ? min : 0, limitMinor: item.kind === "debt" ? limit : 0 });
+    const clean = { id: item.id.slice(0, 60), name, kind: item.kind, balanceMinor: item.balanceMinor, aprBps: item.kind === "debt" ? apr : 0, minMinor: item.kind === "debt" ? min : 0, limitMinor: item.kind === "debt" ? limit : 0 };
+    // A saved rate for a linked account: its balance always comes from the bank, never from here.
+    if (typeof item.linkId === "string" && item.linkId) clean.linkId = item.linkId.slice(0, 80);
+    if (item.linked === true) clean.linked = true;
+    out.push(clean);
   });
   return out;
+}
+
+// Linked bank, card, and loan accounts as net-worth lines, in one currency: cards, loans, and mortgages
+// are owed; investment and retirement accounts are owned; an overdrawn account is owed.
+function linkedNetItems(rows, currency) {
+  const out = [];
+  (Array.isArray(rows) ? rows : []).forEach((r) => {
+    if (!r || r.id == null || r.balanceMinor == null || !Number.isFinite(Number(r.balanceMinor))) return;
+    if (currency && r.currency && r.currency !== currency) return;
+    const type = String(r.type || "");
+    const owed = /credit|loan|mortgage/i.test(type);
+    const invest = /invest|brokerage|retire|401|ira|pension/i.test(type);
+    const bal = Math.round(Number(r.balanceMinor));
+    const kind = owed ? (bal < 0 ? "cash" : "debt") : bal < 0 ? "debt" : invest ? "asset" : "cash";
+    const name = String(r.name || "Account").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 48) + (r.mask ? " \u2022\u2022" + String(r.mask).slice(-4) : "");
+    if (Math.abs(bal) >= 1e12) return;
+    out.push({ id: ("link-" + String(r.id)).slice(0, 60), linkId: String(r.id).slice(0, 80), name: name.slice(0, 60), kind, balanceMinor: Math.abs(bal), aprBps: 0, minMinor: 0, limitMinor: 0, linked: true });
+  });
+  return out;
+}
+
+// What the person typed by hand, plus every linked account (with any rate they saved for it).
+function netItemsWithLinked(items, rows, currency) {
+  const manual = cleanNetItems(items);
+  const saved = manual.filter((i) => i.linkId);
+  const linked = linkedNetItems(rows, currency).map((l) => {
+    const o = saved.find((x) => x.linkId === l.linkId);
+    return o && l.kind === "debt" ? Object.assign({}, l, { aprBps: o.aprBps, minMinor: o.minMinor, limitMinor: o.limitMinor }) : l;
+  });
+  return manual.filter((i) => !i.linkId).concat(linked);
+}
+
+// Net worth over time: one line a day (the latest wins), the last 400 days.
+function cleanNetHistory(raw) {
+  const byDay = {};
+  (Array.isArray(raw) ? raw : []).forEach((h) => {
+    if (!h || !isIso(h.day) || !Number.isSafeInteger(h.netMinor) || Math.abs(h.netMinor) >= 1e13) return;
+    byDay[h.day] = { day: h.day, netMinor: h.netMinor, assetsMinor: Number.isSafeInteger(h.assetsMinor) && h.assetsMinor >= 0 ? h.assetsMinor : 0, debtsMinor: Number.isSafeInteger(h.debtsMinor) && h.debtsMinor >= 0 ? h.debtsMinor : 0 };
+  });
+  return Object.keys(byDay).sort().slice(-400).map((d) => byDay[d]);
+}
+function recordNetWorth(history, day, items) {
+  const t = netWorth(items);
+  const list = cleanNetHistory(history).filter((h) => h.day !== day);
+  if (!t.count || !isIso(day)) return cleanNetHistory(history);
+  return cleanNetHistory(list.concat([{ day, netMinor: t.netMinor, assetsMinor: t.assetsMinor, debtsMinor: t.debtsMinor }]));
+}
+// The change from the closest line on or before daysBack ago, to the newest line.
+function netWorthChange(history, today, daysBack) {
+  const list = cleanNetHistory(history);
+  if (list.length < 2 || !isIso(today)) return null;
+  const from = tcAddDays(today, -daysBack);
+  const before = list.filter((h) => h.day <= from);
+  const start = before.length ? before[before.length - 1] : list[0];
+  const end = list[list.length - 1];
+  if (start.day === end.day) return null;
+  return { fromDay: start.day, toDay: end.day, changeMinor: end.netMinor - start.netMinor };
+}
+
+// Credit scores the person saw on a bureau's or their bank's own site and typed in. Never pulled or guessed.
+const SCORE_SOURCES = ["equifax", "experian", "transunion", "bank", "other"];
+function cleanScores(raw) {
+  const out = [];
+  (Array.isArray(raw) ? raw : []).slice(-200).forEach((x) => {
+    if (!x || typeof x.id !== "string" || !isIso(x.day) || !Number.isSafeInteger(x.score) || x.score < 250 || x.score > 900) return;
+    out.push({ id: x.id.slice(0, 60), day: x.day, score: x.score, source: SCORE_SOURCES.indexOf(x.source) !== -1 ? x.source : "other",
+      model: String(x.model || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 40) });
+  });
+  return out.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
+}
+// The usual US ranges (FICO's names). Other scoring models and countries use other ranges.
+function scoreBand(score) {
+  const n = Number(score);
+  if (!Number.isFinite(n)) return "";
+  return n >= 800 ? "Exceptional" : n >= 740 ? "Very good" : n >= 670 ? "Good" : n >= 580 ? "Fair" : "Poor";
 }
 
 function netWorth(items) {
@@ -8944,35 +9045,60 @@ function netWorth(items) {
   const cashMinor = list.filter((i) => i.kind === "cash").reduce((t, i) => t + i.balanceMinor, 0);
   const otherMinor = list.filter((i) => i.kind === "asset").reduce((t, i) => t + i.balanceMinor, 0);
   const debtsMinor = list.filter((i) => i.kind === "debt").reduce((t, i) => t + i.balanceMinor, 0);
-  return { cashMinor, otherMinor, assetsMinor: cashMinor + otherMinor, debtsMinor, netMinor: cashMinor + otherMinor - debtsMinor, count: list.length };
+  const cards = list.filter((i) => i.kind === "debt" && i.limitMinor > 0);
+  const limits = cards.reduce((t, i) => t + i.limitMinor, 0);
+  const assets = cashMinor + otherMinor;
+  return { cashMinor, otherMinor, assetsMinor: assets, debtsMinor, netMinor: assets - debtsMinor, count: list.length,
+    // Debts as a share of what is owned, and card balances as a share of their limits (in basis points).
+    debtToAssetBps: assets > 0 ? Math.round(debtsMinor / assets * 10000) : null,
+    utilizationBps: limits > 0 ? Math.round(cards.reduce((t, i) => t + i.balanceMinor, 0) / limits * 10000) : null };
 }
 
 // Months to be debt-free, and the interest paid on the way, if the minimums plus a fixed extra amount
 // go to the debts in a chosen order: "avalanche" (highest rate first, the least interest) or
 // "snowball" (smallest balance first, the quickest wins). months is null if it never ends.
 function debtPayoff(items, extraMinor, strategy) {
+  const run = payoffRun(items, extraMinor, strategy);
+  const base = payoffRun(items, 0, "minimums");
+  const debts = cleanNetItems(items).filter((i) => i.kind === "debt" && i.balanceMinor > 0);
+  return Object.assign(run, {
+    minimumOnly: { months: base.months, interestMinor: base.interestMinor },
+    savedMinor: run.months != null && base.months != null ? Math.max(0, base.interestMinor - run.interestMinor) : null,
+    monthsSooner: run.months != null && base.months != null ? Math.max(0, base.months - run.months) : null,
+    noRate: debts.filter((i) => !i.aprBps).length
+  });
+}
+function payoffRun(items, extraMinor, strategy) {
   const extra = Number.isSafeInteger(extraMinor) && extraMinor > 0 ? extraMinor : 0;
+  // A minimum the person typed is kept as it is. Without one, the usual card formula is used and
+  // worked out again every month: that month's interest plus 1% of the balance, at least 25.00.
+  const minimumOf = (d) => Math.min(d.balance, d.fixed || Math.max(2500, Math.round(d.balance * d.rate) + Math.ceil(d.balance * 0.01)));
   const debts = cleanNetItems(items).filter((i) => i.kind === "debt" && i.balanceMinor > 0).map((i) => ({
-    name: i.name, balance: i.balanceMinor, rate: i.aprBps / 10000 / 12,
-    min: Math.min(i.balanceMinor, i.minMinor || Math.max(2500, Math.ceil(i.balanceMinor * 0.02)))
+    name: i.name, balance: i.balanceMinor, rate: i.aprBps / 10000 / 12, fixed: i.minMinor || 0
   }));
-  if (!debts.length) return { months: 0, interestMinor: 0, order: [], paidMinor: 0 };
-  const budget = debts.reduce((t, d) => t + d.min, 0) + extra;
+  if (!debts.length) return { months: 0, interestMinor: 0, order: [], paidMinor: 0, timeline: [] };
+  // "minimums": each debt gets only its own minimum, month by month. Any other strategy keeps paying the
+  // same total every month (the first month's minimums plus the extra), so a paid-off debt's payment rolls on.
+  const minimumsOnly = strategy === "minimums";
+  const budget = debts.reduce((t, d) => t + minimumOf(d), 0) + extra;
   const rank = strategy === "snowball" ? (a, b) => a.balance - b.balance : (a, b) => (b.rate - a.rate) || (a.balance - b.balance);
   const order = [];
   let interest = 0;
   let paid = 0;
   let months = 0;
+  const timeline = [debts.reduce((t, d) => t + d.balance, 0)];
   while (debts.some((d) => d.balance > 0) && months < 600) {
     months += 1;
+    const due = debts.map((d) => (d.balance > 0 ? minimumOf(d) : 0));
     debts.forEach((d) => { if (d.balance > 0) { const add = Math.round(d.balance * d.rate); d.balance += add; interest += add; } });
-    let left = budget;
-    debts.filter((d) => d.balance > 0).forEach((d) => { const pay = Math.min(d.balance, d.min, left); d.balance -= pay; left -= pay; paid += pay; });
-    debts.filter((d) => d.balance > 0).sort(rank).forEach((d) => { const pay = Math.min(d.balance, left); d.balance -= pay; left -= pay; paid += pay; });
+    let left = minimumsOnly ? Infinity : budget;
+    debts.forEach((d, n) => { if (d.balance > 0) { const pay = Math.min(d.balance, due[n], left); d.balance -= pay; left -= pay; paid += pay; } });
+    if (!minimumsOnly) debts.filter((d) => d.balance > 0).sort(rank).forEach((d) => { const pay = Math.min(d.balance, left); d.balance -= pay; left -= pay; paid += pay; });
     debts.forEach((d) => { if (d.balance === 0 && order.indexOf(d.name) === -1) order.push(d.name); });
+    timeline.push(debts.reduce((t, d) => t + d.balance, 0));
   }
   const done = !debts.some((d) => d.balance > 0);
-  return { months: done ? months : null, interestMinor: interest, order, paidMinor: paid };
+  return { months: done ? months : null, interestMinor: interest, order, paidMinor: paid, timeline };
 }
 
 // How many months of ordinary spending the cash on hand would cover, against the usual 3-month target.
@@ -9523,7 +9649,7 @@ const SA = {
   BOOKS_KEY,
   todayIso,
   shiftDate,
-  nextInvoiceNumber, setInvoiceNumbering, cleanNumbering, mergeTimePunches, mergeTimeOff, cleanWorkSites, taxFilingPlan, filingCsv, yearEndCsv, stateWageCsv, markFiled, clockRoster, effectiveHoursSource, confirmShift, unconfirmedShifts, TIME_PERMS, cleanTimePerms, cleanTimeSettings, cleanTimePunches, cleanTimeOff, clockAction, employerPunch, approveTimesheet, timesheet, hoursForPayRun, requestTimeOff, decideTimeOff, employeeTimeView, noteTimePunch, timeDashboard, timeStatus, timeActions, punchMinutes, timesheetCsv, tcAddDays, tcWeekStart, smartMoney, qrCode, qrSvg, cleanNetItems, creditReadiness, netWorth, debtPayoff, emergencyFund,
+  nextInvoiceNumber, setInvoiceNumbering, cleanNumbering, mergeTimePunches, mergeTimeOff, cleanWorkSites, taxFilingPlan, filingCsv, yearEndCsv, stateWageCsv, markFiled, clockRoster, effectiveHoursSource, confirmShift, unconfirmedShifts, TIME_PERMS, cleanTimePerms, cleanTimeSettings, cleanTimePunches, cleanTimeOff, clockAction, employerPunch, approveTimesheet, timesheet, hoursForPayRun, requestTimeOff, decideTimeOff, employeeTimeView, noteTimePunch, timeDashboard, timeStatus, timeActions, punchMinutes, timesheetCsv, tcAddDays, tcWeekStart, smartMoney, qrCode, qrSvg, cleanNetItems, linkedNetItems, netItemsWithLinked, cleanNetHistory, recordNetWorth, netWorthChange, cleanScores, scoreBand, SCORE_SOURCES, creditReadiness, netWorth, debtPayoff, emergencyFund,
   statusFor,
   createInvoice, canEditInvoice, updateInvoice, duplicateInvoice, claimDraft, voidInvoice, writeOffInvoice, respondEstimate, convertEstimate, nextEstimateNumber,
   markSent,

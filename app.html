@@ -857,6 +857,14 @@
   .cal-links a, #cal-all-link { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
   .check-row { display: flex; align-items: center; gap: 8px; margin: 6px 0 12px; font-size: 14px; }
   .check-row input { width: 20px; height: 20px; }
+  .field .pct-pick { margin-top: 8px; }
+  .nw-chart-card svg { width: 100%; height: 150px; display: block; touch-action: none; cursor: crosshair; }
+  .nw-mix { display: flex; height: 34px; border-radius: 10px; overflow: hidden; margin-bottom: 8px; background: var(--fog); }
+  .nw-mix button { border: 0; min-width: 4px; color: #fff; font: 600 12px Inter, sans-serif; cursor: pointer; overflow: hidden; white-space: nowrap; }
+  .nw-mix button.on { outline: 3px solid var(--charcoal); outline-offset: -3px; }
+  #nw-extra-slide { width: 100%; margin-top: 10px; }
+  .seg button.on { background: var(--paper); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .pct-math { margin: 6px 0 0; }
   .field select { width: 100%; font: inherit; padding: 12px; border-radius: 14px; border: 1px solid rgba(22,51,0,.2); background: #fff; color: inherit; }
   .tax-tag { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--linen); margin-left: 6px; }
   .wx-fact { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid rgba(22,51,0,.1); }
@@ -951,6 +959,7 @@
   .check-row.warn i { background: #e5484d; }
   .clock-hero { display: flex; align-items: center; gap: 18px; padding: 18px; margin: 4px 0 14px; border-radius: 26px; color: #fff;
     background: radial-gradient(120% 140% at 0% 0%, rgba(180,255,106,.35), transparent 55%), linear-gradient(150deg, #0f2a00, #163300 45%, #006b3a); box-shadow: 0 18px 40px -18px rgba(0,60,20,.6); }
+  #clock-hero { cursor: pointer; }
   .clock-face { width: clamp(88px, 28vw, 120px); height: clamp(88px, 28vw, 120px); flex: none; }
   .clock-face .rim { fill: rgba(255,255,255,.08); stroke: rgba(255,255,255,.35); stroke-width: 2; }
   .clock-face .tk { stroke: rgba(255,255,255,.35); stroke-width: 1.5; }
@@ -2146,7 +2155,7 @@
           <p class="note" id="invd-msg"></p>
           <button class="pill small" onclick="saveInvDefaults()">Save</button>
         </div>
-        <button class="set-row" id="brand-row" onclick="toggleBrand()"><span class="name">&ldquo;Made with Simple Accountz&rdquo; on invoices</span><span class="switch" id="brand-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="brand-sub">On</span></button>
+        <button class="set-row" id="brand-row" onclick="toggleBrand()"><span class="name">&ldquo;Made with Simple Accountz&trade;&rdquo; on invoices</span><span class="switch" id="brand-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="brand-sub">On</span></button>
         <div id="offers-box" hidden></div>
         <button class="set-row live-only" id="share-row" onclick="toggleSharing()"><span class="name">Share device and usage info</span><span class="switch" id="share-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="share-sub">On</span></button>
         <button class="set-row live-only" id="notify-test-row" onclick="sendPushTest()"><span class="name">Send a test notification</span><span class="sub" id="notify-test-sub">Checks that this device can hear from Simple Accountz</span></button>
@@ -2158,6 +2167,7 @@
         <button class="set-row live-only" id="plan-row" onclick="show('paywall')"><span class="name">Your plan</span><span class="sub" id="plan-sub">Free</span></button>
         <button class="preview-only set-row" id="platform-row" onclick="show('platform')" hidden><span class="name">Creator console</span><span class="sub" id="platform-sub">Owner only</span></button>
         <button class="set-row biz-only" onclick="show('industry')"><span class="name">Your line of work</span><span class="sub" id="industry-sub">Any business</span></button>
+        <button class="set-row" onclick="openAboutYou()"><span class="name">About you (optional)</span><span class="sub" id="about-sub">Help shape Simple Accountz</span></button>
         <div class="field biz-only" id="set-region-field" hidden><label id="set-region-label">State</label><select id="set-region" onchange="setTaxRegion(this.value)"></select></div>
         <button class="set-row" onclick="show('region')"><span class="name">Country and currency</span><span class="sub" id="region-sub">United States · USD</span></button>
         <button class="set-row" onclick="show('banks')"><span class="name">Banks and cards</span><span class="sub" id="banks-sub">Business checking and credit</span></button>
@@ -2419,7 +2429,7 @@
         <button class="back" onclick="show('home')">Back</button>
         <div class="top"><h2 class="title">Calendar</h2></div>
         <p class="note">Invoice due dates, trips, payroll and tax dates. Tap a day to see what is on it, or Add to calendar and your phone&rsquo;s or computer&rsquo;s own calendar offers to add it. Nothing stays connected; your calendar keeps its own copy.</p>
-        <div class="clock-hero" id="clock-hero">
+        <div class="clock-hero" id="clock-hero" role="button" tabindex="0" title="Go to today" aria-label="Go to today" onclick="calGoToday()" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); calGoToday(); }">
           <svg class="clock-face" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="94" class="rim"/><line x1="100" y1="14" x2="100" y2="22" transform="rotate(0 100 100)" class="tk big"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(6 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(12 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(18 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(24 100 100)" class="tk"/><line x1="100" y1="14" x2="100" y2="22" transform="rotate(30 100 100)" class="tk big"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(36 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(42 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(48 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(54 100 100)" class="tk"/><line x1="100" y1="14" x2="100" y2="22" transform="rotate(60 100 100)" class="tk big"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(66 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(72 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(78 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(84 100 100)" class="tk"/><line x1="100" y1="14" x2="100" y2="22" transform="rotate(90 100 100)" class="tk big"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(96 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(102 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(108 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(114 100 100)" class="tk"/><line x1="100" y1="14" x2="100" y2="22" transform="rotate(120 100 100)" class="tk big"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(126 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(132 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(138 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(144 100 100)" class="tk"/><line x1="100" y1="14" x2="100" y2="22" transform="rotate(150 100 100)" class="tk big"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(156 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(162 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(168 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(174 100 100)" class="tk"/><line x1="100" y1="14" x2="100" y2="22" transform="rotate(180 100 100)" class="tk big"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(186 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(192 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(198 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(204 100 100)" class="tk"/><line x1="100" y1="14" x2="100" y2="22" transform="rotate(210 100 100)" class="tk big"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(216 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(222 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(228 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(234 100 100)" class="tk"/><line x1="100" y1="14" x2="100" y2="22" transform="rotate(240 100 100)" class="tk big"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(246 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(252 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(258 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(264 100 100)" class="tk"/><line x1="100" y1="14" x2="100" y2="22" transform="rotate(270 100 100)" class="tk big"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(276 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(282 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(288 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(294 100 100)" class="tk"/><line x1="100" y1="14" x2="100" y2="22" transform="rotate(300 100 100)" class="tk big"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(306 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(312 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(318 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(324 100 100)" class="tk"/><line x1="100" y1="14" x2="100" y2="22" transform="rotate(330 100 100)" class="tk big"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(336 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(342 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(348 100 100)" class="tk"/><line x1="100" y1="17" x2="100" y2="22" transform="rotate(354 100 100)" class="tk"/><line id="clock-h" x1="100" y1="100" x2="100" y2="55" class="hand h"/><line id="clock-m" x1="100" y1="100" x2="100" y2="32" class="hand m"/><line id="clock-s" x1="100" y1="112" x2="100" y2="26" class="hand s"/><circle cx="100" cy="100" r="5" class="pin"/></svg>
           <div class="clock-read"><div class="clock-time" id="clock-time"></div><div class="clock-date" id="clock-date"></div><div class="clock-zone" id="clock-zone"></div></div>
         </div>
@@ -2458,6 +2468,24 @@
       <section class="screen no-tabs" id="credit">
         <button class="back" onclick="show('home')">Back</button>
         <div class="top"><h2 class="title">Credit health</h2></div>
+        <div class="section-label">Your credit score</div>
+        <button type="button" class="card" id="cs-card" onclick="csFocusAdd()"><span class="note" id="cs-source">Your latest score</span><strong id="cs-score">-</strong><p id="cs-band"></p><p class="note" id="cs-change"></p></button>
+        <div class="card nw-chart-card" id="cs-chart-card" hidden><div id="cs-chart"></div><p class="note" id="cs-chart-read"></p></div>
+        <div class="section-label">Your credit bureau profiles</div>
+        <div class="card">
+          <p class="note" id="cs-link-text">Open your free profile at each bureau, sign in there, and bring your score back here. Simple Accountz never sees your bureau password or your Social Security number.</p>
+          <div id="cs-bureaus"></div>
+        </div>
+        <div class="card" id="cs-add">
+          <h3>Add a score you saw</h3>
+          <div class="field"><label for="cs-new">Score</label><input id="cs-new" inputmode="numeric" maxlength="3" placeholder="720"></div>
+          <div class="field"><label for="cs-from">From</label><select id="cs-from"><option value="experian">Experian</option><option value="equifax">Equifax</option><option value="transunion">TransUnion</option><option value="bank">My bank or card app</option><option value="other">Somewhere else</option></select></div>
+          <div class="field"><label for="cs-model">Kind of score (optional)</label><select id="cs-model"><option value="">Not sure</option><option>FICO Score 8</option><option>FICO Score 9</option><option>FICO Score 10</option><option>VantageScore 3.0</option><option>VantageScore 4.0</option></select></div>
+          <div class="field"><label for="cs-day">Date</label><input id="cs-day" type="date"></div>
+          <p class="note" id="cs-msg"></p>
+          <button class="pill small" onclick="addCreditScore()">Save score</button>
+        </div>
+        <div id="cs-list"></div>
         <div class="card" id="cr-card"><span class="note" id="cr-kind">Credit readiness</span><strong id="cr-score">0 / 100</strong><p id="cr-label"></p><p class="note">This is not a credit score. Only a credit bureau can give you that. It is a reading of the habits lenders look at, worked out on this device from your own records.</p></div>
         <div class="section-label">What it is made of</div>
         <div id="cr-factors"></div>
@@ -2473,28 +2501,44 @@
       <section class="screen no-tabs" id="networth">
         <button class="back" onclick="show('home')">Back</button>
         <div class="top"><h2 class="title">Net worth and debt</h2></div>
-        <p class="note">What you own and what you owe, kept by you and worked out on this device. Update a balance whenever it changes.</p>
+        <p class="note" id="nw-intro">Your linked bank, card, loan, and investment accounts are added for you and stay current. Add anything else by hand, like a car or a home.</p>
         <div class="dash">
-          <div class="card"><span class="note">Net worth</span><strong id="nw-net">$0.00</strong><p id="nw-net-sub"></p></div>
-          <div class="card"><span class="note">Emergency fund</span><strong id="nw-fund">-</strong><p id="nw-fund-sub"></p></div>
+          <button type="button" class="card" onclick="nwSetFilter('all')"><span class="note">Net worth</span><strong id="nw-net">$0.00</strong><p id="nw-net-sub"></p><p class="note" id="nw-change"></p></button>
+          <button type="button" class="card" onclick="nwSetFilter('owed')"><span class="note">Debt</span><strong id="nw-debt">$0.00</strong><p id="nw-debt-sub"></p></button>
+          <button type="button" class="card" onclick="nwSetFilter('cash')"><span class="note">Emergency fund</span><strong id="nw-fund">-</strong><p id="nw-fund-sub"></p></button>
         </div>
+        <div class="section-label">Net worth over time</div>
+        <div class="seg" id="nw-range">
+          <button type="button" data-range="30" onclick="nwSetRange(30)">1M</button><button type="button" data-range="90" onclick="nwSetRange(90)">3M</button><button type="button" data-range="365" onclick="nwSetRange(365)">1Y</button><button type="button" data-range="0" onclick="nwSetRange(0)">All</button>
+        </div>
+        <div class="card nw-chart-card"><div id="nw-chart"></div><p class="note" id="nw-chart-read">Tap the chart to see a day.</p></div>
+        <div class="section-label">What it is made of</div>
+        <div class="nw-mix" id="nw-mix" role="group" aria-label="What your net worth is made of"></div>
         <div class="section-label">Your accounts and debts</div>
+        <div class="seg" id="nw-filter">
+          <button type="button" data-filter="all" onclick="nwSetFilter('all')">All</button><button type="button" data-filter="cash" onclick="nwSetFilter('cash')">Cash</button><button type="button" data-filter="asset" onclick="nwSetFilter('asset')">Owned</button><button type="button" data-filter="owed" onclick="nwSetFilter('owed')">Owed</button><button type="button" data-filter="linked" onclick="nwSetFilter('linked')">Linked</button>
+        </div>
         <div id="nw-list"></div>
-        <div class="card">
-          <h3>Add one</h3>
+        <button type="button" class="pill-outline small" onclick="show('banks')">Link a bank, card, or loan</button>
+        <div class="card" id="nw-add-card">
+          <h3 id="nw-add-title">Add one by hand</h3>
           <div class="field"><label for="nw-name">Name</label><input id="nw-name" maxlength="60" placeholder="Savings, car, Visa card"></div>
           <div class="field"><label for="nw-kind">Is it</label><select id="nw-kind" onchange="nwKindChanged()"><option value="cash">Cash or savings</option><option value="asset">Something I own (car, home, investments)</option><option value="debt">A debt I owe</option></select></div>
           <div class="field"><label for="nw-balance">Balance</label><input id="nw-balance" inputmode="decimal" placeholder="0.00"></div>
           <div class="field" id="nw-apr-row" hidden><label for="nw-apr">Yearly interest rate (%)</label><input id="nw-apr" inputmode="decimal" placeholder="19.9"></div>
           <div class="field" id="nw-limit-row" hidden><label for="nw-limit">Credit limit (for a card)</label><input id="nw-limit" inputmode="decimal" placeholder="0.00"></div>
-          <div class="field" id="nw-min-row" hidden><label for="nw-min">Smallest monthly payment</label><input id="nw-min" inputmode="decimal" placeholder="0.00"></div>
+          <div class="field" id="nw-min-row" hidden><label for="nw-min">Smallest monthly payment (leave empty to use the usual card minimum)</label><input id="nw-min" inputmode="decimal" placeholder="0.00"></div>
           <p class="note" id="nw-msg"></p>
-          <button class="pill small" onclick="addNetItem()">Add</button>
+          <div class="row"><button class="pill small" id="nw-add-btn" onclick="addNetItem()">Add</button><button class="pill-outline small" id="nw-cancel-btn" onclick="nwCancelEdit()" hidden>Cancel</button></div>
         </div>
         <div id="nw-payoff-wrap">
           <div class="section-label">Pay your debts off</div>
-          <div class="field"><label for="nw-extra">Extra you can pay each month</label><input id="nw-extra" inputmode="decimal" placeholder="0.00" oninput="renderPayoff()"></div>
+          <div class="seg" id="nw-strategy">
+            <button type="button" data-strategy="avalanche" onclick="nwSetStrategy('avalanche')">Highest rate first</button><button type="button" data-strategy="snowball" onclick="nwSetStrategy('snowball')">Smallest first</button>
+          </div>
+          <div class="field"><label for="nw-extra">Extra you can pay each month</label><input id="nw-extra" inputmode="decimal" placeholder="0.00" oninput="nwExtraTyped()"><input type="range" id="nw-extra-slide" min="0" max="200000" step="2500" value="0" aria-label="Extra each month" oninput="nwExtraSlid()"></div>
           <div id="nw-payoff"></div>
+          <div class="card nw-chart-card"><div id="nw-payoff-chart"></div><p class="note" id="nw-payoff-read">Tap the chart to see a month.</p></div>
         </div>
         <p class="note">Estimates from the numbers you type, not financial advice. Simple Accountz never pays a debt or moves money.</p>
       </section>
@@ -2505,8 +2549,8 @@
         <p class="note">Worked out on this device from your own transactions. Nothing here is sent anywhere.</p>
         <div class="card" id="smart-health"><span class="note">Money health</span><strong id="smart-score">0</strong><p id="smart-label"></p><div id="smart-parts"></div></div>
         <div class="dash">
-          <div class="card"><span class="note" id="smart-day-label">Safe to spend a day</span><strong id="smart-perday">-</strong><p id="smart-perday-sub"></p></div>
-          <div class="card"><span class="note">On pace to spend</span><strong id="smart-proj">$0.00</strong><p id="smart-proj-sub"></p></div>
+          <button type="button" class="card" onclick="openBudget('smart')"><span class="note" id="smart-day-label">Safe to spend a day</span><strong id="smart-perday">-</strong><p id="smart-perday-sub"></p></button>
+          <button type="button" class="card" onclick="openInsight('out')"><span class="note">On pace to spend</span><strong id="smart-proj">$0.00</strong><p id="smart-proj-sub"></p></button>
         </div>
         <div id="smart-upcoming-wrap"><div class="section-label">Bills still to come this month</div><div id="smart-upcoming"></div></div>
         <div id="smart-flags-wrap"><div class="section-label">Worth a look</div><div id="smart-flags"></div></div>
@@ -2548,6 +2592,18 @@
         <div class="top"><h2 class="title">Search</h2></div>
         <div class="field"><input id="search-box" type="search" placeholder="Client, invoice number, amount, receipt, file, job" oninput="renderSearch()" autocomplete="off" aria-label="Search everything"></div>
         <div id="search-results"></div>
+      </section>
+
+      <section class="screen no-tabs" id="about-you">
+        <button class="back" onclick="show('settings')">Back</button>
+        <div class="top"><h2 class="title">About you</h2></div>
+        <p class="note">Every answer is optional. They tell us who uses Simple Accountz, so we build what helps most. They are sent only while "Share device and usage info" is on, with this device's random id: never your name, email, or anything in your books.</p>
+        <div class="field"><label for="ay-team">How many people work in the business</label><select id="ay-team"><option value="">Prefer not to say</option><option value="just-me">Just me</option><option value="2-5">2 to 5</option><option value="6-20">6 to 20</option><option value="21-50">21 to 50</option><option value="51+">More than 50</option></select></div>
+        <div class="field"><label for="ay-years">How long it has been running</label><select id="ay-years"><option value="">Prefer not to say</option><option value="new">Just starting</option><option value="1-2">1 to 2 years</option><option value="3-5">3 to 5 years</option><option value="6-10">6 to 10 years</option><option value="10+">More than 10 years</option></select></div>
+        <div class="field"><label for="ay-revenue">Money in, a year</label><select id="ay-revenue"><option value="">Prefer not to say</option><option value="under-50k">Under 50,000</option><option value="50k-250k">50,000 to 250,000</option><option value="250k-1m">250,000 to 1 million</option><option value="1m-5m">1 to 5 million</option><option value="5m+">More than 5 million</option><option value="personal">I use it for personal money</option></select></div>
+        <div class="field"><label for="ay-goal">What you most want help with</label><select id="ay-goal"><option value="">Prefer not to say</option><option value="get-paid">Getting paid faster</option><option value="taxes">Taxes</option><option value="payroll">Payroll and time</option><option value="save">Saving more</option><option value="debt">Paying off debt</option><option value="credit">Building credit</option><option value="grow">Growing the business</option></select></div>
+        <div class="field"><label for="ay-heard">How you heard about us</label><select id="ay-heard"><option value="">Prefer not to say</option><option value="search">A web search</option><option value="friend">A friend or colleague</option><option value="social">Social media</option><option value="app-store">The app store</option><option value="ad">An ad</option><option value="accountant">My accountant</option><option value="other">Somewhere else</option></select></div>
+        <div class="row"><button class="pill small" onclick="saveAboutYou()">Save</button><button class="pill-outline small" onclick="clearAboutYou()">Clear my answers</button></div>
       </section>
 
       <section class="screen no-tabs" id="industry">
@@ -3491,6 +3547,7 @@
     const was = document.querySelector(".screen.on");
     document.querySelectorAll(".screen").forEach(s => s.classList.remove("on"));
     next.classList.add("on");
+    pctRefreshAll();
     // Remember where the person came from, so a swipe (or the phone's back) can go there.
     if (was && was.id !== id) {
       if (navStack[navStack.length - 1] === id) navStack.pop();
@@ -5370,10 +5427,81 @@
 
   // ---- Credit health: a readiness reading from the books, plus ways to get the real score ----
   function openOutside(url) { openPrintPage(url); }
+  // ---- Credit scores: the person's own bureau or bank scores, kept with the budget so they sync ----
+  const CS_NAMES = { experian: "Experian", equifax: "Equifax", transunion: "TransUnion", bank: "Bank or card app", other: "Other" };
+  const CS_BUREAUS = [
+    ["experian", "Experian: free FICO score and report", "https://www.experian.com/consumer-products/free-credit-report.html"],
+    ["equifax", "Equifax: free myEquifax account", "https://my.equifax.com/consumer-registration/UCSC/"],
+    ["transunion", "TransUnion: free account", "https://www.transunion.com/get-started"],
+    ["report", "All three free reports (official site)", "https://www.annualcreditreport.com/"]
+  ];
+  function creditScores() { return SA.cleanScores(budgetNow().scores || []); }
+  function csFocusAdd() { const n = document.getElementById("cs-new"); n.scrollIntoView({ behavior: "smooth", block: "center" }); n.focus(); }
+  function addCreditScore() {
+    const msg = document.getElementById("cs-msg");
+    const score = Number(String(document.getElementById("cs-new").value || "").trim());
+    if (!Number.isInteger(score) || score < 250 || score > 900) { msg.textContent = "Enter the three-digit score, like 720."; return; }
+    const day = document.getElementById("cs-day").value || SA.LEDGER_TODAY;
+    if (day > SA.LEDGER_TODAY) { msg.textContent = "Use today or an earlier date."; return; }
+    const entry = { id: "cs-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), day, score, source: document.getElementById("cs-from").value, model: document.getElementById("cs-model").value };
+    setBudget({ scores: creditScores().concat([entry]) }, "Score saved.");
+    document.getElementById("cs-new").value = "";
+    msg.textContent = "";
+    renderCredit();
+  }
+  function removeCreditScore(id) {
+    if (!window.confirm("Remove this score?")) return;
+    setBudget({ scores: creditScores().filter((x) => x.id !== id) }, "Removed.");
+    renderCredit();
+  }
+  function renderCreditScores() {
+    const el2 = (id) => document.getElementById(id);
+    if (!el2("cs-score")) return;
+    const scores = creditScores();
+    const last = scores[scores.length - 1];
+    if (!el2("cs-day").value) el2("cs-day").value = SA.LEDGER_TODAY;
+    el2("cs-score").textContent = last ? String(last.score) : "Add yours";
+    el2("cs-source").textContent = last ? CS_NAMES[last.source] + (last.model ? " \u00b7 " + last.model : "") + " \u00b7 " + shortDate(last.day) : "Your latest score";
+    el2("cs-band").textContent = last ? SA.scoreBand(last.score) + " (on the usual 300 to 850 range)" : "Tap to add the score you see at a bureau or in your bank's app.";
+    const same = last ? scores.filter((x) => x.source === last.source && x.id !== last.id) : [];
+    const prev = same[same.length - 1];
+    el2("cs-change").textContent = prev ? (last.score >= prev.score ? "Up " : "Down ") + Math.abs(last.score - prev.score) + " since " + shortDate(prev.day) : "";
+    el2("cs-chart-card").hidden = scores.length < 2;
+    if (scores.length >= 2) nwLineChart(el2("cs-chart"), scores.map((x) => ({ v: x.score, say: shortDate(x.day) + ": " + x.score + " from " + CS_NAMES[x.source] + " (" + SA.scoreBand(x.score) + ")" })), el2("cs-chart-read"), "Credit score over time");
+    if (scores.length >= 2) el2("cs-chart-read").textContent = "Tap or drag on the chart to see each score.";
+    const bureaus = el2("cs-bureaus");
+    bureaus.innerHTML = "";
+    const us = countryCode === "US";
+    (us ? CS_BUREAUS : [["local", "Find your country's credit bureau", "https://www.google.com/search?q=free+credit+report+" + encodeURIComponent(countryCode || "")]]).forEach(([key, label, url]) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "set-row";
+      const name = document.createElement("span"); name.className = "name"; name.textContent = label;
+      const sub = document.createElement("span"); sub.className = "sub";
+      const mine = scores.filter((x) => x.source === key);
+      sub.textContent = mine.length ? "Last score " + mine[mine.length - 1].score + " on " + shortDate(mine[mine.length - 1].day) + " \u00b7 opens " + url.replace(/^https:\/\/(www\.)?/, "").split("/")[0] : "Opens " + url.replace(/^https:\/\/(www\.)?/, "").split("/")[0];
+      b.appendChild(name); b.appendChild(sub);
+      b.onclick = () => { if (CS_NAMES[key]) document.getElementById("cs-from").value = key; openOutside(url); };
+      bureaus.appendChild(b);
+    });
+    const list = el2("cs-list");
+    list.innerHTML = "";
+    scores.slice().reverse().slice(0, 24).forEach((x) => {
+      const row = document.createElement("div");
+      row.className = "set-row";
+      const name = document.createElement("span"); name.className = "name"; name.textContent = x.score + " \u00b7 " + SA.scoreBand(x.score);
+      const sub = document.createElement("span"); sub.className = "sub"; sub.textContent = CS_NAMES[x.source] + (x.model ? " \u00b7 " + x.model : "") + " \u00b7 " + shortDate(x.day);
+      const del = document.createElement("button"); del.type = "button"; del.className = "pill-outline small"; del.textContent = "Remove"; del.onclick = () => removeCreditScore(x.id);
+      row.appendChild(name); row.appendChild(sub); row.appendChild(del);
+      list.appendChild(row);
+    });
+  }
+
   function renderCredit() {
     const el2 = (id) => document.getElementById(id);
     if (!el2("cr-score")) return;
-    const r = SA.creditReadiness({ kind: accountKind, items: netItems(), docs, transactions, today: SA.LEDGER_TODAY, currency: businessCurrency });
+    try { renderCreditScores(); } catch (error) {}
+    const r = SA.creditReadiness({ kind: accountKind, items: allNetItems(), docs, transactions, today: SA.LEDGER_TODAY, currency: businessCurrency });
     el2("cr-kind").textContent = r.kind === "personal" ? "Personal credit readiness" : "Business credit readiness";
     el2("cr-score").textContent = r.score + " / 100";
     el2("cr-label").textContent = r.label;
@@ -5400,7 +5528,7 @@
         : [["Free personal credit reports (for you as the owner)", "https://www.annualcreditreport.com/"], ["Dun & Bradstreet business credit", "https://www.dnb.com/"], ["Experian business credit", "https://www.experian.com/business"], ["Equifax business credit", "https://www.equifax.com/business/"]])
       : [["Ask your bank, or a credit bureau in your country, for your free credit report. Where you can see a score varies by country.", ""]];
     el2("cr-real-text").textContent = us
-      ? "Simple Accountz does not pull your bureau score, and never asks for your Social Security number. The official free reports show what lenders see, and you can fix mistakes on them."
+      ? "Your full reports show what lenders see, and you can fix mistakes on them. Simple Accountz never asks for your Social Security number or your bureau password."
       : "Simple Accountz does not pull bureau scores.";
     list.forEach((pair) => {
       if (!pair[1]) { const p = document.createElement("p"); p.className = "note"; p.textContent = pair[0]; links.appendChild(p); return; }
@@ -5416,68 +5544,224 @@
   }
 
   // ---- Net worth and debt payoff (personal first, open to everyone) ----
+  // What was typed by hand (and any saved rates for linked accounts).
   function netItems() { return budgetNow().items || []; }
+  // Everything the screen works from: hand-kept lines plus every linked account, in the main currency.
+  function allNetItems() {
+    let rows = [];
+    // Only the accounts linked to these books: personal net worth leaves out the business's accounts.
+    try { rows = balanceRows().filter((r) => !r.holder || r.holder === accountKind); } catch (error) { rows = []; }
+    return SA.netItemsWithLinked(netItems(), rows, businessCurrency);
+  }
+  let nwFilter = "all", nwRange = 90, nwStrategy = "avalanche", nwEditing = "";
+  function nwSetFilter(f) { nwFilter = f; if (!document.getElementById("networth").classList.contains("on")) show("networth"); renderNetWorth(); }
+  function nwSetRange(days) { nwRange = days; renderNetWorth(); }
+  function nwSetStrategy(name) { nwStrategy = name; renderPayoff(); }
+  function nwExtraTyped() { const v = moneyIn(document.getElementById("nw-extra").value) || 0; const sl = document.getElementById("nw-extra-slide"); if (v > Number(sl.max)) sl.max = String(v); sl.value = String(v); renderPayoff(); }
+  function nwExtraSlid() { const v = Number(document.getElementById("nw-extra-slide").value) || 0; document.getElementById("nw-extra").value = v ? (v / Math.pow(10, curExponent())).toFixed(curExponent()) : ""; renderPayoff(); }
   function nwKindChanged() {
     const debt = document.getElementById("nw-kind").value === "debt";
     document.getElementById("nw-apr-row").hidden = !debt;
     document.getElementById("nw-min-row").hidden = !debt;
     document.getElementById("nw-limit-row").hidden = !debt;
   }
+  function nwCancelEdit() {
+    nwEditing = "";
+    ["nw-name", "nw-balance", "nw-apr", "nw-min", "nw-limit"].forEach((id) => { const n = document.getElementById(id); n.value = ""; n.disabled = false; });
+    document.getElementById("nw-kind").disabled = false;
+    document.getElementById("nw-add-title").textContent = "Add one by hand";
+    document.getElementById("nw-add-btn").textContent = "Add";
+    document.getElementById("nw-cancel-btn").hidden = true;
+    document.getElementById("nw-msg").textContent = "";
+    pctRefresh("nw-apr");
+  }
+  // Fill the form with a line to change it. A linked account's name and balance come from the bank,
+  // so only its rate, limit, and minimum can be set here.
+  function nwEdit(item) {
+    nwEditing = item.id;
+    const money = (minor) => (minor ? (minor / Math.pow(10, curExponent())).toFixed(curExponent()) : "");
+    const set = (id, v) => { document.getElementById(id).value = v; };
+    set("nw-name", item.name); set("nw-kind", item.kind); set("nw-balance", money(item.balanceMinor));
+    set("nw-apr", item.aprBps ? String(item.aprBps / 100) : ""); set("nw-limit", money(item.limitMinor)); set("nw-min", money(item.minMinor));
+    document.getElementById("nw-name").disabled = !!item.linked;
+    document.getElementById("nw-balance").disabled = !!item.linked;
+    document.getElementById("nw-kind").disabled = !!item.linked;
+    nwKindChanged();
+    document.getElementById("nw-add-title").textContent = item.linked ? "Rate and limit for " + item.name : "Change " + item.name;
+    document.getElementById("nw-add-btn").textContent = "Save";
+    document.getElementById("nw-cancel-btn").hidden = false;
+    pctRefresh("nw-apr");
+    document.getElementById("nw-add-card").scrollIntoView({ behavior: "smooth", block: "center" });
+  }
   function addNetItem() {
     const note = document.getElementById("nw-msg");
-    const name = document.getElementById("nw-name").value.trim();
-    const kind = document.getElementById("nw-kind").value;
+    const editing = nwEditing ? allNetItems().find((i) => i.id === nwEditing) : null;
+    const name = editing && editing.linked ? editing.name : document.getElementById("nw-name").value.trim();
+    const kind = editing && editing.linked ? editing.kind : document.getElementById("nw-kind").value;
     const raw = document.getElementById("nw-balance").value.trim();
-    const balance = raw === "0" || raw === "0.00" ? 0 : moneyIn(raw);
-    if (!name || (!balance && !/^0(\.0+)?$/.test(raw))) { note.textContent = "Give it a name and a balance."; return; }
-    if (netItems().length >= 40) { note.textContent = "That is the most you can keep here (40)."; return; }
-    const aprText = document.getElementById("nw-apr").value.trim();
-    const apr = kind === "debt" && aprText ? Math.round(Number(aprText.replace(",", ".")) * 100) : 0;
-    if (kind === "debt" && aprText && !(Number.isFinite(apr) && apr >= 0 && apr <= 10000)) { note.textContent = "The yearly rate should be a number from 0 to 100."; return; }
-    const item = { id: "nw-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name, kind, balanceMinor: balance, aprBps: apr, minMinor: kind === "debt" ? moneyIn(document.getElementById("nw-min").value) : 0, limitMinor: kind === "debt" ? moneyIn(document.getElementById("nw-limit").value) : 0 };
-    const next = budgetNow();
-    setBudget({ limits: next.limits, goals: next.goals, items: netItems().concat([item]) }, name + " added.");
-    ["nw-name", "nw-balance", "nw-apr", "nw-min", "nw-limit"].forEach((id) => { document.getElementById(id).value = ""; });
-    note.textContent = "";
+    const balance = editing && editing.linked ? editing.balanceMinor : /^0([.,]0+)?$/.test(raw) ? 0 : moneyIn(raw);
+    if (!name || (!(editing && editing.linked) && !balance && !/^0([.,]0+)?$/.test(raw))) { note.textContent = "Give it a name and a balance."; return; }
+    const aprText = document.getElementById("nw-apr").value.replace(/%/g, "").trim();
+    const aprParsed = aprText ? typedNumber(aprText, 2) : { ok: true, value: 0 };
+    if (kind === "debt" && !(aprParsed.ok && aprParsed.value >= 0 && aprParsed.value <= 10000)) { note.textContent = "The yearly rate should be a number from 0 to 100."; return; }
+    const apr = kind === "debt" ? aprParsed.value : 0;
+    const min = kind === "debt" ? moneyIn(document.getElementById("nw-min").value) || 0 : 0;
+    const limit = kind === "debt" ? moneyIn(document.getElementById("nw-limit").value) || 0 : 0;
+    let list = netItems();
+    if (editing && editing.linked) {
+      const kept = list.find((i) => i.linkId === editing.linkId);
+      const saved = { id: kept ? kept.id : "nwl-" + Date.now().toString(36), linkId: editing.linkId, name: editing.name, kind: "debt", balanceMinor: 0, aprBps: apr, minMinor: min, limitMinor: limit };
+      list = kept ? list.map((i) => (i.id === kept.id ? saved : i)) : list.concat([saved]);
+    } else if (editing) {
+      list = list.map((i) => (i.id === editing.id ? Object.assign({}, i, { name, kind, balanceMinor: balance, aprBps: apr, minMinor: min, limitMinor: limit }) : i));
+    } else {
+      if (list.filter((i) => !i.linkId).length >= 40) { note.textContent = "That is the most you can keep by hand (40)."; return; }
+      list = list.concat([{ id: "nw-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name, kind, balanceMinor: balance, aprBps: apr, minMinor: min, limitMinor: limit }]);
+    }
+    setBudget({ items: list }, editing ? "Saved." : name + " added.");
+    nwCancelEdit();
     renderNetWorth();
   }
   function updateNetItem(id, text) {
     const raw = String(text || "").trim();
-    const balance = /^0(\.0+)?$/.test(raw) ? 0 : moneyIn(raw);
-    if (!balance && !/^0(\.0+)?$/.test(raw)) { showPull("Enter the new balance."); return; }
-    const next = budgetNow();
-    setBudget({ limits: next.limits, goals: next.goals, items: netItems().map((i) => (i.id === id ? Object.assign({}, i, { balanceMinor: balance }) : i)) }, "Balance updated.");
+    const balance = /^0([.,]0+)?$/.test(raw) ? 0 : moneyIn(raw);
+    if (!balance && !/^0([.,]0+)?$/.test(raw)) { showPull("Enter the new balance."); return; }
+    setBudget({ items: netItems().map((i) => (i.id === id ? Object.assign({}, i, { balanceMinor: balance }) : i)) }, "Balance updated.");
     renderNetWorth();
   }
   function removeNetItem(id) {
-    const next = budgetNow();
-    setBudget({ limits: next.limits, goals: next.goals, items: netItems().filter((i) => i.id !== id) }, "Removed.");
+    const item = netItems().find((i) => i.id === id);
+    if (!item || !window.confirm("Remove " + item.name + " from your net worth?")) return;
+    setBudget({ items: netItems().filter((i) => i.id !== id) }, "Removed.");
     renderNetWorth();
+  }
+  // Keeps one net-worth line a day, so the chart can show the trend. Quietly: no redraw, no message.
+  function nwRecordToday(items) {
+    const b = budgetNow();
+    const next = SA.recordNetWorth(b.history || [], SA.LEDGER_TODAY, items);
+    const last = (b.history || []).find((h) => h.day === SA.LEDGER_TODAY);
+    const now = next.find((h) => h.day === SA.LEDGER_TODAY);
+    if (!now || (last && last.netMinor === now.netMinor && last.assetsMinor === now.assetsMinor && last.debtsMinor === now.debtsMinor)) return b.history || [];
+    budgets = Object.assign({}, budgets, { [accountKind]: SA.cleanBudget(Object.assign({}, b, { history: next })) });
+    try { saveBooks(); } catch (error) {}
+    return next;
+  }
+  // A small line chart that answers a tap or a drag with the value at that point.
+  function nwLineChart(host, points, readout, label) {
+    const W = 320, H = 150, P = 8;
+    host.innerHTML = "";
+    if (!points.length) { host.textContent = ""; return; }
+    const vals = points.map((p) => p.v);
+    let lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+    if (lo === hi) { lo -= 1; hi += 1; }
+    const x = (n) => P + (points.length === 1 ? (W - 2 * P) / 2 : n * (W - 2 * P) / (points.length - 1));
+    const y = (v) => H - P - (v - lo) / (hi - lo) * (H - 2 * P);
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+    svg.setAttribute("preserveAspectRatio", "none");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("tabindex", "0");
+    svg.setAttribute("aria-label", label);
+    if (lo < 0 && hi > 0) { const z = document.createElementNS(ns, "line"); z.setAttribute("x1", P); z.setAttribute("x2", W - P); z.setAttribute("y1", y(0)); z.setAttribute("y2", y(0)); z.setAttribute("stroke", "rgba(0,0,0,.2)"); z.setAttribute("stroke-dasharray", "4 4"); svg.appendChild(z); }
+    const line = document.createElementNS(ns, "polyline");
+    line.setAttribute("points", points.map((p, n) => x(n).toFixed(1) + "," + y(p.v).toFixed(1)).join(" "));
+    line.setAttribute("fill", "none"); line.setAttribute("stroke", "#2f7d32"); line.setAttribute("stroke-width", "2.5"); line.setAttribute("vector-effect", "non-scaling-stroke");
+    svg.appendChild(line);
+    if (points.some((p) => p.v2 != null)) {
+      const l2 = document.createElementNS(ns, "polyline");
+      const lo2 = points.filter((p) => p.v2 != null);
+      l2.setAttribute("points", lo2.map((p) => x(points.indexOf(p)).toFixed(1) + "," + y(Math.max(lo, Math.min(hi, p.v2))).toFixed(1)).join(" "));
+      l2.setAttribute("fill", "none"); l2.setAttribute("stroke", "#b23b3b"); l2.setAttribute("stroke-width", "2"); l2.setAttribute("stroke-dasharray", "5 4"); l2.setAttribute("vector-effect", "non-scaling-stroke");
+      svg.insertBefore(l2, line);
+    }
+    const dot = document.createElementNS(ns, "circle");
+    dot.setAttribute("r", "5"); dot.setAttribute("fill", "#163300"); dot.setAttribute("visibility", "hidden");
+    svg.appendChild(dot);
+    let at = points.length - 1;
+    const pick = (n) => {
+      at = Math.max(0, Math.min(points.length - 1, n));
+      dot.setAttribute("cx", x(at)); dot.setAttribute("cy", y(points[at].v)); dot.setAttribute("visibility", "visible");
+      readout.textContent = points[at].say;
+    };
+    const fromEvent = (e) => {
+      const r = svg.getBoundingClientRect();
+      const px = ((e.touches ? e.touches[0].clientX : e.clientX) - r.left) / Math.max(1, r.width) * W;
+      pick(points.length === 1 ? 0 : Math.round((px - P) / ((W - 2 * P) / (points.length - 1))));
+    };
+    svg.addEventListener("pointerdown", (e) => { fromEvent(e); svg.setPointerCapture && svg.setPointerCapture(e.pointerId); });
+    svg.addEventListener("pointermove", (e) => { if (e.buttons || e.pointerType === "mouse") fromEvent(e); });
+    svg.addEventListener("keydown", (e) => { if (e.key === "ArrowLeft") { pick(at - 1); e.preventDefault(); } else if (e.key === "ArrowRight") { pick(at + 1); e.preventDefault(); } });
+    host.appendChild(svg);
   }
   function renderNetWorth() {
     const el2 = (id) => document.getElementById(id);
     if (!el2("nw-list")) return;
     const money = (minor) => SA.formatMoney(minor, businessCurrency);
-    const items = netItems();
+    const nwSigned = (minor) => (minor < 0 ? "\u2212" : "") + money(Math.abs(minor));
+    const items = allNetItems();
     const t = SA.netWorth(items);
-    el2("nw-net").textContent = (t.netMinor < 0 ? "\u2212" : "") + money(Math.abs(t.netMinor));
+    const history = nwRecordToday(items);
+    el2("nw-net").textContent = nwSigned(t.netMinor);
     el2("nw-net").classList.toggle("neg", t.netMinor < 0);
     el2("nw-net-sub").textContent = money(t.assetsMinor) + " owned, " + money(t.debtsMinor) + " owed";
+    const ch = SA.netWorthChange(history, SA.LEDGER_TODAY, 30);
+    el2("nw-change").textContent = ch ? (ch.changeMinor >= 0 ? "Up " : "Down ") + money(Math.abs(ch.changeMinor)) + " since " + shortDate(ch.fromDay) : "The trend fills in as days go by.";
+    el2("nw-debt").textContent = money(t.debtsMinor);
+    el2("nw-debt-sub").textContent = [t.utilizationBps != null ? "Cards " + Math.round(t.utilizationBps / 100) + "% used" + (t.utilizationBps > 3000 ? " (under 30% helps your score)" : "") : "", t.debtToAssetBps != null ? "Debt is " + Math.round(t.debtToAssetBps / 100) + "% of what you own" : ""].filter(Boolean).join(" \u00b7 ") || (t.debtsMinor ? "" : "No debts. Nice.");
     const spend = SA.smartMoney(transactions, SA.LEDGER_TODAY, businessCurrency, accountKind, budgetNow()).trends.last30Minor;
     const fund = SA.emergencyFund(items, spend);
     el2("nw-fund").textContent = fund.months == null ? "-" : fund.months + " mo";
     el2("nw-fund-sub").textContent = fund.months == null ? "Add cash and some spending to see this." : fund.shortMinor ? money(fund.shortMinor) + " more reaches 3 months of spending" : "Covers 3 months of spending or more";
+    // The trend chart.
+    const from = nwRange ? SA.tcAddDays(SA.LEDGER_TODAY, -nwRange) : "";
+    const shown = history.filter((h) => h.day >= from);
+    el2("nw-chart-read").textContent = shown.length > 1 ? "Tap or drag on the chart to see a day." : "One point so far. Each day you open the app adds one.";
+    nwLineChart(el2("nw-chart"), shown.map((h) => ({ v: h.netMinor, say: shortDate(h.day) + ": " + nwSigned(h.netMinor) + " (" + money(h.assetsMinor) + " owned, " + money(h.debtsMinor) + " owed)" })), el2("nw-chart-read"), "Net worth over time");
+    document.querySelectorAll("#nw-range button").forEach((b) => b.classList.toggle("on", Number(b.dataset.range) === nwRange));
+    // What it is made of: tap a part to list just those.
+    const mix = el2("nw-mix");
+    mix.innerHTML = "";
+    const total = t.cashMinor + t.otherMinor + t.debtsMinor;
+    [["cash", "Cash", t.cashMinor, "#2f7d32"], ["asset", "Owned", t.otherMinor, "#3a6ea5"], ["owed", "Owed", t.debtsMinor, "#b23b3b"]].forEach(([f, name, v, color]) => {
+      if (!v) return;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.style.cssText = "flex:" + v + " 1 0;background:" + color;
+      b.textContent = Math.round(v / total * 100) >= 12 ? name + " " + Math.round(v / total * 100) + "%" : "";
+      b.title = name + ": " + money(v);
+      b.setAttribute("aria-label", name + ": " + money(v) + ". Show these.");
+      b.classList.toggle("on", nwFilter === f);
+      b.onclick = () => nwSetFilter(nwFilter === f ? "all" : f);
+      mix.appendChild(b);
+    });
+    if (!total) { const p = document.createElement("p"); p.className = "note"; p.style.margin = "8px"; p.textContent = "Nothing yet."; mix.appendChild(p); }
+    document.querySelectorAll("#nw-filter button").forEach((b) => b.classList.toggle("on", b.dataset.filter === nwFilter));
+    // The list.
     const list = el2("nw-list");
     list.innerHTML = "";
-    if (!items.length) { const empty = document.createElement("p"); empty.className = "note"; empty.textContent = "Nothing here yet. Add your savings, what you own, and what you owe."; list.appendChild(empty); }
-    items.forEach((i) => {
+    const keep = items.filter((i) => nwFilter === "all" || (nwFilter === "owed" ? i.kind === "debt" : nwFilter === "linked" ? i.linked : i.kind === nwFilter));
+    if (!keep.length) { const empty = document.createElement("p"); empty.className = "note"; empty.textContent = items.length ? "Nothing in this group." : "Nothing here yet. Link your bank and cards, or add your savings, what you own, and what you owe."; list.appendChild(empty); }
+    keep.sort((a, b) => b.balanceMinor - a.balanceMinor).forEach((i) => {
       const row = document.createElement("div");
       row.className = "set-row";
-      row.innerHTML = '<span class="name"></span><span class="sub"></span><span class="row"><input class="nw-in" inputmode="decimal" aria-label="New balance"><button type="button" class="pill-outline small nw-save">Update</button><button type="button" class="pill-outline small nw-del">Remove</button></span>';
+      if (i.linked) row.innerHTML = '<span class="name"></span><span class="sub"></span><span class="row"><button type="button" class="pill-outline small nw-rate">Set rate and limit</button><button type="button" class="pill-outline small nw-bank">Manage account</button></span>';
+      else row.innerHTML = '<span class="name"></span><span class="sub"></span><span class="row"><input class="nw-in" inputmode="decimal" aria-label="New balance" placeholder="New balance"><button type="button" class="pill-outline small nw-save">Update</button><button type="button" class="pill-outline small nw-edit">Edit</button><button type="button" class="pill-outline small nw-del">Remove</button></span>';
+      if (i.linked && i.kind !== "debt") row.querySelector(".nw-rate").remove();
       row.querySelector(".name").textContent = i.name + " \u00b7 " + (i.kind === "debt" ? "\u2212" : "") + money(i.balanceMinor);
-      row.querySelector(".sub").textContent = i.kind === "debt" ? "Debt" + (i.aprBps ? " \u00b7 " + (i.aprBps / 100) + "% a year" : "") + (i.minMinor ? " \u00b7 pays at least " + money(i.minMinor) : "") + (i.limitMinor ? " \u00b7 " + Math.round(i.balanceMinor / i.limitMinor * 100) + "% of " + money(i.limitMinor) + " limit" : "") : (i.kind === "cash" ? "Cash or savings" : "Something you own");
-      row.querySelector(".nw-save").onclick = () => updateNetItem(i.id, row.querySelector(".nw-in").value);
-      row.querySelector(".nw-del").onclick = () => removeNetItem(i.id);
+      const share = t.assetsMinor && i.kind !== "debt" ? " \u00b7 " + Math.round(i.balanceMinor / t.assetsMinor * 100) + "% of what you own" : "";
+      row.querySelector(".sub").textContent = (i.linked ? "Linked, kept current \u00b7 " : "") + (i.kind === "debt"
+        ? "Debt" + (i.aprBps ? " \u00b7 " + (i.aprBps / 100) + "% a year (about " + money(Math.round(i.balanceMinor * i.aprBps / 10000 / 12)) + " interest a month)" : " \u00b7 add its rate for the payoff plan") + (i.minMinor ? " \u00b7 pays at least " + money(i.minMinor) : "") + (i.limitMinor ? " \u00b7 " + Math.round(i.balanceMinor / i.limitMinor * 100) + "% of " + money(i.limitMinor) + " limit" : "")
+        : (i.kind === "cash" ? "Cash or savings" : "Something you own") + share);
+      if (i.linked) {
+        const rate = row.querySelector(".nw-rate"); if (rate) rate.onclick = () => nwEdit(i);
+        row.querySelector(".nw-bank").onclick = () => show("banks");
+      } else {
+        row.querySelector(".nw-save").onclick = () => updateNetItem(i.id, row.querySelector(".nw-in").value);
+        row.querySelector(".nw-in").addEventListener("keydown", (e) => { if (e.key === "Enter") updateNetItem(i.id, row.querySelector(".nw-in").value); });
+        row.querySelector(".nw-edit").onclick = () => nwEdit(i);
+        row.querySelector(".nw-del").onclick = () => removeNetItem(i.id);
+      }
       list.appendChild(row);
     });
     renderPayoff();
@@ -5486,22 +5770,37 @@
     const el2 = (id) => document.getElementById(id);
     if (!el2("nw-payoff")) return;
     const money = (minor) => SA.formatMoney(minor, businessCurrency);
-    const debts = netItems().filter((i) => i.kind === "debt" && i.balanceMinor > 0);
+    const items = allNetItems();
+    const debts = items.filter((i) => i.kind === "debt" && i.balanceMinor > 0);
     el2("nw-payoff-wrap").hidden = !debts.length;
     const host = el2("nw-payoff");
     host.innerHTML = "";
     if (!debts.length) return;
-    const extra = moneyIn(el2("nw-extra").value);
+    document.querySelectorAll("#nw-strategy button").forEach((b) => b.classList.toggle("on", b.dataset.strategy === nwStrategy));
+    const extra = moneyIn(el2("nw-extra").value) || 0;
     const said = (months) => (months == null ? "Never at these payments" : months === 0 ? "Done" : months < 12 ? months + " month" + (months === 1 ? "" : "s") : Math.floor(months / 12) + " yr" + (months % 12 ? " " + (months % 12) + " mo" : ""));
-    [["avalanche", "Highest rate first (least interest)"], ["snowball", "Smallest balance first (quick wins)"]].forEach((pair) => {
-      const r = SA.debtPayoff(netItems(), extra, pair[0]);
-      const card = document.createElement("div");
-      card.className = "card";
-      card.innerHTML = "<b></b><p></p>";
-      card.querySelector("b").textContent = pair[1] + ": " + said(r.months);
-      card.querySelector("p").textContent = r.months == null ? "The minimum payments do not cover the interest. Add an extra amount." : "About " + money(r.interestMinor) + " in interest. Paid off in this order: " + r.order.join(", ") + ".";
-      host.appendChild(card);
-    });
+    const r = SA.debtPayoff(items, extra, nwStrategy);
+    const other = SA.debtPayoff(items, extra, nwStrategy === "avalanche" ? "snowball" : "avalanche");
+    const card = document.createElement("div");
+    card.className = "card";
+    card.innerHTML = "<b></b><p></p><p class='note'></p>";
+    card.querySelector("b").textContent = "Debt-free in " + said(r.months);
+    card.querySelector("p").textContent = r.months == null ? "The payments do not cover the interest. Add an extra amount." : "About " + money(r.interestMinor) + " in interest. Paid off in this order: " + r.order.join(", ") + "."
+      + (r.savedMinor ? " Compared with paying only the minimums (" + said(r.minimumOnly.months) + ", " + money(r.minimumOnly.interestMinor) + " interest), you save " + money(r.savedMinor) + (r.monthsSooner ? " and finish " + said(r.monthsSooner) + " sooner" : "") + "." : "");
+    const diff = other.months != null && r.months != null ? other.interestMinor - r.interestMinor : 0;
+    card.querySelector(".note").textContent = (diff > 0 ? "This order saves " + money(diff) + " over the other one. " : diff < 0 ? "The other order would save " + money(-diff) + " more in interest, but this one clears a debt sooner. " : "")
+      + (r.noRate ? r.noRate + " debt" + (r.noRate === 1 ? " has" : "s have") + " no rate yet, so " + (r.noRate === 1 ? "its" : "their") + " interest is counted as 0. Tap \u201cSet rate and limit\u201d to fix that. " : "") + "Estimates, not financial advice.";
+    host.appendChild(card);
+    const tl = r.timeline || [];
+    const base = SA.debtPayoff(items, 0, "minimums");
+    // The minimum-only line is not returned with a timeline, so it is worked out the same way here.
+    const baseLine = (base.timeline && base.timeline.length) ? base.timeline : [];
+    const step = Math.max(1, Math.ceil(tl.length / 120));
+    const pts = [];
+    for (let n = 0; n < tl.length; n += step) pts.push({ v: tl[n], v2: baseLine[n] != null ? baseLine[n] : null, say: (n === 0 ? "Now" : "Month " + n) + ": " + money(tl[n]) + " left" + (baseLine[n] != null ? " (minimums only: " + money(baseLine[n]) + ")" : "") });
+    if (tl.length && (tl.length - 1) % step) pts.push({ v: tl[tl.length - 1], v2: null, say: "Month " + (tl.length - 1) + ": " + money(tl[tl.length - 1]) + " left" });
+    nwLineChart(el2("nw-payoff-chart"), pts, el2("nw-payoff-read"), "Debt left, month by month");
+    el2("nw-payoff-read").textContent = "Green: your plan. Dashed red: minimums only. Tap or drag to see a month.";
   }
 
   function renderSmart() {
@@ -5661,8 +5960,8 @@
     try {
       const smart = SA.smartMoney(transactions, SA.LEDGER_TODAY, businessCurrency, accountKind, budgetNow());
       ["card-smart", "pcard-smart"].forEach((id) => put(id, String(smart.health.score) + " / 100"));
-      ["card-credit", "pcard-credit"].forEach((id) => put(id, SA.creditReadiness({ kind: accountKind, items: netItems(), docs, transactions, today: SA.LEDGER_TODAY, currency: businessCurrency }).score + " / 100"));
-      const nw = SA.netWorth(budgetNow().items);
+      ["card-credit", "pcard-credit"].forEach((id) => put(id, SA.creditReadiness({ kind: accountKind, items: allNetItems(), docs, transactions, today: SA.LEDGER_TODAY, currency: businessCurrency }).score + " / 100"));
+      const nw = SA.netWorth(allNetItems());
       put("pcard-networth", nw.count ? (nw.netMinor < 0 ? "\u2212" : "") + money(Math.abs(nw.netMinor)) : "Set up");
       ["card-smart-sub", "pcard-smart-sub"].forEach((id) => put(id, smart.health.label + (smart.unusual.length + smart.duplicates.length + smart.priceChanges.length ? " · " + (smart.unusual.length + smart.duplicates.length + smart.priceChanges.length) + " to look at" : "")));
     } catch (error) {}
@@ -7275,6 +7574,121 @@
     // Nothing saved yet is the default, not 0% (Number(null) is 0).
     try { const raw = localStorage.getItem(SETASIDE_KEY); const v = raw == null || raw === "" ? NaN : Number(raw); return Number.isSafeInteger(v) && v >= 0 && v <= 6000 ? v : SA.SET_ASIDE_DEFAULT_BPS; } catch (error) { return SA.SET_ASIDE_DEFAULT_BPS; }
   }
+  // ---- Percentages: pick one from the list or type your own; the math shows right under the box ----
+  // Rates are read to the thousandth of a percent and every amount is worked out in whole cents.
+  function pctThousandths(id) {
+    const raw = String(((document.getElementById(id) || {}).value || "")).replace(/%/g, "").trim();
+    if (!raw) return { ok: true, value: 0, empty: true };
+    return typedNumber(raw, 3);
+  }
+  const pctOf = (minor, thousandths) => Math.round((Number(minor) || 0) * thousandths / 100000);
+  const pctMoney = (minor) => SA.formatMoney(minor || 0, businessCurrency);
+  const pctText = (thousandths) => (thousandths / 1000).toLocaleString(appLocale(), { maximumFractionDigits: 3 }) + "%";
+  const pctMajor = (major) => Math.round(major * Math.pow(10, curExponent()));
+  // A typical paycheck for the person open in Payroll, before anything is taken out.
+  function pctPaycheck() {
+    const rate = moneyInput("pp-rate");
+    if (!rate.ok || !rate.value) return 0;
+    const periods = { weekly: 52, biweekly: 26, semimonthly: 24, monthly: 12 }[payVal("pp-freq")] || 26;
+    return payVal("pp-paytype") === "salary" ? Math.round(rate.value / periods) : Math.round(rate.value * 2080 / periods);
+  }
+  function pctPayMath(t, what) {
+    const check = pctPaycheck();
+    if (!check) return "Enter their pay above to see what " + what + " comes to.";
+    const periods = { weekly: 52, biweekly: 26, semimonthly: 24, monthly: 12 }[payVal("pp-freq")] || 26;
+    return pctText(t) + " of a " + pctMoney(check) + (payVal("pp-paytype") === "salary" ? "" : " (40 hours a week)") + " paycheck is " + pctMoney(pctOf(check, t)) + " (" + pctMoney(pctOf(check, t) * periods) + " a year).";
+  }
+  function pctDraftCalc() {
+    const built = draftDocumentFromInputs();
+    if (!built.ok) return null;
+    const calc = SA.calculateDocument(built.doc);
+    return calc.ok ? calc : null;
+  }
+  const PCT_FIELDS = {
+    "be-split": { presets: [10, 15, 20, 25, 30, 40, 50, 60, 70, 75, 80, 85, 90, 100], watch: ["be-fee"], math: (t) => {
+      const fee = moneyInput("be-fee");
+      if (!fee.ok || !fee.value) return "Enter the fee to see the artist's share.";
+      const share = pctOf(fee.value, t);
+      return "The artist gets " + pctMoney(share) + " and you keep " + pctMoney(fee.value - share) + " of " + pctMoney(fee.value) + ".";
+    } },
+    "draft-tax": { presets: [0, 4, 5, 6, 6.25, 7, 7.25, 8, 8.25, 9, 10, 13, 15, 20], math: () => {
+      const c = pctDraftCalc();
+      return c ? "Tax on this invoice: " + pctMoney(c.taxMinor) + " on " + pctMoney(c.subtotalMinor - (c.discountMinor || 0)) + "." : "Enter a quantity and a rate to see the tax.";
+    } },
+    "draft-discount": { presets: [5, 10, 15, 20, 25, 30, 50], suffix: "%", amountOk: true, math: () => {
+      const c = pctDraftCalc();
+      return c ? (c.discountMinor ? "Takes " + pctMoney(c.discountMinor) + " off " + pctMoney(c.subtotalMinor) + "." : "No discount.") : "Enter a quantity and a rate to see the discount.";
+    } },
+    "nw-apr": { presets: [0, 3.5, 5, 6.5, 7, 8, 10, 12, 15, 19.99, 22.99, 24.99, 29.99], watch: ["nw-balance"], math: (t) => {
+      const bal = moneyInput("nw-balance");
+      if (!bal.ok || !bal.value) return "Enter the balance to see the interest.";
+      const month = Math.round(bal.value * t / 100000 / 12);
+      return "About " + pctMoney(month) + " of interest a month on " + pctMoney(bal.value) + " (" + pctMoney(month * 12) + " a year).";
+    } },
+    "pay-suta": { presets: [0.5, 1, 1.5, 2, 2.7, 3, 3.4, 4, 5, 5.4, 6], watch: ["pay-suta-base"], math: (t) => {
+      const base = moneyInput("pay-suta-base");
+      const b = base.ok && base.value ? base.value : 700000;
+      return "Up to " + pctMoney(pctOf(b, t)) + " a year for each employee (" + pctText(t) + " of their first " + pctMoney(b) + " of pay).";
+    } },
+    "pay-employer-social": { presets: [5, 7.5, 10, 12, 13.8, 15, 20, 25, 30], math: (t) => "For every " + pctMoney(pctMajor(1000)) + " of pay you add " + pctMoney(pctOf(pctMajor(1000), t)) + "." },
+    "pp-state": { presets: [0, 1, 2, 3, 3.07, 4, 4.25, 5, 5.5, 6, 7, 9.3], watch: ["pp-rate", "pp-paytype", "pp-freq"], math: (t) => pctPayMath(t, "the withholding") },
+    "pp-social": { presets: [0, 2, 5, 7.5, 9.15, 10, 12, 15], watch: ["pp-rate", "pp-paytype", "pp-freq"], math: (t) => pctPayMath(t, "their contribution") },
+    "pp-retire": { presets: [0, 1, 2, 3, 4, 5, 6, 8, 10, 15], watch: ["pp-rate", "pp-paytype", "pp-freq"], math: (t) => pctPayMath(t, "their retirement saving") },
+    "setaside-rate": { presets: [10, 15, 20, 25, 30, 35, 40], math: (t) => {
+      const r = SA.taxSetAside(businessTransactions && accountKind !== "business" ? businessTransactions : transactions, SA.LEDGER_TODAY, Math.round(t / 10));
+      return pctText(t) + " of the " + pctMoney(r.inMinor) + " that came in since " + shortDate(r.start) + " is " + pctMoney(pctOf(r.inMinor, t)) + ".";
+    } },
+    "job-markup": { presets: [0, 5, 10, 15, 20, 25, 30, 50], math: (t) => "On " + pctMoney(pctMajor(1000)) + " of materials the client pays " + pctMoney(pctMajor(1000) + pctOf(pctMajor(1000), t)) + "." }
+  };
+  function pctRefresh(id) {
+    const f = PCT_FIELDS[id];
+    const input = document.getElementById(id);
+    const pick = document.getElementById(id + "-pick");
+    const note = document.getElementById(id + "-math");
+    if (!f || !input || !pick || !note) return;
+    const raw = String(input.value || "").trim();
+    const t = pctThousandths(id);
+    const isAmount = f.amountOk && raw && raw.indexOf("%") === -1;
+    const match = !isAmount && t.ok && !t.empty ? f.presets.find((p) => Math.round(p * 1000) === t.value) : undefined;
+    pick.value = match !== undefined ? String(match) : raw ? "custom" : "";
+    if (!isAmount && !t.ok) { note.textContent = "Use a number, like 7.5."; return; }
+    if (!isAmount && t.value > 100000) { note.textContent = "That is more than 100%."; return; }
+    try { note.textContent = f.math(t.ok ? t.value : 0); } catch (error) { note.textContent = ""; }
+  }
+  function pctRefreshAll() { Object.keys(PCT_FIELDS).forEach(pctRefresh); }
+  function setupPercentPickers() {
+    Object.keys(PCT_FIELDS).forEach((id) => {
+      const f = PCT_FIELDS[id];
+      const input = document.getElementById(id);
+      if (!input || document.getElementById(id + "-pick")) return;
+      const pick = document.createElement("select");
+      pick.id = id + "-pick";
+      pick.className = "pct-pick";
+      pick.setAttribute("aria-label", "Pick a percentage");
+      [["", "Pick a percentage"]].concat(f.presets.map((p) => [String(p), pctText(Math.round(p * 1000))]), [["custom", "Type my own"]]).forEach(([v, label]) => {
+        const o = document.createElement("option"); o.value = v; o.textContent = label; pick.appendChild(o);
+      });
+      pick.onchange = () => {
+        if (pick.value === "custom") { input.focus(); input.select(); return; }
+        if (pick.value === "") return;
+        input.value = pick.value + (f.suffix || "");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        pctRefresh(id);
+      };
+      const note = document.createElement("p");
+      note.id = id + "-math";
+      note.className = "note pct-math";
+      note.setAttribute("aria-live", "polite");
+      input.insertAdjacentElement("afterend", pick);
+      pick.insertAdjacentElement("afterend", note);
+      input.addEventListener("input", () => pctRefresh(id));
+      input.addEventListener("change", () => pctRefresh(id));
+      (f.watch || []).forEach((w) => { const n = document.getElementById(w); if (n) { n.addEventListener("input", () => pctRefresh(id)); n.addEventListener("change", () => pctRefresh(id)); } });
+    });
+    pctRefreshAll();
+  }
+
   function saveSetAsideRate(text) {
     const parsed = typedNumber(String(text || "").replace(/%/g, ""), 2);
     if (!parsed.ok || parsed.value > 6000) { showPull("Use a percent from 0 to 60."); renderSetAside(); return; }
@@ -7290,6 +7704,7 @@
     put("setaside-sub", "to set aside for tax: " + SA.taxPercentText(r.bps) + " of " + SA.formatMoney(r.inMinor, businessCurrency) + " in since " + shortDate(r.start));
     const rate = document.getElementById("setaside-rate");
     if (rate && document.activeElement !== rate) rate.value = numberBoxText(r.bps, 2);
+    pctRefresh("setaside-rate");
   }
 
   function reimburseFromForm() {
@@ -7703,6 +8118,12 @@
     document.getElementById("clock-zone").textContent = zone.replace(/_/g, " ");
   }
 
+  // Tapping the clock brings the calendar back to this month, with today picked.
+  function calGoToday() {
+    calMonthOffset = 0;
+    calSelected = SA.todayIso();
+    renderCalMonth();
+  }
   function shiftCalMonth(step) {
     calMonthOffset += step;
     calSelected = "";
@@ -8109,7 +8530,7 @@
   function budgetNow() { return budgets[accountKind] || SA.cleanBudget(null); }
 
   function setBudget(next, message) {
-    budgets = Object.assign({}, budgets, { [accountKind]: SA.cleanBudget(Object.assign({ items: netItems() }, next)) });
+    budgets = Object.assign({}, budgets, { [accountKind]: SA.cleanBudget(Object.assign({}, budgetNow(), next)) });
     renderAll();
     if (message) showPull(message);
   }
@@ -9848,6 +10269,7 @@
       + (calc.discountMinor ? " · Discount -" + SA.formatMoney(calc.discountMinor, businessCurrency) : "")
       + " · Tax " + SA.formatMoney(calc.taxMinor, businessCurrency)
       + " · Total " + SA.formatMoney(calc.totalMinor, businessCurrency);
+    pctRefresh("draft-tax"); pctRefresh("draft-discount");
     const draft = docs.find(doc => doc.id === "draft");
     if (!draft) return;
     const client = document.getElementById("draft-client").value.trim();
@@ -13792,6 +14214,39 @@
     return { id: deviceId(), platform, os, model, app, browser, installed: !!installed, tz, locale: navigator.language || "", screen: Math.round(screen.width) + "x" + Math.round(screen.height) };
   }
 
+  // The optional "About you" answers, kept on this device and sent only with usage stats.
+  const ABOUT_KEY = "simpleaccountz.aboutyou.v1";
+  const ABOUT_FIELDS = ["team", "years", "revenue", "goal", "heard"];
+  function aboutYou() {
+    try { const v = JSON.parse(localStorage.getItem(ABOUT_KEY) || "{}"); return v && typeof v === "object" ? v : {}; } catch (error) { return {}; }
+  }
+  function renderAboutSub() {
+    const n = ABOUT_FIELDS.filter((k) => aboutYou()[k]).length;
+    const sub = document.getElementById("about-sub");
+    if (sub) sub.textContent = n ? n + " of " + ABOUT_FIELDS.length + " answered" : "Help shape Simple Accountz";
+  }
+  function openAboutYou() {
+    const a = aboutYou();
+    ABOUT_FIELDS.forEach((k) => { const n = document.getElementById("ay-" + k); if (n) n.value = a[k] || ""; });
+    show("about-you");
+  }
+  function saveAboutYou() {
+    const out = {};
+    ABOUT_FIELDS.forEach((k) => { const n = document.getElementById("ay-" + k); const v = n ? n.value : ""; if (v && Array.from(n.options).some((o) => o.value === v)) out[k] = v; });
+    try { localStorage.setItem(ABOUT_KEY, JSON.stringify(out)); } catch (error) {}
+    renderAboutSub();
+    showPull(Object.keys(out).length ? "Thanks. Saved." : "Saved.");
+    helloStats(true);
+    show("settings");
+  }
+  function clearAboutYou() {
+    try { localStorage.removeItem(ABOUT_KEY); } catch (error) {}
+    ABOUT_FIELDS.forEach((k) => { const n = document.getElementById("ay-" + k); if (n) n.value = ""; });
+    renderAboutSub();
+    showPull("Your answers are cleared.");
+    helloStats(true);
+  }
+
   function usageCounts() {
     const all = businessTransactions.concat(personalTransactions);
     return {
@@ -13898,7 +14353,8 @@
       dark: !!(window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches), touch: navigator.maxTouchPoints > 0,
       cores: navigator.hardwareConcurrency || 0, memory: navigator.deviceMemory || 0, net: conn.effectiveType || "",
       dpr: window.devicePixelRatio || 1, reduced: !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches), speed: loadSpeed(), screens: screenUse(),
-      counts: Object.assign(usageCounts(), { banks: (bankState.items || []).length, estimates: docs.filter((d) => d.type === "estimate").length, errors: errorCount() }, { people: SA.cleanPayPeople(payPeople).filter((p) => !p.removed).length, payRuns: payRuns.length, jobs: jobs.length, sessions })
+      industry: industryId, team: aboutYou().team || "", years: aboutYou().years || "", revenue: aboutYou().revenue || "", goal: aboutYou().goal || "", heard: aboutYou().heard || "",
+      counts: Object.assign(usageCounts(), { netItems: (budgets.business.items || []).length + (budgets.personal.items || []).length, linked: (() => { try { return balanceRows().length; } catch (error) { return 0; } })(), scores: (budgets.personal.scores || []).length + (budgets.business.scores || []).length, staff: (() => { try { return clkStaff().length; } catch (error) { return 0; } })() }, { banks: (bankState.items || []).length, estimates: docs.filter((d) => d.type === "estimate").length, errors: errorCount() }, { people: SA.cleanPayPeople(payPeople).filter((p) => !p.removed).length, payRuns: payRuns.length, jobs: jobs.length, sessions })
     });
     try { await fetch(HELPERS_URL + "stats/hello", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) }); } catch (error) {}
   }
@@ -14136,6 +14592,12 @@
     bars("Language", s.lang);
     bars("Region (time zone)", s.region);
     bars("Where they came from", s.source);
+    bars("Line of work", s.industry, (k) => (SA.INDUSTRIES[k] ? SA.INDUSTRIES[k].name || k : k));
+    bars("Team size (About you)", s.team);
+    bars("Years in business (About you)", s.years);
+    bars("Money in a year (About you)", s.revenue);
+    bars("Main goal (About you)", s.goal);
+    bars("How they heard about us (About you)", s.heard);
     bars("Invites that brought people", s.referrers);
     bars("Plan", s.plan, (k) => k.charAt(0).toUpperCase() + k.slice(1));
     bars("Business or personal", s.kind, (k) => (k === "personal" ? "Personal" : "Business"));
@@ -14144,6 +14606,7 @@
     bars("Screen sharpness", s.dpr);
     bars("How fast the app opens", s.speed, (k) => ({ fast: "Under 1 second", ok: "1 to 2.5 seconds", slow: "2.5 to 5 seconds", "very-slow": "Over 5 seconds" })[k] || k);
     bars("Screens people open", s.screens);
+    tiles([[String(t.netItems || 0), "net-worth lines"], [String(t.linked || 0), "linked accounts"], [String(t.scores || 0), "credit scores saved"], [String(t.staff || 0), "time-clock staff"]]);
     tiles([[String(s.reduced || 0), "devices that reduce motion"], [String(t.banks || 0), "linked banks and cards"], [String(t.estimates || 0), "estimates"], [String(t.errors || 0), "errors the app hit"]]);
 
     const sp = s.support || {};
@@ -16908,6 +17371,7 @@
     try { renderPayroll(); } catch (error) {}
     renderReimburse();
     renderIndustry();
+    try { renderAboutSub(); } catch (error) {}
     renderPickers();
     renderRegions();
     renderAuto();
@@ -17056,6 +17520,7 @@
     button.onclick = () => { rvFilter = button.dataset.filter; renderAdminPeople(); };
   });
   document.getElementById("draft-tax").addEventListener("input", () => { draftTaxManual = true; autoTax(); });
+  setupPercentPickers();
   ["draft-qty", "draft-rate", "draft-tax", "draft-desc", "draft-client"].forEach((id) => {
     document.getElementById(id).addEventListener("input", () => {
       applyDraftMath();
