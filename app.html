@@ -2580,6 +2580,8 @@
         <input id="pay-form-file" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/jpeg,image/png,image/webp" hidden>
         <div id="pay-forms"></div>
         <div class="section-label">Payroll settings</div>
+        <label class="check-row"><input type="checkbox" id="pay-auto-hours" onchange="savePaySettings()"> <span>Fill hours from the time clock when I run payroll</span></label>
+        <p class="note">A person can be set to always enter hours by hand or always pull from the time clock, on their own Payroll page.</p>
         <div class="field" id="pay-employer-social-row"><label for="pay-employer-social">Employer social contributions (%)</label><input id="pay-employer-social" inputmode="decimal" placeholder="0" onchange="savePaySettings()"></div>
         <div class="field"><label for="pay-suta">State unemployment tax rate (%)</label><input id="pay-suta" inputmode="decimal" placeholder="2.7" onchange="savePaySettings()"></div>
         <div class="field"><label for="pay-suta-base">State unemployment wage base</label><input id="pay-suta-base" inputmode="decimal" placeholder="7,000.00" onchange="savePaySettings()"></div>
@@ -2677,7 +2679,8 @@
           <div id="clk-hours" hidden>
             <div class="section-label">Your hours</div>
             <div class="card"><h3 id="clk-today">0h 00m</h3><p id="clk-week"></p></div>
-            <div id="clk-recent"></div>
+            <div id="clk-confirm-banner"></div>
+          <div id="clk-recent"></div>
           </div>
           <div id="clk-pay" hidden>
             <div class="section-label">Your pay</div>
@@ -2716,6 +2719,7 @@
         <div id="emp-hours" hidden>
           <div class="section-label">Your hours</div>
           <div class="card"><h3 id="emp-today">0h 00m</h3><p id="emp-week"></p></div>
+          <div id="emp-confirm-banner"></div>
           <div id="emp-recent"></div>
         </div>
         <div id="emp-pay" hidden>
@@ -2789,6 +2793,7 @@
           <div class="field"><label for="pp-health">Health benefits, pre-tax, each paycheck</label><input id="pp-health" inputmode="decimal" placeholder="0.00"></div>
           <div class="field"><label for="pp-pto">Paid time off earned per 40 hours worked (hours)</label><input id="pp-pto" inputmode="decimal" placeholder="0"></div>
           <div class="field"><label for="pp-pto-start">Paid time off they start with (hours)</label><input id="pp-pto-start" inputmode="decimal" placeholder="0"></div>
+          <div class="field"><label for="pp-hours-source">Hours for payroll</label><select id="pp-hours-source"><option value="">Same as your payroll setting</option><option value="manual">I will enter their hours by hand</option><option value="clock">Always pull from the time clock</option></select></div>
         </div>
         <p class="note" id="pp-note">Never store anyone's Social Security number here. Keep their signed W-4 or W-9 with your records.</p>
         <p class="note" id="pp-status" hidden></p>
@@ -5908,6 +5913,8 @@
     if (suta && document.activeElement !== suta) suta.value = numberBoxText(paySettings.sutaBps, 2, true);
     const base = document.getElementById("pay-suta-base");
     if (base && document.activeElement !== base) base.value = moneyBoxText(paySettings.sutaBaseMinor);
+    const autoHours = document.getElementById("pay-auto-hours");
+    if (autoHours) autoHours.checked = paySettings.autoHours;
   }
 
   const PAY_FORM_KINDS = ["W-2", "1099-NEC", "W-3", "1096", "W-4", "W-9", "941", "940"];
@@ -5966,7 +5973,7 @@
     if (!rate.ok || !base.ok) { showPull("Use numbers only for the unemployment rate and wage base."); return; }
     const employerSocial = payHundredths("pay-employer-social");
     if (!employerSocial.ok) { showPull("Use numbers only for the contribution rate."); return; }
-    paySettings = SA.cleanPaySettings({ sutaBps: rate.value, sutaBaseMinor: base.value || 700000, depositor: paySettings.depositor, employerSocialBps: employerSocial.value, country: paySettings.country, filed: paySettings.filed });
+    paySettings = SA.cleanPaySettings({ sutaBps: rate.value, sutaBaseMinor: base.value || 700000, depositor: paySettings.depositor, employerSocialBps: employerSocial.value, country: paySettings.country, filed: paySettings.filed, autoHours: document.getElementById("pay-auto-hours").checked });
     saveBooks();
     renderPayroll();
     showPull("Payroll settings saved.");
@@ -6124,8 +6131,13 @@
       clkText("clk-week", clkHM(view.weekMin) + " this week" + (view.weekOvertimeMin ? " · " + clkHM(view.weekOvertimeMin) + " overtime" : ""));
       const rec = document.getElementById("clk-recent");
       rec.innerHTML = "";
+      const clkBanner = document.getElementById("clk-confirm-banner");
+      clkBanner.innerHTML = "";
+      if (view.unconfirmed && view.unconfirmed.length) clkNoteLine(clkBanner, view.unconfirmed.length + (view.unconfirmed.length === 1 ? " shift needs" : " shifts need") + " your OK below.");
       view.recent.forEach((r) => {
-        clkRow(rec, shortDate(r.day) + " · " + clkHM(r.minutes), clkTime(r.inAt) + " to " + clkTime(r.outAt) + (r.approved ? " · approved" : "") + (r.note ? " · " + r.note : ""), view.perms.fixes ? () => clkNote(r.id, r.note) : null);
+        const needsConfirm = r.outAt && !r.confirmed;
+        const row = clkRow(rec, shortDate(r.day) + " · " + clkHM(r.minutes), clkTime(r.inAt) + " to " + clkTime(r.outAt) + (r.approved ? " · approved" : "") + (r.note ? " · " + r.note : ""), needsConfirm ? null : (view.perms.fixes ? () => clkNote(r.id, r.note) : null));
+        if (needsConfirm) clkConfirmButtons(row, r.id, r.note);
       });
     }
     document.getElementById("clk-pay").hidden = !view.pay;
@@ -6165,6 +6177,30 @@
     renderTimeClock();
   }
 
+  function clkConfirmButtons(row, id, note) {
+    const box = document.createElement("div");
+    box.className = "stack-btns";
+    const ok = document.createElement("button");
+    ok.className = "pill small"; ok.textContent = "Looks right";
+    ok.onclick = (e) => { e.stopPropagation(); clkConfirmShift(id, true, note); };
+    const bad = document.createElement("button");
+    bad.className = "pill-outline small"; bad.textContent = "Something's off";
+    bad.onclick = (e) => { e.stopPropagation(); clkConfirmShift(id, false, note); };
+    box.appendChild(ok); box.appendChild(bad);
+    row.appendChild(box);
+  }
+  function clkConfirmShift(id, ok, note) {
+    const p = clkStaff().find((x) => x.id === clkPerson);
+    if (!p) return;
+    let text = note;
+    if (!ok) { text = window.prompt("What is off about this shift?", note || ""); if (text === null) return; }
+    const r = SA.confirmShift(timePunches, p, id, ok, text, Date.now());
+    if (!r.ok) { showPull(CLK_ERRORS[r.error] || "That could not be saved."); return; }
+    timePunches = r.punches;
+    saveBooks();
+    renderTimeClock();
+  }
+
   function clkAskOff() {
     const p = clkStaff().find((x) => x.id === clkPerson);
     if (!p) return;
@@ -6196,7 +6232,7 @@
       [String(t.unapproved), "shifts this week not yet approved"]].forEach((x) => clkRow(tiles, x[0], x[1]));
     const flags = document.getElementById("td-flags");
     flags.innerHTML = "";
-    const FLAG = { "open-long": "has been clocked in for a very long time. Did they forget to clock out?", "near-overtime": "is close to overtime this week.", overtime: "is in overtime this week.", "auto-closed": "forgot to clock out, and a shift was closed for them." };
+    const FLAG = { "open-long": "has been clocked in for a very long time. Did they forget to clock out?", "near-overtime": "is close to overtime this week.", overtime: "is in overtime this week.", "auto-closed": "forgot to clock out, and a shift was closed for them.", unconfirmed: "has shifts from a day ago or more they have not yet said look right." };
     d.flags.forEach((f) => clkRow(flags, f.name, FLAG[f.kind], () => openTimePerson(f.personId)));
     if (t.noPin && s.pinRequired) clkRow(flags, t.noPin + " without a PIN", "They cannot clock in until you set one. Tap a person below.");
     if (!flags.children.length) clkNoteLine(flags, "Nothing needs a look.");
@@ -6407,6 +6443,14 @@
   }
 
   // On the pay run screen: fill each employee's hours from their timesheet for the pay period.
+  // Fills one person's pay-run box from the time clock; returns the hours it found.
+  function fillPersonHours(box, p, start, end) {
+    const h = SA.hoursForPayRun(timePunches, timeOff, p, start, end, clkSettings(), Date.now());
+    const set = (key, centi) => { const n = box.querySelector('input[data-key="' + key + '"]'); if (n) n.value = centi ? numberBoxText(centi, 2, true) : ""; };
+    if (p.payType === "hourly") { set("hours", h.hoursCenti); set("overtime", h.overtimeCenti); }
+    set("pto", h.ptoCenti);
+    return h;
+  }
   function fillHoursFromClock() {
     const start = payVal("pr-start"), end = payVal("pr-end");
     if (!start || !end || end < start) { showPull("Pick the pay period's first and last day first."); return; }
@@ -6414,10 +6458,7 @@
     document.querySelectorAll("#pr-people [data-person]").forEach((box) => {
       const p = SA.cleanPayPeople(payPeople).find((x) => x.id === box.dataset.person);
       if (!p || p.kind !== "employee") return;
-      const h = SA.hoursForPayRun(timePunches, timeOff, p, start, end, clkSettings(), Date.now());
-      const set = (key, centi) => { const n = box.querySelector('input[data-key="' + key + '"]'); if (n) n.value = centi ? numberBoxText(centi, 2, true) : ""; };
-      if (p.payType === "hourly") { set("hours", h.hoursCenti); set("overtime", h.overtimeCenti); }
-      set("pto", h.ptoCenti);
+      const h = fillPersonHours(box, p, start, end);
       loose += h.unapproved;
       if (h.hoursCenti || h.ptoCenti) filled++;
     });
@@ -6538,7 +6579,14 @@
       clkText("emp-week", clkHM(view.weekMin) + " this week" + (view.weekOvertimeMin ? " · " + clkHM(view.weekOvertimeMin) + " overtime" : ""));
       const rec = document.getElementById("emp-recent");
       rec.innerHTML = "";
-      view.recent.forEach((r) => clkRow(rec, shortDate(r.day) + " · " + clkHM(r.minutes), clkTime(r.inAt) + " to " + clkTime(r.outAt) + (r.approved ? " · approved" : "") + (r.note ? " · " + r.note : ""), view.perms.fixes ? () => empNote(r.id, r.note) : null));
+      const empBanner = document.getElementById("emp-confirm-banner");
+      empBanner.innerHTML = "";
+      if (view.unconfirmed && view.unconfirmed.length) clkNoteLine(empBanner, view.unconfirmed.length + (view.unconfirmed.length === 1 ? " shift needs" : " shifts need") + " your OK below.");
+      view.recent.forEach((r) => {
+        const needsConfirm = r.outAt && !r.confirmed;
+        const row = clkRow(rec, shortDate(r.day) + " · " + clkHM(r.minutes), clkTime(r.inAt) + " to " + clkTime(r.outAt) + (r.approved ? " · approved" : "") + (r.note ? " · " + r.note : ""), needsConfirm ? null : (view.perms.fixes ? () => empNote(r.id, r.note) : null));
+        if (needsConfirm) empConfirmButtons(row, r.id, r.note);
+      });
     }
     const pay = st.perms.pay && st.pay ? st.pay : null;
     document.getElementById("emp-pay").hidden = !pay;
@@ -6585,6 +6633,26 @@
     if (text === null) return;
     const r = await empPost("me/note", { id, text });
     showPull(r.status === 200 ? "Note added." : (EMP_ERRORS[(r.body || {}).error] || "That note could not be added."));
+    empRefresh();
+  }
+
+  function empConfirmButtons(row, id, note) {
+    const box = document.createElement("div");
+    box.className = "stack-btns";
+    const ok = document.createElement("button");
+    ok.className = "pill small"; ok.textContent = "Looks right";
+    ok.onclick = (e) => { e.stopPropagation(); empConfirmShift(id, true, note); };
+    const bad = document.createElement("button");
+    bad.className = "pill-outline small"; bad.textContent = "Something's off";
+    bad.onclick = (e) => { e.stopPropagation(); empConfirmShift(id, false, note); };
+    box.appendChild(ok); box.appendChild(bad);
+    row.appendChild(box);
+  }
+  async function empConfirmShift(id, ok, note) {
+    let text = note;
+    if (!ok) { text = window.prompt("What is off about this shift?", note || ""); if (text === null) return; }
+    const r = await empPost("me/confirm", { id, ok, text });
+    showPull(r.status === 200 ? (ok ? "Thanks, marked as right." : "Flagged for your employer.") : (EMP_ERRORS[(r.body || {}).error] || "That could not be saved."));
     empRefresh();
   }
 
@@ -6748,6 +6816,7 @@
     put("pp-filing", p.w4.filing); document.getElementById("pp-step2").checked = p.w4.step2;
     put("pp-dependents", money(p.w4.dependentsMinor)); put("pp-other", money(p.w4.otherIncomeMinor)); put("pp-deduct", money(p.w4.deductionsMinor)); put("pp-extra", money(p.w4.extraMinor));
     put("pp-state", hund(p.stateBps)); put("pp-social", hund(p.socialBps)); put("pp-retire", hund(p.retirementBps)); put("pp-health", money(p.healthMinor)); put("pp-pto", hund(p.ptoPer40Centi)); put("pp-pto-start", hund(p.ptoStartCenti));
+    put("pp-hours-source", p.hoursSource);
     const endBtn = document.getElementById("pp-end");
     endBtn.hidden = !id || !p.active;
     endBtn.textContent = "No longer works here";
@@ -6787,7 +6856,8 @@
       name, kind: payVal("pp-kind"), title: payVal("pp-job"), email: payVal("pp-email"), address: payVal("pp-address"), payType: payVal("pp-paytype"),
       rateMinor: money[0].value, start: payVal("pp-start"), frequency: payVal("pp-freq"),
       w4: { filing: payVal("pp-filing"), step2: document.getElementById("pp-step2").checked, dependentsMinor: money[1].value, otherIncomeMinor: money[2].value, deductionsMinor: money[3].value, extraMinor: money[4].value },
-      healthMinor: money[5].value, stateBps: hund[0].value, retirementBps: hund[1].value, ptoPer40Centi: hund[2].value, ptoStartCenti: hund[3].value, socialBps: hund[4].value
+      healthMinor: money[5].value, stateBps: hund[0].value, retirementBps: hund[1].value, ptoPer40Centi: hund[2].value, ptoStartCenti: hund[3].value, socialBps: hund[4].value,
+      hoursSource: payVal("pp-hours-source")
     };
     if (existing) {
       const updated = SA.cleanPayPerson(Object.assign({}, existing, fields, { id: existing.id, active: existing.active, updated: Date.now() }));
@@ -6921,6 +6991,7 @@
       sum.dataset.sum = "1";
       box.appendChild(sum);
       host.appendChild(box);
+      if (p.kind === "employee" && SA.effectiveHoursSource(paySettings, p) === "clock") fillPersonHours(box, p, document.getElementById("pr-start").value, document.getElementById("pr-end").value);
     });
     show("pay-run");
     previewPayRun();

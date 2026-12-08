@@ -6440,6 +6440,8 @@ function cleanPayPerson(raw) {
     ptoStartCenti: centsOf(raw.ptoStartCenti, 1e6),
     perms: cleanTimePerms(raw.perms),
     pin: cleanPinHash(raw.pin),
+    // "" follows the business default; "manual" or "clock" overrides it for this one person.
+    hoursSource: raw.hoursSource === "manual" || raw.hoursSource === "clock" ? raw.hoursSource : "",
     start: isIso(raw.start) ? raw.start : "",
     active: raw.active !== false,
     updated: Number(raw.updated) || 0
@@ -6597,7 +6599,17 @@ function cleanPayRuns(list) {
 function cleanPaySettings(raw) {
   const s = raw && typeof raw === "object" ? raw : {};
   return { sutaBps: bpsOf(s.sutaBps, 2000), sutaBaseMinor: centsOf(s.sutaBaseMinor, 1e9) || 700000, depositor: s.depositor === "semiweekly" ? "semiweekly" : "monthly",
-    country: /^[A-Z]{2}$/.test(String(s.country || "")) ? s.country : "US", employerSocialBps: bpsOf(s.employerSocialBps, 6000), filed: cleanFiled(s.filed) };
+    country: /^[A-Z]{2}$/.test(String(s.country || "")) ? s.country : "US", employerSocialBps: bpsOf(s.employerSocialBps, 6000), filed: cleanFiled(s.filed),
+    // Whether a new pay run fills hourly employees' hours from the time clock by default; a person can override this.
+    autoHours: s.autoHours === true };
+}
+
+// "manual" (the employer types the hours) or "clock" (a pay run fills them from the time clock):
+// the person's own choice if they have one, else the business's default.
+function effectiveHoursSource(paySettings, person) {
+  const p = cleanPayPerson(person);
+  if (p && p.hoursSource) return p.hoursSource;
+  return cleanPaySettings(paySettings).autoHours ? "clock" : "manual";
 }
 
 // Which returns the person says they have filed: { "941-2026-1": { date, conf } }.
@@ -6923,6 +6935,8 @@ function cleanTimePunch(raw) {
     note: String(raw.note || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 200),
     by: raw.by === "employer" ? "employer" : "employee",
     edited: raw.edited === true, auto: raw.auto === true, approved: raw.approved === true,
+    // The employee's own word that a finished shift is right. Correcting it (noteTimePunch) clears this.
+    confirmed: raw.confirmed === true,
     updated: Number(raw.updated) || 0
   };
 }
@@ -7156,8 +7170,26 @@ function noteTimePunch(punches, person, punchId, text, nowMs) {
   const hit = p && list.find((x) => x.id === punchId && x.personId === p.id);
   if (!p || !hit) return { ok: false, error: "not-found" };
   if (!p.perms.fixes) return { ok: false, error: "not-allowed" };
-  const next = cleanTimePunch(Object.assign({}, hit, { note: text, approved: false, updated: nowMs }));
+  const next = cleanTimePunch(Object.assign({}, hit, { note: text, approved: false, confirmed: false, updated: nowMs }));
   return { ok: true, punches: cleanTimePunches(list.map((x) => (x.id === punchId ? next : x))) };
+}
+
+// The employee says a finished shift of their own is right (ok: true), or flags it for a correction
+// (ok: false, with perms.fixes), which asks the employer to look again.
+function confirmShift(punches, person, punchId, ok, text, nowMs) {
+  const p = cleanPayPerson(person);
+  const list = cleanTimePunches(punches);
+  const hit = p && list.find((x) => x.id === punchId && x.personId === p.id);
+  if (!p || !hit) return { ok: false, error: "not-found" };
+  if (!hit.outAt) return { ok: false, error: "open" };
+  if (ok === false) return noteTimePunch(punches, person, punchId, text || hit.note, nowMs);
+  const next = cleanTimePunch(Object.assign({}, hit, { confirmed: true, updated: nowMs }));
+  return { ok: true, punches: cleanTimePunches(list.map((x) => (x.id === punchId ? next : x))) };
+}
+
+// A person's own finished shifts they have not yet confirmed, oldest first.
+function unconfirmedShifts(punches, personId) {
+  return cleanTimePunches(punches).filter((p) => p.personId === personId && p.outAt && !p.confirmed).slice(-60);
 }
 
 function employeeTimeView(person, punches, timeOff, settings, now, today, runs) {
@@ -7173,7 +7205,8 @@ function employeeTimeView(person, punches, timeOff, settings, now, today, runs) 
     view.weekMin = w.totalMin;
     view.weekOvertimeMin = w.overtimeMin;
     view.recent = cleanTimePunches(punches).filter((x) => x.personId === p.id && x.outAt).slice(-6).reverse()
-      .map((x) => ({ id: x.id, day: x.day, minutes: punchMinutes(x, settings, now), inAt: x.inAt, outAt: x.outAt, note: x.note, approved: x.approved }));
+      .map((x) => ({ id: x.id, day: x.day, minutes: punchMinutes(x, settings, now), inAt: x.inAt, outAt: x.outAt, note: x.note, approved: x.approved, confirmed: x.confirmed }));
+    view.unconfirmed = unconfirmedShifts(punches, p.id).map((x) => ({ id: x.id, day: x.day, minutes: punchMinutes(x, settings, now), inAt: x.inAt, outAt: x.outAt }));
   }
   if (p.perms.pay) {
     const mine = cleanPayRuns(runs).filter((r) => r.lines.some((l) => l.personId === p.id)).sort((a, b) => (a.payDate < b.payDate ? 1 : -1));
@@ -7211,10 +7244,12 @@ function timeDashboard(people, punches, timeOff, settings, now, today) {
     if (s.overtimeAfterMin && w.totalMin >= s.overtimeAfterMin - 300 && w.overtimeMin === 0) flags.push({ personId: p.id, name: p.name, kind: "near-overtime" });
     if (w.overtimeMin > 0) flags.push({ personId: p.id, name: p.name, kind: "overtime" });
     if (list.some((x) => x.personId === p.id && x.auto && x.day >= since14)) flags.push({ personId: p.id, name: p.name, kind: "auto-closed" });
+    const unconfirmed = unconfirmedShifts(list, p.id);
+    if (unconfirmed.some((x) => x.day < tcAddDays(today, -1))) flags.push({ personId: p.id, name: p.name, kind: "unconfirmed" });
     return {
       personId: p.id, name: p.name, title: p.title, state: leave && status.state === "out" ? "leave" : status.state, since: status.since,
       todayMin: t.totalMin, weekMin: w.totalMin, overtimeMin: w.overtimeMin, daysWorked14: f.days.length, minutes14: f.totalMin,
-      laborMinor: labor, unapproved: w.unapproved, pendingOff: offs.filter((o) => o.personId === p.id && o.status === "pending").length,
+      laborMinor: labor, unapproved: w.unapproved, unconfirmed: unconfirmed.length, pendingOff: offs.filter((o) => o.personId === p.id && o.status === "pending").length,
       hasPin: !!p.pin, perms: p.perms, off: Object.keys(p.perms).filter((k) => !p.perms[k])
     };
   });
@@ -7234,7 +7269,7 @@ function timeDashboard(people, punches, timeOff, settings, now, today) {
       out: rows.filter((r) => r.state === "out").length,
       leave: rows.filter((r) => r.state === "leave").length,
       todayMin: sum("todayMin"), weekMin: sum("weekMin"), overtimeMin: sum("overtimeMin"), laborMinor: sum("laborMinor"),
-      unapproved: sum("unapproved"),
+      unapproved: sum("unapproved"), unconfirmed: sum("unconfirmed"),
       avgShiftMin: shifts14.length ? Math.round(shifts14.reduce((a, x) => a + punchMinutes(x, s, now), 0) / shifts14.length) : 0,
       noPin: rows.filter((r) => !r.hasPin).length
     },
@@ -9486,7 +9521,7 @@ const SA = {
   BOOKS_KEY,
   todayIso,
   shiftDate,
-  nextInvoiceNumber, setInvoiceNumbering, cleanNumbering, mergeTimePunches, mergeTimeOff, cleanWorkSites, taxFilingPlan, filingCsv, yearEndCsv, stateWageCsv, markFiled, clockRoster, TIME_PERMS, cleanTimePerms, cleanTimeSettings, cleanTimePunches, cleanTimeOff, clockAction, employerPunch, approveTimesheet, timesheet, hoursForPayRun, requestTimeOff, decideTimeOff, employeeTimeView, noteTimePunch, timeDashboard, timeStatus, timeActions, punchMinutes, timesheetCsv, tcAddDays, tcWeekStart, smartMoney, qrCode, qrSvg, cleanNetItems, creditReadiness, netWorth, debtPayoff, emergencyFund,
+  nextInvoiceNumber, setInvoiceNumbering, cleanNumbering, mergeTimePunches, mergeTimeOff, cleanWorkSites, taxFilingPlan, filingCsv, yearEndCsv, stateWageCsv, markFiled, clockRoster, effectiveHoursSource, confirmShift, unconfirmedShifts, TIME_PERMS, cleanTimePerms, cleanTimeSettings, cleanTimePunches, cleanTimeOff, clockAction, employerPunch, approveTimesheet, timesheet, hoursForPayRun, requestTimeOff, decideTimeOff, employeeTimeView, noteTimePunch, timeDashboard, timeStatus, timeActions, punchMinutes, timesheetCsv, tcAddDays, tcWeekStart, smartMoney, qrCode, qrSvg, cleanNetItems, creditReadiness, netWorth, debtPayoff, emergencyFund,
   statusFor,
   createInvoice, canEditInvoice, updateInvoice, duplicateInvoice, claimDraft, voidInvoice, writeOffInvoice, respondEstimate, convertEstimate, nextEstimateNumber,
   markSent,
