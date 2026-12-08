@@ -244,7 +244,8 @@ function calculateDocument(doc) {
     : subtotalMinor - discountMinor + lineTaxMinor + shippingMinor + shippingTaxMinor;
   const moved = movement(doc);
   const rawBalance = totalMinor - moved.paid + moved.refunded - moved.transferred;
-  const balanceMinor = Math.min(totalMinor, Math.max(0, rawBalance));
+  // Nothing is owed on a voided or written-off invoice.
+  const balanceMinor = doc && (doc.stored === "void" || doc.stored === "written_off") ? 0 : Math.min(totalMinor, Math.max(0, rawBalance));
   return {
     ok: true,
     stored: false,
@@ -264,6 +265,8 @@ function calculateDocument(doc) {
 
 function balanceOf(doc) {
   if (!doc) return 0;
+  // A voided invoice is cancelled and a written-off one is given up on: neither is owed any more.
+  if (doc.stored === "void" || doc.stored === "written_off") return 0;
   if (doc.lines && doc.lines.length) {
     const calc = calculateDocument(doc);
     if (calc.ok) return calc.balanceMinor;
@@ -1192,6 +1195,7 @@ function exportBooks(docs, transactions, period, today, currency, country) {
   (docs || []).filter((doc) =>
     doc
     && doc.type === "invoice"
+    && doc.stored !== "void"
     && doc.currency === currency
     && doc.sentOn
     && doc.sentOn >= packet.start
@@ -1707,7 +1711,7 @@ function exportWorkbook(docs, transactions, period, today, currency, country, bu
     const balance = balanceOf(doc);
     invoices.push([
       doc.number || "", doc.name || "", doc.sentOn, doc.due || "", doc.display || "", currency,
-      money(total), money(calc.ok ? calc.taxMinor : 0), money(total - balance), money(balance)
+      money(total), money(calc.ok ? calc.taxMinor : 0), money(calc.ok ? Math.max(0, calc.paidMinor - (calc.refundedMinor || 0)) : total - balance), money(balance)
     ]);
   });
 
@@ -1741,6 +1745,7 @@ function exportWorkbook(docs, transactions, period, today, currency, country, bu
     filename: "simple-accountz-books-" + packet.start + "-to-" + packet.end + (ods ? ".ods" : ".xlsx"),
     mime: ods ? "application/vnd.oasis.opendocument.spreadsheet" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     data: ods ? buildOds(sheets) : buildWorkbook(sheets),
+    sheets,
     start: packet.start,
     end: packet.end,
     packet
@@ -2144,18 +2149,57 @@ function todayIso(date) {
   return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 }
 
+// How this person numbers invoices: a prefix (INV-, 2026-, ACME-) and the number to start from.
+let NUMBERING = { prefix: "INV-", start: 1001 };
+
+// A prefix is up to 10 letters, digits, and dashes; the start is a whole number from 1 to 999,999,999.
+// Anything else leaves the standard numbering (INV-1001, INV-1002, ...).
+function cleanNumbering(value) {
+  const v = value || {};
+  const prefix = /^[A-Za-z0-9-]{1,10}$/.test(String(v.prefix == null ? "INV-" : v.prefix)) ? String(v.prefix == null ? "INV-" : v.prefix) : "INV-";
+  const start = Number.isSafeInteger(v.start) && v.start >= 1 && v.start <= 999999999 ? v.start : 1001;
+  return { prefix, start };
+}
+
+function setInvoiceNumbering(value) {
+  NUMBERING = cleanNumbering(value);
+  return NUMBERING;
+}
+
 function nextInvoiceNumber(docs) {
+  let top = NUMBERING.start - 1;
+  const head = NUMBERING.prefix;
+  (docs || []).forEach((doc) => {
+    const text = String(doc.number || "");
+    if (text.slice(0, head.length) !== head) return;
+    const rest = text.slice(head.length);
+    if (/^\d+$/.test(rest) && Number(rest) <= 999999999) top = Math.max(top, Number(rest));
+  });
+  return head + (top + 1);
+}
+
+function nextEstimateNumber(docs) {
   let top = 1000;
   (docs || []).forEach((doc) => {
-    const match = /^INV-(\d+)$/.exec(String(doc.number || ""));
+    const match = /^EST-(\d+)$/.exec(String(doc.number || ""));
     if (match) top = Math.max(top, Number(match[1]));
   });
-  return "INV-" + (top + 1);
+  return "EST-" + (top + 1);
 }
 
 function statusFor(doc, today) {
+  if (doc.type === "estimate") {
+    if (doc.stored === "draft") return { display: "Draft", chip: "draft" };
+    if (doc.stored === "accepted") return { display: "Accepted", chip: "signed" };
+    if (doc.stored === "declined") return { display: "Declined", chip: "closed" };
+    if (doc.stored === "converted") return { display: "Invoiced", chip: "paid" };
+    if (doc.due && today && doc.due < today) return { display: "Expired", chip: "closed" };
+    return { display: "Sent", chip: "sent" };
+  }
   if (doc.type !== "invoice") return { display: doc.display, chip: doc.chip };
   if (doc.stored === "draft") return { display: "Draft", chip: "draft" };
+  if (doc.stored === "void") return { display: "Void", chip: "void" };
+  if (doc.stored === "written_off") return { display: "Written off", chip: "closed" };
   if (doc.stored === "paid" || balanceOf(doc) <= 0) return { display: "Paid", chip: "paid" };
   if (doc.due && today && doc.due < today) return { display: "Overdue", chip: "overdue" };
   if (doc.stored === "partially_paid") return { display: "Partial", chip: "partial" };
@@ -2185,10 +2229,12 @@ function createInvoice(docs, fields, today) {
     return { ok: false, error: "line" };
   }
   const day = today || todayIso();
-  const number = nextInvoiceNumber(docs);
+  // An estimate is a quote: the same lines, taxes, and discount, numbered EST-, good for 30 days.
+  const estimate = f.kind === "estimate";
+  const number = estimate ? nextEstimateNumber(docs) : nextInvoiceNumber(docs);
   const doc = {
-    id: uniqueId("inv-" + number.slice(4)),
-    type: "invoice",
+    id: uniqueId((estimate ? "est-" : "inv-") + String(number).replace(/^[^0-9]*/, "").replace(/[^A-Za-z0-9]/g, "")),
+    type: estimate ? "estimate" : "invoice",
     name,
     email: String(f.email || "").trim(),
     phone: cleanPhone(f.phone),
@@ -2201,7 +2247,7 @@ function createInvoice(docs, fields, today) {
     currency: f.currency || "USD",
     closed: false,
     created: day,
-    due: /^\d{4}-\d{2}-\d{2}$/.test(String(f.due || "")) ? f.due : shiftDate(day, 14),
+    due: /^\d{4}-\d{2}-\d{2}$/.test(String(f.due || "")) ? f.due : shiftDate(day, estimate ? 30 : 14),
     paidMinor: 0,
     lines,
     go: "doc-view"
@@ -2219,7 +2265,7 @@ function createInvoice(docs, fields, today) {
 
 // An invoice can be changed until it is sent. Once it is sent (or has money on it) it is final.
 function canEditInvoice(doc) {
-  return !!(doc && doc.type === "invoice" && doc.stored === "draft" && !doc.closed && !(doc.paidMinor > 0) && Array.isArray(doc.lines) && doc.lines.length);
+  return !!(doc && (doc.type === "invoice" || doc.type === "estimate") && doc.stored === "draft" && !doc.closed && !(doc.paidMinor > 0) && Array.isArray(doc.lines) && doc.lines.length);
 }
 
 // Saves changes to a draft invoice. It keeps its id, number, and issue date; everything else is rebuilt
@@ -2227,7 +2273,7 @@ function canEditInvoice(doc) {
 function updateInvoice(docs, invoiceId, fields, today) {
   const old = (docs || []).find((doc) => doc.id === invoiceId);
   if (!canEditInvoice(old)) return { ok: false, error: "locked" };
-  const made = createInvoice((docs || []).filter((doc) => doc.id !== invoiceId), fields, today);
+  const made = createInvoice((docs || []).filter((doc) => doc.id !== invoiceId), Object.assign({}, fields, old.type === "estimate" ? { kind: "estimate" } : {}), today);
   if (!made.ok) return made;
   const next = Object.assign({}, old, made.doc, {
     id: old.id,
@@ -2240,6 +2286,65 @@ function updateInvoice(docs, invoiceId, fields, today) {
   ["discountBps", "discountMinor", "jobId"].forEach((key) => { if (!(key in made.doc)) delete next[key]; });
   Object.assign(next, statusFor(next, today));
   return { ok: true, doc: next, docs: docs.map((doc) => (doc.id === invoiceId ? next : doc)) };
+}
+
+// The client's answer to an estimate, as the person records it.
+function respondEstimate(docs, estimateId, answer, today) {
+  const doc = (docs || []).find((item) => item.id === estimateId);
+  if (!doc || doc.type !== "estimate") return { ok: false, error: "estimate" };
+  if (["sent", "accepted", "declined"].indexOf(doc.stored) === -1) return { ok: false, error: "not_sent" };
+  if (answer !== "accepted" && answer !== "declined") return { ok: false, error: "answer" };
+  const next = Object.assign({}, doc, { stored: answer, respondedOn: isIso(today) ? today : todayIso() });
+  Object.assign(next, statusFor(next, today));
+  return { ok: true, doc: next, docs: docs.map((item) => (item.id === estimateId ? next : item)) };
+}
+
+// Turns an estimate the client agreed to into a draft invoice with the same client, lines, taxes, and discount.
+// The estimate stays on file marked Invoiced and points at the invoice; it can only be turned into one invoice.
+function convertEstimate(docs, estimateId, today) {
+  const est = (docs || []).find((item) => item.id === estimateId);
+  if (!est || est.type !== "estimate" || !Array.isArray(est.lines) || !est.lines.length) return { ok: false, error: "estimate" };
+  if (est.stored === "converted") return { ok: false, error: "already" };
+  if (est.stored === "draft") return { ok: false, error: "not_sent" };
+  if (est.stored === "declined") return { ok: false, error: "declined" };
+  const lines = est.lines.filter((l) => !l.header && l.rateMinor != null);
+  const made = createInvoice(docs, {
+    name: est.name, email: est.email, phone: est.phone, address: est.address, poNumber: est.poNumber, notes: est.notes,
+    description: est.subtitle, currency: est.currency, jobId: est.jobId,
+    lines: lines.map((l) => ({ name: l.name, qtyBps: l.qtyBps, rateMinor: l.rateMinor })),
+    taxes: ((lines[0] && lines[0].taxes) || []).map((t) => Object.assign({}, t)),
+    discountBps: est.discountBps, discountMinor: est.discountMinor
+  }, today);
+  if (!made.ok) return made;
+  const invoice = Object.assign({}, made.doc, { fromEstimate: est.number });
+  const nextEst = Object.assign({}, est, { stored: "converted", invoiceId: invoice.id, convertedOn: isIso(today) ? today : todayIso() });
+  Object.assign(nextEst, statusFor(nextEst, today));
+  const nextDocs = (docs || []).map((item) => (item.id === estimateId ? nextEst : item)).concat([invoice]);
+  return { ok: true, invoice, estimate: nextEst, docs: nextDocs };
+}
+
+// Cancels a sent invoice nobody paid. The record stays (its number is never reused) but it is no longer owed.
+// An invoice with money on it is refunded first, so the books never show a cancelled invoice that was paid.
+function voidInvoice(docs, invoiceId, today) {
+  const doc = (docs || []).find((item) => item.id === invoiceId);
+  if (!doc || doc.type !== "invoice" || !Array.isArray(doc.lines) || !doc.lines.length) return { ok: false, error: "invoice" };
+  if (doc.stored === "draft") return { ok: false, error: "draft" };
+  if (doc.stored === "void" || doc.stored === "written_off") return { ok: false, error: "already" };
+  const calc = calculateDocument(doc);
+  if (!calc.ok) return { ok: false, error: "invoice" };
+  if (calc.paidMinor - calc.refundedMinor > 0) return { ok: false, error: "has_payments" };
+  const next = Object.assign({}, doc, { stored: "void", closed: true, voidedOn: isIso(today) ? today : todayIso(), display: "Void", chip: "void" });
+  return { ok: true, doc: next, docs: docs.map((item) => (item.id === invoiceId ? next : item)) };
+}
+
+// Gives up on what a client still owes (bad debt). What was paid stays as income; the rest is simply not collected.
+function writeOffInvoice(docs, invoiceId, today) {
+  const doc = (docs || []).find((item) => item.id === invoiceId);
+  if (!doc || doc.type !== "invoice" || !Array.isArray(doc.lines) || !doc.lines.length) return { ok: false, error: "invoice" };
+  if (!isOpenInvoice(doc)) return { ok: false, error: "not_open" };
+  const owed = balanceOf(doc);
+  const next = Object.assign({}, doc, { stored: "written_off", closed: true, writtenOffMinor: owed, writtenOffOn: isIso(today) ? today : todayIso(), display: "Written off", chip: "closed" });
+  return { ok: true, doc: next, docs: docs.map((item) => (item.id === invoiceId ? next : item)), writtenOffMinor: owed };
 }
 
 // A new draft with the same client, lines, taxes, discount, and notes: for work that repeats. It gets its own
@@ -2272,7 +2377,7 @@ function claimDraft(docs, invoiceId, today) {
 function markSent(docs, invoiceId, today) {
   let sent = false;
   const next = (docs || []).map((doc) => {
-    if (doc.id !== invoiceId || doc.type !== "invoice") return doc;
+    if (doc.id !== invoiceId || (doc.type !== "invoice" && doc.type !== "estimate")) return doc;
     if (!doc.name || !(balanceOf(doc) > 0) || doc.closed) return doc;
     if (doc.stored !== "draft") { sent = true; return doc; }
     sent = true;
@@ -2284,7 +2389,7 @@ function markSent(docs, invoiceId, today) {
 
 function refreshStatuses(docs, today) {
   return (docs || []).map((doc) => {
-    if (doc.type !== "invoice" || doc.go !== "doc-view") return doc;
+    if ((doc.type !== "invoice" && doc.type !== "estimate") || doc.go !== "doc-view") return doc;
     const status = statusFor(doc, today);
     return status.display === doc.display && status.chip === doc.chip ? doc : Object.assign({}, doc, status);
   });
@@ -2294,8 +2399,9 @@ function invoiceText(doc, businessName, payUrl) {
   if (!doc) return "";
   const calc = calculateDocument(doc);
   const total = calc.ok ? calc.totalMinor : (doc.totalMinor || 0);
+  const est = doc.type === "estimate";
   const lines = [
-    (businessName || "Simple Accountz") + " · Invoice " + (doc.number || ""),
+    (businessName || "Simple Accountz") + " · " + (est ? "Estimate " : "Invoice ") + (doc.number || ""),
     "Bill to: " + (doc.name || "")
   ];
   // Lines saved by an older or damaged copy may lack a number; they count as zero instead of stopping the email.
@@ -2307,7 +2413,8 @@ function invoiceText(doc, businessName, payUrl) {
   if (calc.ok && calc.discountMinor) lines.push("Discount: -" + formatMoney(calc.discountMinor, doc.currency));
   if (calc.ok && calc.taxMinor) lines.push("Tax: " + formatMoney(calc.taxMinor, doc.currency));
   lines.push("Total: " + formatMoney(total, doc.currency));
-  lines.push("Balance due: " + formatMoney(balanceOf(doc), doc.currency) + (doc.due ? " by " + prettyDate(doc.due) : ""));
+  lines.push(est ? "Estimate total: " + formatMoney(total, doc.currency) + (doc.due ? ", valid until " + prettyDate(doc.due) : "")
+    : "Balance due: " + formatMoney(balanceOf(doc), doc.currency) + (doc.due ? " by " + prettyDate(doc.due) : ""));
   if (/^https:\/\/\S+$/.test(String(payUrl || ""))) lines.push("", "Pay by card: " + payUrl);
   return lines.join("\n");
 }
@@ -2352,6 +2459,7 @@ function invoiceSms(doc, businessName, today, payUrl) {
   if (!doc) return "";
   const day = today || todayIso();
   const owed = formatMoney(balanceOf(doc), doc.currency);
+  if (doc.type === "estimate") return (businessName || "Simple Accountz") + ": estimate " + (doc.number || "") + " for " + owed + (doc.due ? ", valid until " + prettyDate(doc.due) : "") + ". Thank you!";
   const when = doc.due ? (doc.due < day ? ", was due " : ", due ") + prettyDate(doc.due) : "";
   const pay = /^https:\/\/\S+$/.test(String(payUrl || "")) ? " Pay by card: " + payUrl : "";
   return (businessName || "Simple Accountz") + ": invoice " + (doc.number || "") + " for " + owed + when + "." + pay + " Thank you!";
@@ -2402,8 +2510,18 @@ function docTaxLabel(label, words) {
   return l === "Sales tax" ? words.salesTax : l === "VAT" ? words.vat : l === "GST" ? words.gst : l === "Tax" ? words.tax : l;
 }
 
+// What an estimate says where an invoice says INVOICE, the amount due, and the due date.
+const ESTIMATE_WORDS = {
+  en: { invoice: "ESTIMATE", balanceDue: "Estimate total", due: "VALID UNTIL" },
+  es: { invoice: "PRESUPUESTO", balanceDue: "Total del presupuesto", due: "VÁLIDO HASTA" },
+  fr: { invoice: "DEVIS", balanceDue: "Total du devis", due: "VALABLE JUSQU'AU" },
+  pt: { invoice: "ORÇAMENTO", balanceDue: "Total do orçamento", due: "VÁLIDO ATÉ" },
+  de: { invoice: "ANGEBOT", balanceDue: "Angebotssumme", due: "GÜLTIG BIS" },
+  zh: { invoice: "报价单", balanceDue: "报价总额", due: "有效期至" }
+};
+
 function invoiceView(doc, businessName, taxLabel, lang, locale) {
-  const words = docWords(lang);
+  const words = doc && doc.type === "estimate" ? Object.assign({}, docWords(lang), ESTIMATE_WORDS[lang] || ESTIMATE_WORDS.en) : docWords(lang);
   const calc = calculateDocument(doc);
   const currency = doc.currency || "USD";
   const lines = calc.ok ? calc.lines.map((line) => ({
@@ -2438,7 +2556,8 @@ function invoiceView(doc, businessName, taxLabel, lang, locale) {
     currency,
     discount: calc.ok && calc.discountMinor ? formatMoney(calc.discountMinor, currency) : "",
     shipping: calc.ok && calc.shippingMinor ? formatMoney(calc.shippingMinor, currency) : "",
-    terms: docTerms(doc, words)
+    // An estimate has a valid-until date, not payment terms.
+    terms: doc.type === "estimate" ? "" : docTerms(doc, words)
   };
 }
 
@@ -7475,7 +7594,7 @@ function businessCategoriesFor(id) {
 function budgetCategories(kind) { return kind === "personal" ? PERSONAL_CATEGORIES : businessCategoriesFor(activeIndustry); }
 
 function cleanBudget(raw) {
-  const out = { limits: {}, goals: [] };
+  const out = { limits: {}, goals: [], items: [] };
   if (!raw || typeof raw !== "object") return out;
   const limits = raw.limits && typeof raw.limits === "object" ? raw.limits : {};
   Object.keys(limits).slice(0, 40).forEach((name) => {
@@ -7492,6 +7611,7 @@ function cleanBudget(raw) {
       due: /^\d{4}-\d{2}-\d{2}$/.test(String(goal.due || "")) ? goal.due : "", createdAt: String(goal.createdAt || "").slice(0, 10)
     });
   });
+  out.items = cleanNetItems(raw.items);
   return out;
 }
 
@@ -7909,7 +8029,7 @@ function cleanBudgets(raw) {
 function mergeBudgets(mine, theirs) {
   const a = cleanBudgets(mine);
   const b = cleanBudgets(theirs);
-  const one = (x, y) => ({ limits: Object.assign({}, y.limits, x.limits), goals: unionById(x.goals, y.goals) });
+  const one = (x, y) => ({ limits: Object.assign({}, y.limits, x.limits), goals: unionById(x.goals, y.goals), items: unionById(x.items, y.items) });
   return { business: one(a.business, b.business), personal: one(a.personal, b.personal) };
 }
 
@@ -8014,6 +8134,379 @@ function findRecurring(transactions, currency) {
     found.push({ name: months[keys[keys.length - 1]].name, monthlyMinor: Math.round(avg), count: keys.length, last: months[keys[keys.length - 1]].date });
   });
   return found.sort((a, b) => b.monthlyMinor - a.monthlyMinor);
+}
+
+// ---- Smart money: a small forecasting and anomaly engine over a person's own transactions ----
+// Everything here runs on the device from the books it is given: a day-by-day spending forecast
+// that knows which weekdays you spend on and which bills are still to come, charges that are far
+// out of character for the place they came from (a robust median-and-spread test, so one big
+// purchase does not hide the next), likely double charges, subscriptions that quietly cost more,
+// and a 0-100 money health score with the reason for every point.
+function smartKey(name) {
+  return String(name || "").toLowerCase().replace(/[^a-z]/g, "").slice(0, 14);
+}
+
+function smartMoney(transactions, today, currency, kind, budget) {
+  const day = isIso(today) ? today : todayIso();
+  const cur = currency || "USD";
+  const isPersonal = kind === "personal";
+  const txs = (Array.isArray(transactions) ? transactions : []).filter((tx) => tx && tx.currency === cur
+    && Number.isSafeInteger(tx.amountMinor) && tx.amountMinor > 0 && isIso(tx.date) && tx.date <= day && !tx.mileage);
+  const outs = txs.filter((tx) => tx.kind === "out");
+  const ins = txs.filter((tx) => tx.kind === "in");
+  const monthKey = day.slice(0, 7);
+  const dom = Number(day.slice(8, 10));
+  const dim = daysInMonthOf(day);
+  const sum = (list) => list.reduce((total, tx) => total + tx.amountMinor, 0);
+
+  // What repeats every month (once a month, near the same amount), and when it next lands.
+  const groups = {};
+  outs.forEach((tx) => { const k = smartKey(tx.name); if (k.length >= 3) (groups[k] = groups[k] || []).push(tx); });
+  const series = findRecurring(txs, cur);
+  const billKeys = {};
+  const monthly = [];
+  Object.keys(groups).forEach((k) => {
+    const list = groups[k].slice().sort((a, b) => (a.date < b.date ? -1 : 1));
+    const months = {};
+    list.forEach((tx) => { months[tx.date.slice(0, 7)] = (months[tx.date.slice(0, 7)] || 0) + 1; });
+    const keys = Object.keys(months);
+    if (keys.length < 2 || keys.some((m) => months[m] > 1)) return;
+    const med = medianMinor(list.map((tx) => tx.amountMinor));
+    if (list.some((tx) => Math.abs(tx.amountMinor - med) > med * 0.4)) return;
+    const last = list[list.length - 1];
+    billKeys[k] = true;
+    monthly.push({ name: last.name, amountMinor: last.amountMinor, dayOfMonth: Number(last.date.slice(8, 10)), paidThisMonth: last.date.slice(0, 7) === monthKey });
+  });
+  const upcoming = monthly.filter((b) => !b.paidThisMonth && b.dayOfMonth > dom && b.dayOfMonth <= dim)
+    .map((b) => ({ name: b.name, amountMinor: b.amountMinor, date: monthKey + "-" + String(b.dayOfMonth).padStart(2, "0") }))
+    .sort((a, b) => (a.date < b.date ? -1 : 1));
+  const upcomingMinor = upcoming.reduce((total, b) => total + b.amountMinor, 0);
+
+  // The forecast: spending so far, plus each remaining day at what that weekday usually costs.
+  const spentMonth = sum(outs.filter((tx) => tx.date.slice(0, 7) === monthKey));
+  const windowStart = shiftDate(day, -56);
+  const everyday = outs.filter((tx) => tx.date >= windowStart && tx.date < day && !billKeys[smartKey(tx.name)]);
+  // Recent weeks count more than old ones (the weight halves every four weeks), and each weekday keeps
+  // its own average and spread, so the forecast follows habits as they change and says how sure it is.
+  const dayTotals = {};
+  everyday.forEach((tx) => { dayTotals[tx.date] = (dayTotals[tx.date] || 0) + tx.amountMinor; });
+  const wSum = [0, 0, 0, 0, 0, 0, 0];
+  const wMean = [0, 0, 0, 0, 0, 0, 0];
+  const wVar = [0, 0, 0, 0, 0, 0, 0];
+  const samples = [[], [], [], [], [], [], []];
+  for (let i = 1; i <= 56; i++) {
+    const date = shiftDate(day, -i);
+    const w = weekdayOf(date);
+    samples[w].push({ x: dayTotals[date] || 0, weight: Math.pow(0.5, (i - 1) / 28) });
+  }
+  samples.forEach((list, w) => {
+    list.forEach((o) => { wSum[w] += o.weight; wMean[w] += o.weight * o.x; });
+    wMean[w] = wSum[w] ? wMean[w] / wSum[w] : 0;
+    list.forEach((o) => { wVar[w] += o.weight * (o.x - wMean[w]) * (o.x - wMean[w]); });
+    wVar[w] = wSum[w] ? wVar[w] / wSum[w] : 0;
+  });
+  const firstDay = outs.length ? outs.reduce((min, tx) => (tx.date < min ? tx.date : min), day) : day;
+  const historyDays = daysBetween(firstDay, day) + 1;
+  let restEveryday = 0;
+  let restVar = 0;
+  for (let d = dom + 1; d <= dim; d++) {
+    const w = weekdayOf(monthKey + "-" + String(d).padStart(2, "0"));
+    restEveryday += Math.round(wMean[w]);
+    restVar += wVar[w];
+  }
+  // An 80% range for the days still to come (independent days: the spreads add as variances).
+  const spread = Math.round(1.28 * Math.sqrt(restVar));
+  let projectedMinor;
+  let confidence = "good";
+  if (historyDays < 21) {
+    // Too little history for weekday habits: use the plain pace.
+    projectedMinor = Math.round(spentMonth / Math.max(1, dom) * dim);
+    confidence = "low";
+  } else {
+    projectedMinor = spentMonth + restEveryday + upcomingMinor;
+  }
+  // What comes in: the usual month (middle of the last three full months), or this month so far.
+  const byMonth = {};
+  ins.forEach((tx) => { const k = tx.date.slice(0, 7); byMonth[k] = (byMonth[k] || 0) + tx.amountMinor; });
+  const pastMonths = Object.keys(byMonth).filter((k) => k < monthKey).sort().slice(-3).map((k) => byMonth[k]);
+  const incomeSoFar = byMonth[monthKey] || 0;
+  // Steady pay is planned on at its usual size; uneven pay is planned on cautiously, at its lowest recent month.
+  let incomeSteady = true;
+  let usualIncome = pastMonths.length ? medianMinor(pastMonths) : 0;
+  if (pastMonths.length >= 3) {
+    const mean = pastMonths.reduce((a, b) => a + b, 0) / pastMonths.length;
+    const sd = Math.sqrt(pastMonths.reduce((a, b) => a + (b - mean) * (b - mean), 0) / pastMonths.length);
+    if (mean > 0 && sd / mean > 0.25) { incomeSteady = false; usualIncome = Math.min.apply(null, pastMonths); }
+  }
+  const expectedIncomeMinor = Math.max(incomeSoFar, usualIncome);
+  const daysLeft = dim - dom + 1;
+  const freeMinor = expectedIncomeMinor ? expectedIncomeMinor - spentMonth - upcomingMinor : null;
+  const forecast = {
+    spentMinor: spentMonth, projectedMinor, confidence, lowMinor: Math.max(spentMonth, projectedMinor - (confidence === "low" ? 0 : spread)), highMinor: projectedMinor + (confidence === "low" ? 0 : spread), incomeSteady, upcoming, upcomingMinor, expectedIncomeMinor, daysLeft,
+    freeMinor, perDayMinor: freeMinor == null ? null : Math.max(0, Math.floor(freeMinor / daysLeft))
+  };
+
+  // Unusual charges: far above what that place usually charges you.
+  const recentFrom = shiftDate(day, -14);
+  const unusual = [];
+  Object.keys(groups).forEach((k) => {
+    const list = groups[k].slice().sort((a, b) => (a.date < b.date ? -1 : 1));
+    list.filter((tx) => tx.date >= recentFrom).forEach((tx) => {
+      const before = list.filter((o) => o !== tx && o.date <= tx.date).map((o) => o.amountMinor);
+      if (before.length < 3) return;
+      const med = medianMinor(before);
+      const mad = medianMinor(before.map((a) => Math.abs(a - med)));
+      const scale = Math.max(mad * 1.4826, med * 0.15, 100);
+      if (tx.amountMinor >= 2000 && tx.amountMinor >= med * 1.5 && tx.amountMinor > med + 3.5 * scale) {
+        unusual.push({ id: tx.id || "", name: tx.name, date: tx.date, amountMinor: tx.amountMinor, usualMinor: med });
+      }
+    });
+  });
+  unusual.sort((a, b) => (a.date < b.date ? 1 : -1));
+
+  // Possible double charges: the same place and amount, within two days of each other.
+  const dupFrom = shiftDate(day, -30);
+  const duplicates = [];
+  const seenPair = {};
+  const recentOuts = outs.filter((tx) => tx.date >= dupFrom && tx.amountMinor >= 500).sort((a, b) => (a.date < b.date ? -1 : 1));
+  recentOuts.forEach((tx, i) => {
+    const k = smartKey(tx.name);
+    if (k.length < 3) return;
+    for (let j = i + 1; j < recentOuts.length; j++) {
+      const other = recentOuts[j];
+      if (daysBetween(tx.date, other.date) > 2) break;
+      if (smartKey(other.name) !== k || other.amountMinor !== tx.amountMinor || billKeys[k]) continue;
+      const mark = k + tx.amountMinor + tx.date;
+      if (seenPair[mark]) continue;
+      seenPair[mark] = true;
+      duplicates.push({ name: tx.name, amountMinor: tx.amountMinor, dates: [tx.date, other.date] });
+    }
+  });
+
+  // A monthly charge that went up: the latest is 5%+ above a steady earlier amount.
+  const priceChanges = [];
+  Object.keys(groups).forEach((k) => {
+    const byMon = {};
+    groups[k].forEach((tx) => { byMon[tx.date.slice(0, 7)] = tx; });
+    const months = Object.keys(byMon).sort();
+    if (months.length < 3 || !billKeys[k]) return;
+    const c = byMon[months[months.length - 1]];
+    const b = byMon[months[months.length - 2]];
+    const a = byMon[months[months.length - 3]];
+    if (Math.abs(a.amountMinor - b.amountMinor) > b.amountMinor * 0.05) return;
+    if (c.amountMinor >= b.amountMinor * 1.05 && c.amountMinor - b.amountMinor >= 50 && c.date >= shiftDate(day, -45)) {
+      priceChanges.push({ name: c.name, fromMinor: b.amountMinor, toMinor: c.amountMinor, date: c.date });
+    }
+  });
+
+  const subscriptions = series.map((s) => ({ name: s.name, monthlyMinor: s.monthlyMinor, yearlyMinor: s.monthlyMinor * 12, last: s.last }));
+  const subscriptionsYearlyMinor = subscriptions.reduce((total, s) => total + s.yearlyMinor, 0);
+
+  // The health score: four things that matter, each with its own reason.
+  const from90 = shiftDate(day, -89);
+  const in90 = sum(ins.filter((tx) => tx.date >= from90));
+  const out90 = sum(outs.filter((tx) => tx.date >= from90));
+  const parts = [];
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  if (in90 > 0) {
+    const rate = (in90 - out90) / in90;
+    parts.push({ id: "saving", name: isPersonal ? "Saving" : "Keeping profit", max: 40, points: Math.round(clamp(rate / 0.2, 0, 1) * 40),
+      note: rate >= 0.2 ? "You kept " + Math.round(rate * 100) + "% of what came in over 90 days." : rate > 0 ? "You kept " + Math.round(rate * 100) + "% of what came in. Aiming for 20% earns full points." : "You spent more than came in over the last 90 days." });
+  } else {
+    parts.push({ id: "saving", name: isPersonal ? "Saving" : "Keeping profit", max: 40, points: 20, note: "Add your income so this can be scored." });
+  }
+  const status = budgetStatus(txs, budget, day, cur, kind);
+  if (status.hasBudget && status.totalLimit) {
+    const ratio = status.projected / status.totalLimit;
+    parts.push({ id: "budget", name: "Staying in budget", max: 25, points: Math.round(clamp(1 - Math.max(0, ratio - 1) * 2, 0, 1) * 25),
+      note: ratio <= 1 ? "You are on pace to finish the month inside your budget." : "You are on pace to be " + Math.round((ratio - 1) * 100) + "% over your budget." });
+  } else {
+    parts.push({ id: "budget", name: "Staying in budget", max: 25, points: 12, note: "Set a budget to be scored on it." });
+  }
+  const weekly = [];
+  for (let w = 0; w < 8; w++) {
+    const end = shiftDate(day, -7 * w);
+    const start = shiftDate(day, -7 * w - 6);
+    weekly.push(sum(outs.filter((tx) => tx.date >= start && tx.date <= end && !billKeys[smartKey(tx.name)])));
+  }
+  if (historyDays >= 28) {
+    const mean = weekly.reduce((a, b) => a + b, 0) / weekly.length;
+    const sd = Math.sqrt(weekly.reduce((a, b) => a + (b - mean) * (b - mean), 0) / weekly.length);
+    const cv = mean > 0 ? sd / mean : 0;
+    parts.push({ id: "steady", name: "Steady spending", max: 15, points: Math.round(clamp(1 - cv, 0, 1) * 15),
+      note: cv < 0.3 ? "Your spending is steady from week to week." : "Your weekly spending jumps around, which makes it hard to plan." });
+  } else {
+    parts.push({ id: "steady", name: "Steady spending", max: 15, points: 8, note: "Needs about four weeks of spending to score." });
+  }
+  const goals = cleanBudget(budget).goals;
+  if (goals.length) {
+    const pct = goals.reduce((total, g) => total + Math.min(100, Math.round(g.savedMinor / g.targetMinor * 100)), 0) / goals.length;
+    parts.push({ id: "goals", name: "Goals", max: 20, points: Math.round(pct / 100 * 20), note: "Your goals are " + Math.round(pct) + "% funded on average." });
+  } else {
+    parts.push({ id: "goals", name: "Goals", max: 20, points: 10, note: "Add a savings goal to be scored on it." });
+  }
+  const score = clamp(parts.reduce((total, p) => total + p.points, 0), 0, 100);
+  const health = { score, label: score >= 80 ? "Strong" : score >= 60 ? "Steady" : score >= 40 ? "Needs attention" : "Stretched", parts };
+
+  // Where the money went in the last 30 days, set against the 30 before.
+  const lastFrom = shiftDate(day, -29);
+  const prevFrom = shiftDate(day, -59);
+  const lastOuts = outs.filter((tx) => tx.date >= lastFrom);
+  const prevOuts = outs.filter((tx) => tx.date >= prevFrom && tx.date < lastFrom);
+  const catTotals = {};
+  const catPrev = {};
+  lastOuts.forEach((tx) => { const c = categoryOf(tx, kind); catTotals[c] = (catTotals[c] || 0) + tx.amountMinor; });
+  prevOuts.forEach((tx) => { const c = categoryOf(tx, kind); catPrev[c] = (catPrev[c] || 0) + tx.amountMinor; });
+  const categories = Object.keys(catTotals).map((name) => ({ name, minor: catTotals[name], prevMinor: catPrev[name] || 0,
+    changePct: catPrev[name] ? Math.round((catTotals[name] - catPrev[name]) / catPrev[name] * 100) : null })).sort((a, b) => b.minor - a.minor).slice(0, 6);
+  const merchTotals = {};
+  lastOuts.forEach((tx) => { const k = smartKey(tx.name); if (k.length < 3) return; const m = merchTotals[k] || (merchTotals[k] = { name: tx.name, minor: 0, count: 0 }); m.minor += tx.amountMinor; m.count += 1; });
+  const merchants = Object.keys(merchTotals).map((k) => merchTotals[k]).sort((a, b) => b.minor - a.minor).slice(0, 5);
+  // Small wins: how much rounding every purchase up to the next whole unit would have set aside, and
+  // how many of the last 30 days had no spending at all.
+  const unit = unitMinor(cur);
+  const roundUpMinor = lastOuts.reduce((total, tx) => total + ((unit - (tx.amountMinor % unit)) % unit), 0);
+  const spentDays = {};
+  lastOuts.forEach((tx) => { spentDays[tx.date] = true; });
+  const trackedDays = Math.min(30, historyDays);
+  const trends = { last30Minor: sum(lastOuts), prev30Minor: sum(prevOuts), categories, merchants, roundUpMinor, noSpendDays: Math.max(0, trackedDays - Object.keys(spentDays).length), trackedDays };
+
+  return { today: day, currency: cur, trends, forecast, unusual: unusual.slice(0, 10), duplicates: duplicates.slice(0, 10), priceChanges: priceChanges.slice(0, 10), subscriptions, subscriptionsYearlyMinor, health };
+}
+
+// ---- Net worth, debt payoff, and the emergency fund: what you own and owe, kept by hand with the
+// budget (so it syncs and merges the same way), and worked out on the device. ----
+const NET_KINDS = ["cash", "asset", "debt"];
+function cleanNetItems(raw) {
+  const out = [];
+  (Array.isArray(raw) ? raw : []).slice(0, 40).forEach((item) => {
+    if (!item || typeof item.id !== "string" || typeof item.name !== "string" || NET_KINDS.indexOf(item.kind) === -1) return;
+    const name = item.name.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 60);
+    if (!name || !Number.isSafeInteger(item.balanceMinor) || item.balanceMinor < 0 || item.balanceMinor >= 1e12) return;
+    const apr = Number.isSafeInteger(item.aprBps) && item.aprBps >= 0 && item.aprBps <= 10000 ? item.aprBps : 0;
+    const min = Number.isSafeInteger(item.minMinor) && item.minMinor >= 0 && item.minMinor < 1e12 ? item.minMinor : 0;
+    const limit = Number.isSafeInteger(item.limitMinor) && item.limitMinor > 0 && item.limitMinor < 1e12 ? item.limitMinor : 0;
+    out.push({ id: item.id.slice(0, 60), name, kind: item.kind, balanceMinor: item.balanceMinor, aprBps: item.kind === "debt" ? apr : 0, minMinor: item.kind === "debt" ? min : 0, limitMinor: item.kind === "debt" ? limit : 0 });
+  });
+  return out;
+}
+
+function netWorth(items) {
+  const list = cleanNetItems(items);
+  const cashMinor = list.filter((i) => i.kind === "cash").reduce((t, i) => t + i.balanceMinor, 0);
+  const otherMinor = list.filter((i) => i.kind === "asset").reduce((t, i) => t + i.balanceMinor, 0);
+  const debtsMinor = list.filter((i) => i.kind === "debt").reduce((t, i) => t + i.balanceMinor, 0);
+  return { cashMinor, otherMinor, assetsMinor: cashMinor + otherMinor, debtsMinor, netMinor: cashMinor + otherMinor - debtsMinor, count: list.length };
+}
+
+// Months to be debt-free, and the interest paid on the way, if the minimums plus a fixed extra amount
+// go to the debts in a chosen order: "avalanche" (highest rate first, the least interest) or
+// "snowball" (smallest balance first, the quickest wins). months is null if it never ends.
+function debtPayoff(items, extraMinor, strategy) {
+  const extra = Number.isSafeInteger(extraMinor) && extraMinor > 0 ? extraMinor : 0;
+  const debts = cleanNetItems(items).filter((i) => i.kind === "debt" && i.balanceMinor > 0).map((i) => ({
+    name: i.name, balance: i.balanceMinor, rate: i.aprBps / 10000 / 12,
+    min: Math.min(i.balanceMinor, i.minMinor || Math.max(2500, Math.ceil(i.balanceMinor * 0.02)))
+  }));
+  if (!debts.length) return { months: 0, interestMinor: 0, order: [], paidMinor: 0 };
+  const budget = debts.reduce((t, d) => t + d.min, 0) + extra;
+  const rank = strategy === "snowball" ? (a, b) => a.balance - b.balance : (a, b) => (b.rate - a.rate) || (a.balance - b.balance);
+  const order = [];
+  let interest = 0;
+  let paid = 0;
+  let months = 0;
+  while (debts.some((d) => d.balance > 0) && months < 600) {
+    months += 1;
+    debts.forEach((d) => { if (d.balance > 0) { const add = Math.round(d.balance * d.rate); d.balance += add; interest += add; } });
+    let left = budget;
+    debts.filter((d) => d.balance > 0).forEach((d) => { const pay = Math.min(d.balance, d.min, left); d.balance -= pay; left -= pay; paid += pay; });
+    debts.filter((d) => d.balance > 0).sort(rank).forEach((d) => { const pay = Math.min(d.balance, left); d.balance -= pay; left -= pay; paid += pay; });
+    debts.forEach((d) => { if (d.balance === 0 && order.indexOf(d.name) === -1) order.push(d.name); });
+  }
+  const done = !debts.some((d) => d.balance > 0);
+  return { months: done ? months : null, interestMinor: interest, order, paidMinor: paid };
+}
+
+// How many months of ordinary spending the cash on hand would cover, against the usual 3-month target.
+function emergencyFund(items, monthlySpendMinor) {
+  const cash = netWorth(items).cashMinor;
+  const spend = Number.isSafeInteger(monthlySpendMinor) && monthlySpendMinor > 0 ? monthlySpendMinor : 0;
+  return { cashMinor: cash, monthlySpendMinor: spend, months: spend ? Math.round(cash / spend * 10) / 10 : null, targetMinor: spend * 3, shortMinor: Math.max(0, spend * 3 - cash) };
+}
+
+// ---- Credit readiness: NOT a credit score. A score comes only from a credit bureau. This is a plain
+// 0-100 reading of the habits lenders look at (how much of your limits you use, late fees, how much of
+// your income goes to debt, your cushion, and for a business how reliably its customers pay), worked out
+// on the device from the books, with what would improve each part. ----
+const CREDIT_FEE_WORDS = /late fee|late charge|late payment|overdraft|\bnsf\b|returned (?:check|payment|item)|insufficient funds/i;
+function creditReadiness(input) {
+  const s = input || {};
+  const day = isIso(s.today) ? s.today : todayIso();
+  const cur = s.currency || "USD";
+  const business = s.kind !== "personal";
+  const items = cleanNetItems(s.items);
+  const txs = (Array.isArray(s.transactions) ? s.transactions : []).filter((tx) => tx && tx.currency === cur && Number.isSafeInteger(tx.amountMinor) && isIso(tx.date) && tx.date <= day);
+  const docs = Array.isArray(s.docs) ? s.docs : [];
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const money = (minor) => formatMoney(minor, cur);
+  const factors = [];
+  const add = (id, name, max, points, note, tip) => factors.push({ id, name, max, points: Math.round(clamp(points, 0, max)), note, tip: tip || "" });
+  const from90 = shiftDate(day, -89);
+  const in90 = txs.filter((tx) => tx.kind === "in" && tx.date >= from90).reduce((t, tx) => t + tx.amountMinor, 0);
+  const out90 = txs.filter((tx) => tx.kind === "out" && tx.date >= from90).reduce((t, tx) => t + tx.amountMinor, 0);
+  const monthlyIncome = Math.round(in90 / 3);
+
+  if (business) {
+    const open = docs.filter((d) => isOpenInvoice(d) && d.currency === cur);
+    const owed = open.reduce((t, d) => t + balanceOf(d), 0);
+    const late = open.filter((d) => d.due && d.due < day).reduce((t, d) => t + balanceOf(d), 0);
+    if (owed > 0) {
+      const share = late / owed;
+      add("customers", "Customers paying on time", 35, 35 * (1 - clamp(share / 0.5, 0, 1)), share === 0 ? "None of the " + money(owed) + " owed to you is late." : Math.round(share * 100) + "% of the " + money(owed) + " owed to you is past due.", share > 0.05 ? "Send reminders for overdue invoices and ask for deposits on big jobs." : "");
+    } else {
+      add("customers", "Customers paying on time", 35, 20, "No open invoices to judge this on.", "");
+    }
+  } else {
+    const cards = items.filter((i) => i.kind === "debt" && i.limitMinor > 0);
+    if (cards.length) {
+      const limit = cards.reduce((t, i) => t + i.limitMinor, 0);
+      const used = cards.reduce((t, i) => t + i.balanceMinor, 0);
+      const u = used / limit;
+      const pts = u <= 0.1 ? 35 : u <= 0.3 ? 35 - (u - 0.1) / 0.2 * 10 : u <= 0.5 ? 25 - (u - 0.3) / 0.2 * 10 : u <= 0.9 ? 15 - (u - 0.5) / 0.4 * 15 : 0;
+      add("utilization", "How much of your limits you use", 35, pts, "You use " + Math.round(u * 100) + "% of " + money(limit) + " in limits.", u > 0.3 ? "Paying cards down to under 30% of their limits helps most, and under 10% is best. About " + money(Math.max(0, Math.round(used - limit * 0.3))) + " would get you under 30%." : "");
+    } else {
+      add("utilization", "How much of your limits you use", 35, 20, "Add your credit card limits under Net worth and debt to score this.", "Add each card as a debt with its credit limit.");
+    }
+  }
+
+  const fees = txs.filter((tx) => tx.kind === "out" && tx.date >= shiftDate(day, -180) && CREDIT_FEE_WORDS.test(String(tx.name || ""))).length;
+  add("fees", "Late and overdraft fees", 25, fees === 0 ? 25 : fees === 1 ? 15 : fees === 2 ? 8 : 0, fees === 0 ? "No late or overdraft fees in your records over six months." : fees + " late or overdraft fee" + (fees === 1 ? "" : "s") + " in the last six months.", fees ? "Set up automatic minimum payments and a low-balance alert so nothing is missed." : "");
+
+  const debts = items.filter((i) => i.kind === "debt");
+  const payments = debts.reduce((t, i) => t + (i.minMinor || 0), 0);
+  if (!debts.length) add("load", "Debt compared with income", 20, 20, "You have no debts listed.", "");
+  else if (!monthlyIncome) add("load", "Debt compared with income", 20, 10, "Add your income to score this.", "");
+  else {
+    const r = payments / monthlyIncome;
+    add("load", "Debt compared with income", 20, r <= 0.1 ? 20 : r <= 0.2 ? 14 : r <= 0.36 ? 8 : 0, "Debt payments are about " + Math.round(r * 100) + "% of your income.", r > 0.2 ? "Lenders like debt payments under about 36% of income, and lower is better. Paying off the smallest or highest-rate debt first frees up cash." : "");
+  }
+
+  if (business) {
+    const margin = in90 > 0 ? (in90 - out90) / in90 : null;
+    add("margin", "Profit kept", 15, margin == null ? 5 : clamp(margin / 0.2, 0, 1) * 15, margin == null ? "Needs some income recorded to score." : "You kept " + Math.round(margin * 100) + "% of what came in over 90 days.", margin != null && margin < 0.1 ? "Lenders look for steady profit: trim costs or raise prices." : "");
+  } else {
+    const spend30 = txs.filter((tx) => tx.kind === "out" && tx.date >= shiftDate(day, -29)).reduce((t, tx) => t + tx.amountMinor, 0);
+    const fund = emergencyFund(items, spend30);
+    add("cushion", "Savings cushion", 15, fund.months == null ? 5 : clamp(fund.months / 3, 0, 1) * 15, fund.months == null ? "Add your cash and some spending to score this." : "Your cash covers about " + fund.months + " months of spending.", fund.shortMinor ? "Building " + money(fund.shortMinor) + " more reaches a 3-month cushion." : "");
+  }
+
+  const first = txs.length ? txs.reduce((m, tx) => (tx.date < m ? tx.date : m), day) : day;
+  const history = daysBetween(first, day);
+  add("record", "Length of your records", 5, clamp(history / 180, 0, 1) * 5, history >= 180 ? "You have six months or more of records." : "You have " + history + " days of records so far.", "");
+
+  const score = clamp(factors.reduce((t, f) => t + f.points, 0), 0, 100);
+  const tips = factors.filter((f) => f.tip && f.points < f.max * 0.8).sort((a, b) => (a.points / a.max) - (b.points / b.max)).slice(0, 3).map((f) => f.tip);
+  return { score, label: score >= 80 ? "Strong" : score >= 65 ? "Good" : score >= 50 ? "Fair" : "Building", kind: business ? "business" : "personal", factors, tips };
 }
 
 function goalProgress(goal, today) {
@@ -8258,9 +8751,9 @@ const SA = {
   BOOKS_KEY,
   todayIso,
   shiftDate,
-  nextInvoiceNumber,
+  nextInvoiceNumber, setInvoiceNumbering, cleanNumbering, smartMoney, cleanNetItems, creditReadiness, netWorth, debtPayoff, emergencyFund,
   statusFor,
-  createInvoice, canEditInvoice, updateInvoice, duplicateInvoice, claimDraft,
+  createInvoice, canEditInvoice, updateInvoice, duplicateInvoice, claimDraft, voidInvoice, writeOffInvoice, respondEstimate, convertEstimate, nextEstimateNumber,
   markSent,
   refreshStatuses,
   invoiceText,

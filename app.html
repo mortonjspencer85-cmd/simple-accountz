@@ -1284,6 +1284,9 @@
         <button class="go" data-go="search" onclick="goFromDrawer('search')">Search everything</button>
         <button class="go" data-go="drives-map" onclick="goFromDrawer('drives-map'); renderDrivesMap()">Map of drives</button>
         <button class="go" data-go="cashflow" onclick="goFromDrawer('cashflow'); renderCashFlow()">Cash forecast</button>
+        <button class="go" data-go="smart" onclick="goFromDrawer('smart'); renderSmart()">Smart insights</button>
+        <button class="go" data-go="networth" onclick="goFromDrawer('networth'); renderNetWorth()">Net worth and debt</button>
+        <button class="go" data-go="credit" onclick="goFromDrawer('credit'); renderCredit()">Credit health</button>
         <div class="drawer-label">Books</div>
         <button class="go" data-go="reports" onclick="goFromDrawer('reports')">Reports and spreadsheets</button>
         <button class="go biz-only" data-go="taxes" onclick="goFromDrawer('taxes')">Tax packet</button>
@@ -1319,7 +1322,7 @@
         <label class="check-row"><input type="checkbox" id="upd-push" checked> <span>Push notifications on this device</span></label>
         <label class="check-row"><input type="checkbox" id="upd-email" checked> <span>Email to your account address</span></label>
         <div class="section-label">How often</div>
-        <div class="upd-freq" id="upd-freq"><button type="button" class="pill-outline small" data-f="instant" onclick="pickUpdateFreq('instant')">As it happens (checked every hour)</button><button type="button" class="pill-outline small" data-f="daily" onclick="pickUpdateFreq('daily')">Once a day</button><button type="button" class="pill-outline small" data-f="weekly" onclick="pickUpdateFreq('weekly')">Once a week (Mondays)</button></div>
+        <div class="upd-freq" id="upd-freq"><button type="button" class="pill-outline small" data-f="instant" onclick="pickUpdateFreq('instant')">As it happens (within minutes)</button><button type="button" class="pill-outline small" data-f="daily" onclick="pickUpdateFreq('daily')">Once a day</button><button type="button" class="pill-outline small" data-f="weekly" onclick="pickUpdateFreq('weekly')">Once a week (Mondays)</button></div>
         <div class="field" id="upd-hour-row"><label for="upd-hour">Send at</label><select id="upd-hour"></select></div>
         <div class="loc-actions"><button class="pill-outline small" onclick="saveUpdates(false)">Not now</button><button class="pill small" onclick="saveUpdates(true)">Turn on updates</button></div>
       </div>
@@ -1404,6 +1407,8 @@
           <button class="card" onclick="show('banks')"><span class="note">Linked</span><strong id="card-linked">2</strong><p id="card-linked-sub">Bank and card</p></button>
           <button class="card" onclick="show('jobs')"><span class="note">Jobs</span><strong id="card-jobs">0</strong><p id="card-jobs-sub">Profit by job</p></button>
           <button class="card biz-only" onclick="show('payroll')"><span class="note">Payroll</span><strong id="card-payroll">0</strong><p>People you pay</p></button>
+          <button class="card" onclick="show('credit'); renderCredit()"><span class="note">Credit health</span><strong id="card-credit">-</strong><p>Readiness and your real score</p></button>
+          <button class="card" onclick="show('smart'); renderSmart()"><span class="note">Smart insights</span><strong id="card-smart">-</strong><p id="card-smart-sub">Money health and forecast</p></button>
           <button class="card" onclick="openCashFlow('home')"><span class="note">Cash forecast</span><strong id="card-forecast">$0.00</strong><p id="card-forecast-sub">Net, next 13 weeks</p></button>
           <button class="card" onclick="show('jobs')"><span class="note">Set aside for tax</span><strong id="card-setaside">$0.00</strong><p id="card-setaside-sub">This quarter</p></button>
         </div>
@@ -1423,6 +1428,9 @@
             <button class="card" onclick="openInsight('out')"><span class="note">Spent this month</span><strong id="personal-spent">$0.00</strong><p>Tap for details</p></button>
             <button class="card" onclick="openBudget('home')"><span class="note">Budget</span><strong>Plan</strong><p>Limits, goals, and tips</p></button>
             <button class="card" onclick="openBudget('home')"><span class="note">Safe to spend today</span><strong id="card-safe">Set up</strong><p id="card-safe-sub">Add income or a budget</p></button>
+            <button class="card" onclick="show('credit'); renderCredit()"><span class="note">Credit health</span><strong id="pcard-credit">-</strong><p>Readiness and your real score</p></button>
+            <button class="card" onclick="show('networth'); renderNetWorth()"><span class="note">Net worth</span><strong id="pcard-networth">-</strong><p>What you own and owe</p></button>
+            <button class="card" onclick="show('smart'); renderSmart()"><span class="note">Smart insights</span><strong id="pcard-smart">-</strong><p id="pcard-smart-sub">Money health and forecast</p></button>
             <button class="card" onclick="openCashFlow('home')"><span class="note">Cash forecast</span><strong id="pcard-forecast">$0.00</strong><p id="pcard-forecast-sub">Net, next 13 weeks</p></button>
             <button class="card" onclick="beginReceipt()"><span class="note">Receipt photo</span><strong>Take</strong><p>Picture of a receipt</p></button>
             <button class="card" onclick="show('banks')"><span class="note">Personal accounts</span><strong id="personal-linked">2</strong><p id="personal-linked-sub">Checking and credit</p></button>
@@ -1730,6 +1738,11 @@
           <button class="pill-outline" id="dv-outlook" onclick="emailVia('outlook')">Outlook</button>
           <button class="pill" id="dv-edit" onclick="editDraftInvoice()" hidden>Edit invoice</button>
           <button class="pill-outline" id="dv-copy" onclick="duplicateDoc()">Copy as new invoice</button>
+          <button class="pill" id="dv-convert" onclick="convertEstimateLive()" hidden>Convert to invoice</button>
+          <button class="pill-outline" id="dv-accept" onclick="answerEstimateLive('accepted')" hidden>Client accepted</button>
+          <button class="textlink" id="dv-decline" onclick="answerEstimateLive('declined')" hidden>Client declined</button>
+          <button class="textlink" id="dv-writeoff" onclick="writeOffLive()" hidden>Write off the balance</button>
+          <button class="textlink danger-link" id="dv-void" onclick="voidLive()" hidden>Void this invoice</button>
           <button class="pill-outline" id="dv-pdf" onclick="shareDocPdf()">Share PDF</button>
           <button class="pill-outline" id="dv-receipt" onclick="shareReceiptPdf()" hidden>Payment receipt</button>
           <button class="pill-outline" id="dv-print" onclick="printDoc()">Print</button>
@@ -1760,7 +1773,7 @@
         <div class="field live-only"><label>Client mobile for texts (optional)</label><input id="draft-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(555) 010-2299"></div>
         <div class="field live-only"><label>Billing address (optional)</label><input id="draft-address" placeholder="123 Main St, City, State"></div>
         <div class="field live-only"><label>Payment terms</label><select id="draft-terms" onchange="pickTerms(this.value)"><option value="0">Due on receipt</option><option value="7">Net 7 (a week)</option><option value="14" selected>Net 14 (two weeks)</option><option value="30">Net 30</option><option value="45">Net 45</option><option value="60">Net 60</option><option value="90">Net 90</option><option value="">Pick a date</option></select></div>
-        <div class="field live-only"><label>Due date</label><input id="draft-due" type="date" onchange="document.getElementById('draft-terms').value = ''"></div>
+        <div class="field live-only"><label id="draft-due-label">Due date</label><input id="draft-due" type="date" onchange="document.getElementById('draft-terms').value = ''"></div>
         <div class="field"><label for="draft-discount">Discount (optional)</label><input id="draft-discount" inputmode="decimal" placeholder="10% or 25.00" oninput="applyDraftMath()"></div>
         <div class="field"><label>PO / reference number (optional)</label><input id="draft-po" placeholder="PO-1024"></div>
         <div id="draft-lines-list"></div>
@@ -2120,6 +2133,14 @@
         <button class="set-row" id="theme-row" onclick="toggleTheme()"><span class="name">Day and night mode</span><span class="switch" id="theme-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="theme-sub"></span></button>
         <button class="set-row" id="install-row" onclick="openInstallHelp()"><span class="name">Get the app</span><span class="sub">Add Simple Accountz to your Home Screen or desktop</span></button>
         <button class="set-row live-only" id="invite-row" onclick="shareInvite()"><span class="name">Invite a business</span><span class="sub" id="invite-sub">Share your link with someone who sends invoices</span></button>
+        <div class="card live-only" id="inv-defaults">
+          <h3>Invoice numbers and note</h3>
+          <div class="field"><label for="invd-prefix">Number starts with</label><input id="invd-prefix" maxlength="10" placeholder="INV-" autocapitalize="characters"></div>
+          <div class="field"><label for="invd-next">Next number</label><input id="invd-next" inputmode="numeric" placeholder="1001"></div>
+          <div class="field"><label for="invd-notes">Note printed on every new invoice (optional)</label><textarea id="invd-notes" rows="2" maxlength="500" placeholder="Payment is due within 14 days. Thank you!"></textarea></div>
+          <p class="note" id="invd-msg"></p>
+          <button class="pill small" onclick="saveInvDefaults()">Save</button>
+        </div>
         <button class="set-row" id="brand-row" onclick="toggleBrand()"><span class="name">&ldquo;Made with Simple Accountz&rdquo; on invoices</span><span class="switch" id="brand-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="brand-sub">On</span></button>
         <div id="offers-box" hidden></div>
         <button class="set-row live-only" id="share-row" onclick="toggleSharing()"><span class="name">Share device and usage info</span><span class="switch" id="share-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="share-sub">On</span></button>
@@ -2412,6 +2433,66 @@
           <button class="pill-outline" onclick="newCalendarEvent()">New event</button>
           <button class="pill" onclick="downloadCalendar()">Add all to calendar</button>
         </div>
+      </section>
+
+      <section class="screen no-tabs" id="credit">
+        <button class="back" onclick="show('home')">Back</button>
+        <div class="top"><h2 class="title">Credit health</h2></div>
+        <div class="card" id="cr-card"><span class="note" id="cr-kind">Credit readiness</span><strong id="cr-score">0 / 100</strong><p id="cr-label"></p><p class="note">This is not a credit score. Only a credit bureau can give you that. It is a reading of the habits lenders look at, worked out on this device from your own records.</p></div>
+        <div class="section-label">What it is made of</div>
+        <div id="cr-factors"></div>
+        <div id="cr-tips-wrap"><div class="section-label">What would help most</div><div id="cr-tips"></div></div>
+        <div class="section-label">Check your real credit score</div>
+        <div class="card" id="cr-real">
+          <p id="cr-real-text"></p>
+          <div id="cr-links"></div>
+        </div>
+        <p class="note">Checking your own credit does not lower it. Be careful of anyone who charges to fix or raise your credit: the free ways above are the real ones. Estimates, not financial advice.</p>
+      </section>
+
+      <section class="screen no-tabs" id="networth">
+        <button class="back" onclick="show('home')">Back</button>
+        <div class="top"><h2 class="title">Net worth and debt</h2></div>
+        <p class="note">What you own and what you owe, kept by you and worked out on this device. Update a balance whenever it changes.</p>
+        <div class="dash">
+          <div class="card"><span class="note">Net worth</span><strong id="nw-net">$0.00</strong><p id="nw-net-sub"></p></div>
+          <div class="card"><span class="note">Emergency fund</span><strong id="nw-fund">-</strong><p id="nw-fund-sub"></p></div>
+        </div>
+        <div class="section-label">Your accounts and debts</div>
+        <div id="nw-list"></div>
+        <div class="card">
+          <h3>Add one</h3>
+          <div class="field"><label for="nw-name">Name</label><input id="nw-name" maxlength="60" placeholder="Savings, car, Visa card"></div>
+          <div class="field"><label for="nw-kind">Is it</label><select id="nw-kind" onchange="nwKindChanged()"><option value="cash">Cash or savings</option><option value="asset">Something I own (car, home, investments)</option><option value="debt">A debt I owe</option></select></div>
+          <div class="field"><label for="nw-balance">Balance</label><input id="nw-balance" inputmode="decimal" placeholder="0.00"></div>
+          <div class="field" id="nw-apr-row" hidden><label for="nw-apr">Yearly interest rate (%)</label><input id="nw-apr" inputmode="decimal" placeholder="19.9"></div>
+          <div class="field" id="nw-limit-row" hidden><label for="nw-limit">Credit limit (for a card)</label><input id="nw-limit" inputmode="decimal" placeholder="0.00"></div>
+          <div class="field" id="nw-min-row" hidden><label for="nw-min">Smallest monthly payment</label><input id="nw-min" inputmode="decimal" placeholder="0.00"></div>
+          <p class="note" id="nw-msg"></p>
+          <button class="pill small" onclick="addNetItem()">Add</button>
+        </div>
+        <div id="nw-payoff-wrap">
+          <div class="section-label">Pay your debts off</div>
+          <div class="field"><label for="nw-extra">Extra you can pay each month</label><input id="nw-extra" inputmode="decimal" placeholder="0.00" oninput="renderPayoff()"></div>
+          <div id="nw-payoff"></div>
+        </div>
+        <p class="note">Estimates from the numbers you type, not financial advice. Simple Accountz never pays a debt or moves money.</p>
+      </section>
+
+      <section class="screen no-tabs" id="smart">
+        <button class="back" onclick="show('home')">Back</button>
+        <div class="top"><h2 class="title">Smart insights</h2></div>
+        <p class="note">Worked out on this device from your own transactions. Nothing here is sent anywhere.</p>
+        <div class="card" id="smart-health"><span class="note">Money health</span><strong id="smart-score">0</strong><p id="smart-label"></p><div id="smart-parts"></div></div>
+        <div class="dash">
+          <div class="card"><span class="note" id="smart-day-label">Safe to spend a day</span><strong id="smart-perday">-</strong><p id="smart-perday-sub"></p></div>
+          <div class="card"><span class="note">On pace to spend</span><strong id="smart-proj">$0.00</strong><p id="smart-proj-sub"></p></div>
+        </div>
+        <div id="smart-upcoming-wrap"><div class="section-label">Bills still to come this month</div><div id="smart-upcoming"></div></div>
+        <div id="smart-flags-wrap"><div class="section-label">Worth a look</div><div id="smart-flags"></div></div>
+        <div id="smart-trends-wrap"><div class="section-label">Where your money went (30 days)</div><div id="smart-trends"></div></div>
+        <div id="smart-subs-wrap"><div class="section-label">Subscriptions</div><div id="smart-subs"></div></div>
+        <p class="note">Forecasts use your own spending by weekday, your usual bills, and your usual income. They are estimates, not promises, and not financial advice.</p>
       </section>
 
       <section class="screen no-tabs" id="cashflow">
@@ -3012,6 +3093,7 @@
           <div class="grab"></div>
           <h2 class="title" style="margin-bottom:12px">New document</h2>
           <button class="choice preview-only" onclick="closeSheet(); show('editor-estimate')">Estimate<span>Quote a job. Unlimited on every plan.</span></button>
+          <button class="choice live-only" onclick="closeSheet(); openEstimateEditor()">Estimate<span>Quote a job. Turn it into an invoice once the client agrees.</span></button>
           <button class="choice" onclick="closeSheet(); openInvoiceEditor()">Invoice<span>Starts a draft. Send stays off until it is complete.</span></button>
           <button class="choice preview-only" onclick="closeSheet(); show('editor-draft')">Receipt<span>Record a payment you already took. This does not mark an old invoice paid.</span></button>
           <button class="choice" onclick="closeSheet(); beginInvoiceScan()">Scan invoice<span>Photograph a paper invoice. It stays a draft until you send it.</span></button>
@@ -3201,6 +3283,7 @@
     if (id === "platform" && !canSeePlatform()) return;
     const next = document.getElementById(id);
     if (!next || !next.classList.contains("screen")) return;
+    noteScreen(id);
     const was = document.querySelector(".screen.on");
     document.querySelectorAll(".screen").forEach(s => s.classList.remove("on"));
     next.classList.add("on");
@@ -5081,6 +5164,232 @@
   function backFromCashFlow() { show(cashBack || "home"); }
   function setCashSpan(weeks) { cashWeeks = [4, 13, 26].indexOf(Number(weeks)) !== -1 ? Number(weeks) : 13; renderCashFlow(); }
 
+  // ---- Credit health: a readiness reading from the books, plus ways to get the real score ----
+  function openOutside(url) { openPrintPage(url); }
+  function renderCredit() {
+    const el2 = (id) => document.getElementById(id);
+    if (!el2("cr-score")) return;
+    const r = SA.creditReadiness({ kind: accountKind, items: netItems(), docs, transactions, today: SA.LEDGER_TODAY, currency: businessCurrency });
+    el2("cr-kind").textContent = r.kind === "personal" ? "Personal credit readiness" : "Business credit readiness";
+    el2("cr-score").textContent = r.score + " / 100";
+    el2("cr-label").textContent = r.label;
+    const host = el2("cr-factors");
+    host.innerHTML = "";
+    r.factors.forEach((f) => {
+      const row = document.createElement("div");
+      row.className = "set-row";
+      row.innerHTML = '<span class="name"></span><span class="sub"></span>';
+      row.querySelector(".name").textContent = f.name + " \u00b7 " + f.points + "/" + f.max;
+      row.querySelector(".sub").textContent = f.note;
+      host.appendChild(row);
+    });
+    const tips = el2("cr-tips");
+    tips.innerHTML = "";
+    el2("cr-tips-wrap").hidden = !r.tips.length;
+    r.tips.forEach((t) => { const p = document.createElement("div"); p.className = "card"; p.textContent = t; tips.appendChild(p); });
+    const links = el2("cr-links");
+    links.innerHTML = "";
+    const us = countryCode === "US";
+    const list = us
+      ? (accountKind === "personal"
+        ? [["Free credit reports from all three bureaus", "https://www.annualcreditreport.com/"], ["Many banks and cards show a free score in their own app: look there first", ""]]
+        : [["Free personal credit reports (for you as the owner)", "https://www.annualcreditreport.com/"], ["Dun & Bradstreet business credit", "https://www.dnb.com/"], ["Experian business credit", "https://www.experian.com/business"], ["Equifax business credit", "https://www.equifax.com/business/"]])
+      : [["Ask your bank, or a credit bureau in your country, for your free credit report. Where you can see a score varies by country.", ""]];
+    el2("cr-real-text").textContent = us
+      ? "Simple Accountz does not pull your bureau score, and never asks for your Social Security number. The official free reports show what lenders see, and you can fix mistakes on them."
+      : "Simple Accountz does not pull bureau scores.";
+    list.forEach((pair) => {
+      if (!pair[1]) { const p = document.createElement("p"); p.className = "note"; p.textContent = pair[0]; links.appendChild(p); return; }
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "set-row";
+      b.innerHTML = '<span class="name"></span><span class="sub"></span>';
+      b.querySelector(".name").textContent = pair[0];
+      b.querySelector(".sub").textContent = pair[1].replace(/^https:\/\//, "").replace(/\/$/, "");
+      b.onclick = () => openOutside(pair[1]);
+      links.appendChild(b);
+    });
+  }
+
+  // ---- Net worth and debt payoff (personal first, open to everyone) ----
+  function netItems() { return budgetNow().items || []; }
+  function nwKindChanged() {
+    const debt = document.getElementById("nw-kind").value === "debt";
+    document.getElementById("nw-apr-row").hidden = !debt;
+    document.getElementById("nw-min-row").hidden = !debt;
+    document.getElementById("nw-limit-row").hidden = !debt;
+  }
+  function addNetItem() {
+    const note = document.getElementById("nw-msg");
+    const name = document.getElementById("nw-name").value.trim();
+    const kind = document.getElementById("nw-kind").value;
+    const raw = document.getElementById("nw-balance").value.trim();
+    const balance = raw === "0" || raw === "0.00" ? 0 : moneyIn(raw);
+    if (!name || (!balance && !/^0(\.0+)?$/.test(raw))) { note.textContent = "Give it a name and a balance."; return; }
+    if (netItems().length >= 40) { note.textContent = "That is the most you can keep here (40)."; return; }
+    const aprText = document.getElementById("nw-apr").value.trim();
+    const apr = kind === "debt" && aprText ? Math.round(Number(aprText.replace(",", ".")) * 100) : 0;
+    if (kind === "debt" && aprText && !(Number.isFinite(apr) && apr >= 0 && apr <= 10000)) { note.textContent = "The yearly rate should be a number from 0 to 100."; return; }
+    const item = { id: "nw-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name, kind, balanceMinor: balance, aprBps: apr, minMinor: kind === "debt" ? moneyIn(document.getElementById("nw-min").value) : 0, limitMinor: kind === "debt" ? moneyIn(document.getElementById("nw-limit").value) : 0 };
+    const next = budgetNow();
+    setBudget({ limits: next.limits, goals: next.goals, items: netItems().concat([item]) }, name + " added.");
+    ["nw-name", "nw-balance", "nw-apr", "nw-min", "nw-limit"].forEach((id) => { document.getElementById(id).value = ""; });
+    note.textContent = "";
+    renderNetWorth();
+  }
+  function updateNetItem(id, text) {
+    const raw = String(text || "").trim();
+    const balance = /^0(\.0+)?$/.test(raw) ? 0 : moneyIn(raw);
+    if (!balance && !/^0(\.0+)?$/.test(raw)) { showPull("Enter the new balance."); return; }
+    const next = budgetNow();
+    setBudget({ limits: next.limits, goals: next.goals, items: netItems().map((i) => (i.id === id ? Object.assign({}, i, { balanceMinor: balance }) : i)) }, "Balance updated.");
+    renderNetWorth();
+  }
+  function removeNetItem(id) {
+    const next = budgetNow();
+    setBudget({ limits: next.limits, goals: next.goals, items: netItems().filter((i) => i.id !== id) }, "Removed.");
+    renderNetWorth();
+  }
+  function renderNetWorth() {
+    const el2 = (id) => document.getElementById(id);
+    if (!el2("nw-list")) return;
+    const money = (minor) => SA.formatMoney(minor, businessCurrency);
+    const items = netItems();
+    const t = SA.netWorth(items);
+    el2("nw-net").textContent = (t.netMinor < 0 ? "\u2212" : "") + money(Math.abs(t.netMinor));
+    el2("nw-net").classList.toggle("neg", t.netMinor < 0);
+    el2("nw-net-sub").textContent = money(t.assetsMinor) + " owned, " + money(t.debtsMinor) + " owed";
+    const spend = SA.smartMoney(transactions, SA.LEDGER_TODAY, businessCurrency, accountKind, budgetNow()).trends.last30Minor;
+    const fund = SA.emergencyFund(items, spend);
+    el2("nw-fund").textContent = fund.months == null ? "-" : fund.months + " mo";
+    el2("nw-fund-sub").textContent = fund.months == null ? "Add cash and some spending to see this." : fund.shortMinor ? money(fund.shortMinor) + " more reaches 3 months of spending" : "Covers 3 months of spending or more";
+    const list = el2("nw-list");
+    list.innerHTML = "";
+    if (!items.length) { const empty = document.createElement("p"); empty.className = "note"; empty.textContent = "Nothing here yet. Add your savings, what you own, and what you owe."; list.appendChild(empty); }
+    items.forEach((i) => {
+      const row = document.createElement("div");
+      row.className = "set-row";
+      row.innerHTML = '<span class="name"></span><span class="sub"></span><span class="row"><input class="nw-in" inputmode="decimal" aria-label="New balance"><button type="button" class="pill-outline small nw-save">Update</button><button type="button" class="pill-outline small nw-del">Remove</button></span>';
+      row.querySelector(".name").textContent = i.name + " \u00b7 " + (i.kind === "debt" ? "\u2212" : "") + money(i.balanceMinor);
+      row.querySelector(".sub").textContent = i.kind === "debt" ? "Debt" + (i.aprBps ? " \u00b7 " + (i.aprBps / 100) + "% a year" : "") + (i.minMinor ? " \u00b7 pays at least " + money(i.minMinor) : "") + (i.limitMinor ? " \u00b7 " + Math.round(i.balanceMinor / i.limitMinor * 100) + "% of " + money(i.limitMinor) + " limit" : "") : (i.kind === "cash" ? "Cash or savings" : "Something you own");
+      row.querySelector(".nw-save").onclick = () => updateNetItem(i.id, row.querySelector(".nw-in").value);
+      row.querySelector(".nw-del").onclick = () => removeNetItem(i.id);
+      list.appendChild(row);
+    });
+    renderPayoff();
+  }
+  function renderPayoff() {
+    const el2 = (id) => document.getElementById(id);
+    if (!el2("nw-payoff")) return;
+    const money = (minor) => SA.formatMoney(minor, businessCurrency);
+    const debts = netItems().filter((i) => i.kind === "debt" && i.balanceMinor > 0);
+    el2("nw-payoff-wrap").hidden = !debts.length;
+    const host = el2("nw-payoff");
+    host.innerHTML = "";
+    if (!debts.length) return;
+    const extra = moneyIn(el2("nw-extra").value);
+    const said = (months) => (months == null ? "Never at these payments" : months === 0 ? "Done" : months < 12 ? months + " month" + (months === 1 ? "" : "s") : Math.floor(months / 12) + " yr" + (months % 12 ? " " + (months % 12) + " mo" : ""));
+    [["avalanche", "Highest rate first (least interest)"], ["snowball", "Smallest balance first (quick wins)"]].forEach((pair) => {
+      const r = SA.debtPayoff(netItems(), extra, pair[0]);
+      const card = document.createElement("div");
+      card.className = "card";
+      card.innerHTML = "<b></b><p></p>";
+      card.querySelector("b").textContent = pair[1] + ": " + said(r.months);
+      card.querySelector("p").textContent = r.months == null ? "The minimum payments do not cover the interest. Add an extra amount." : "About " + money(r.interestMinor) + " in interest. Paid off in this order: " + r.order.join(", ") + ".";
+      host.appendChild(card);
+    });
+  }
+
+  function renderSmart() {
+    const el2 = (id) => document.getElementById(id);
+    if (!el2("smart-score")) return;
+    const money = (minor) => SA.formatMoney(minor, businessCurrency);
+    const r = SA.smartMoney(transactions, SA.LEDGER_TODAY, businessCurrency, accountKind, budgetNow());
+    el2("smart-score").textContent = String(r.health.score) + " / 100";
+    el2("smart-label").textContent = r.health.label;
+    const parts = el2("smart-parts");
+    parts.innerHTML = "";
+    r.health.parts.forEach((p) => {
+      const row = document.createElement("div");
+      row.className = "set-row";
+      row.innerHTML = '<span class="name"></span><span class="sub"></span>';
+      row.querySelector(".name").textContent = p.name + " \u00b7 " + p.points + "/" + p.max;
+      row.querySelector(".sub").textContent = p.note;
+      parts.appendChild(row);
+    });
+    const f = r.forecast;
+    el2("smart-perday").textContent = f.perDayMinor == null ? "-" : money(f.perDayMinor);
+    el2("smart-perday-sub").textContent = f.perDayMinor == null ? "Add your income to see this." : "After bills, for the last " + f.daysLeft + " day" + (f.daysLeft === 1 ? "" : "s") + " of the month";
+    el2("smart-proj").textContent = money(f.projectedMinor);
+    el2("smart-proj-sub").textContent = money(f.spentMinor) + " so far" + (f.confidence === "low" ? " \u00b7 rough, little history yet" : " \u00b7 likely " + money(f.lowMinor) + " to " + money(f.highMinor));
+    if (f.perDayMinor != null && !f.incomeSteady) el2("smart-perday-sub").textContent += " \u00b7 planned on your lowest recent month, as your pay varies";
+    const up = el2("smart-upcoming");
+    up.innerHTML = "";
+    el2("smart-upcoming-wrap").hidden = !f.upcoming.length;
+    f.upcoming.forEach((b) => {
+      const row = document.createElement("div");
+      row.className = "set-row";
+      row.innerHTML = '<span class="name"></span><span class="sub"></span>';
+      row.querySelector(".name").textContent = b.name + " \u00b7 " + money(b.amountMinor);
+      row.querySelector(".sub").textContent = "Usually " + shortDate(b.date);
+      up.appendChild(row);
+    });
+    const flags = el2("smart-flags");
+    flags.innerHTML = "";
+    const add = (title, detail) => {
+      const row = document.createElement("div");
+      row.className = "card";
+      row.innerHTML = "<b></b><p></p>";
+      row.querySelector("b").textContent = title;
+      row.querySelector("p").textContent = detail;
+      flags.appendChild(row);
+    };
+    r.unusual.forEach((u) => add(u.name + " charged " + money(u.amountMinor), "That is far above the " + money(u.usualMinor) + " it usually is. " + shortDate(u.date) + "."));
+    r.duplicates.forEach((d) => add("Possible double charge at " + d.name, money(d.amountMinor) + " twice, on " + shortDate(d.dates[0]) + (d.dates[1] !== d.dates[0] ? " and " + shortDate(d.dates[1]) : "") + "."));
+    r.priceChanges.forEach((c) => add(c.name + " went up", "From " + money(c.fromMinor) + " to " + money(c.toMinor) + " a month, about " + money((c.toMinor - c.fromMinor) * 12) + " more a year."));
+    el2("smart-flags-wrap").hidden = !flags.children.length;
+    const trends = el2("smart-trends");
+    trends.innerHTML = "";
+    el2("smart-trends-wrap").hidden = !r.trends.categories.length;
+    r.trends.categories.forEach((c) => {
+      const row = document.createElement("div");
+      row.className = "set-row";
+      row.innerHTML = '<span class="name"></span><span class="sub"></span>';
+      row.querySelector(".name").textContent = c.name + " · " + money(c.minor);
+      row.querySelector(".sub").textContent = c.changePct == null ? "New this month" : (c.changePct === 0 ? "Same as the 30 days before" : Math.abs(c.changePct) + "% " + (c.changePct > 0 ? "more" : "less") + " than the 30 days before");
+      trends.appendChild(row);
+    });
+    if (r.trends.merchants.length) {
+      const top = document.createElement("p");
+      top.className = "note";
+      top.textContent = "Most spent at: " + r.trends.merchants.map((m) => m.name + " " + money(m.minor)).join(", ") + ".";
+      trends.appendChild(top);
+    }
+    if (r.trends.roundUpMinor > 0) {
+      const wins = document.createElement("p");
+      wins.className = "note";
+      wins.textContent = "Rounding every purchase up to the next whole amount would have set aside " + money(r.trends.roundUpMinor) + " in the last 30 days. " + r.trends.noSpendDays + " of " + r.trends.trackedDays + " days had no spending at all.";
+      trends.appendChild(wins);
+    }
+    const subs = el2("smart-subs");
+    subs.innerHTML = "";
+    el2("smart-subs-wrap").hidden = !r.subscriptions.length;
+    r.subscriptions.forEach((s) => {
+      const row = document.createElement("div");
+      row.className = "set-row";
+      row.innerHTML = '<span class="name"></span><span class="sub"></span>';
+      row.querySelector(".name").textContent = s.name + " \u00b7 " + money(s.monthlyMinor) + "/mo";
+      row.querySelector(".sub").textContent = money(s.yearlyMinor) + " a year";
+      subs.appendChild(row);
+    });
+    if (r.subscriptions.length) {
+      const total = document.createElement("p");
+      total.className = "note";
+      total.textContent = "Together that is " + money(r.subscriptionsYearlyMinor) + " a year.";
+      subs.appendChild(total);
+    }
+  }
+
   function renderCashFlow() {
     const el2 = (id) => document.getElementById(id);
     if (!el2("cash-weeks")) return;
@@ -5145,6 +5454,14 @@
     const money = (minor) => SA.formatMoney(minor, businessCurrency);
     const put = (id, text) => { const node = document.getElementById(id); if (node) node.textContent = text; };
     const f = SA.cashFlowWeeks(docs, transactions, SA.LEDGER_TODAY, 13, businessCurrency, accountKind);
+    try {
+      const smart = SA.smartMoney(transactions, SA.LEDGER_TODAY, businessCurrency, accountKind, budgetNow());
+      ["card-smart", "pcard-smart"].forEach((id) => put(id, String(smart.health.score) + " / 100"));
+      ["card-credit", "pcard-credit"].forEach((id) => put(id, SA.creditReadiness({ kind: accountKind, items: netItems(), docs, transactions, today: SA.LEDGER_TODAY, currency: businessCurrency }).score + " / 100"));
+      const nw = SA.netWorth(budgetNow().items);
+      put("pcard-networth", nw.count ? (nw.netMinor < 0 ? "\u2212" : "") + money(Math.abs(nw.netMinor)) : "Set up");
+      ["card-smart-sub", "pcard-smart-sub"].forEach((id) => put(id, smart.health.label + (smart.unusual.length + smart.duplicates.length + smart.priceChanges.length ? " · " + (smart.unusual.length + smart.duplicates.length + smart.priceChanges.length) + " to look at" : "")));
+    } catch (error) {}
     ["card-forecast", "pcard-forecast"].forEach((id) => put(id, (f.netMinor < 0 ? "−" : "") + money(Math.abs(f.netMinor))));
     ["card-forecast-sub", "pcard-forecast-sub"].forEach((id) => put(id, f.low ? "Tight the week of " + shortDate(f.low.start) : "Net, next 13 weeks"));
     const safe = SA.safeToSpend(bookState());
@@ -6750,7 +7067,7 @@
   function budgetNow() { return budgets[accountKind] || SA.cleanBudget(null); }
 
   function setBudget(next, message) {
-    budgets = Object.assign({}, budgets, { [accountKind]: SA.cleanBudget(next) });
+    budgets = Object.assign({}, budgets, { [accountKind]: SA.cleanBudget(Object.assign({ items: netItems() }, next)) });
     renderAll();
     if (message) showPull(message);
   }
@@ -8281,6 +8598,39 @@
   // Where the business is (country, and state or province), whether it is registered to charge
   // tax, and whether the line is a service or goods decide the rate. Typing a rate overrides it.
   const TAX_KEY = "simpleaccountz.tax.v1";
+  // Invoice numbering and the note printed on new invoices: kept on this device.
+  const INVD_KEY = "simpleaccountz.invdefaults";
+  function loadInvDefaults() {
+    let raw = {};
+    try { raw = JSON.parse(localStorage.getItem(INVD_KEY) || "{}") || {}; } catch (error) { raw = {}; }
+    const numbering = SA.cleanNumbering(raw);
+    return { prefix: numbering.prefix, start: numbering.start, notes: String(raw.notes || "").slice(0, 500) };
+  }
+  let invDefaults = loadInvDefaults();
+  SA.setInvoiceNumbering(invDefaults);
+  function renderInvDefaults() {
+    const prefix = document.getElementById("invd-prefix");
+    if (!prefix || document.activeElement === prefix) return;
+    setField("invd-prefix", invDefaults.prefix);
+    setField("invd-notes", invDefaults.notes);
+    const top = SA.nextInvoiceNumber(docs);
+    setField("invd-next", top.slice(invDefaults.prefix.length));
+  }
+  function saveInvDefaults() {
+    const msg = document.getElementById("invd-msg");
+    const prefixText = document.getElementById("invd-prefix").value.trim() || "INV-";
+    if (!/^[A-Za-z0-9-]{1,10}$/.test(prefixText)) { msg.textContent = "The start can be up to 10 letters, numbers, or dashes, like INV- or 2026-."; return; }
+    const nextText = document.getElementById("invd-next").value.trim() || "1001";
+    if (!/^\d{1,9}$/.test(nextText) || Number(nextText) < 1) { msg.textContent = "Use a whole number for the next number, like 1001."; return; }
+    const notes = document.getElementById("invd-notes").value.trim().slice(0, 500);
+    SA.setInvoiceNumbering({ prefix: prefixText, start: Number(nextText) });
+    const clash = docs.some((d) => d.type === "invoice" && d.number === prefixText + Number(nextText));
+    invDefaults = { prefix: prefixText, start: Number(nextText), notes };
+    try { localStorage.setItem(INVD_KEY, JSON.stringify(invDefaults)); } catch (error) {}
+    msg.textContent = (clash ? "That number is already used, so the next invoice will be " + SA.nextInvoiceNumber(docs) + ". " : "") + "Saved. The next invoice will be " + SA.nextInvoiceNumber(docs) + ".";
+    renderInvDefaults();
+  }
+
   let taxSettings = loadTaxSettings();
   let draftKind = SA.industryOf(industryId).kind;
   let draftTaxManual = false;
@@ -10174,8 +10524,8 @@
     const [invHost, recHost, scans, list] = hosts;
     const none = (host, text) => { const p = document.createElement("p"); p.className = "note"; p.textContent = text; host.appendChild(p); };
     const newest = (a, b) => String(b.created || b.date || "").localeCompare(String(a.created || a.date || ""));
-    const invoices = docs.filter((d) => d.type === "invoice" && !d.scan).slice().sort(newest);
-    if (!invoices.length) none(invHost, "No invoices yet. Every invoice you make is saved here.");
+    const invoices = docs.filter((d) => (d.type === "invoice" || d.type === "estimate") && !d.scan).slice().sort(newest);
+    if (!invoices.length) none(invHost, "No invoices or estimates yet. Every one you make is saved here.");
     invoices.forEach((d) => savedRow(invHost, (d.number || "Draft") + " \u00b7 " + (d.name || ""), SA.formatMoney(d.totalMinor != null ? d.totalMinor : SA.balanceOf(d), d.currency), (d.display || d.stored || "") + (d.created ? " \u00b7 " + shortDate(d.created) : ""),
       () => openDoc(d.id), () => { viewingDocId = d.id; deleteDraftLive(); show("files"); }, d.number || "this invoice"));
     const receipts = transactions.filter((t) => t.kind === "out" && t.receiptPhoto).slice().sort(newest);
@@ -10434,7 +10784,7 @@
       navigator.serviceWorker.addEventListener("controllerchange", () => {
         if (!hadController || DEMO || appUpdateState === "reloaded") return;
         appUpdateState = "reloaded";
-        location.reload();
+        reloadWhenIdle();
       });
       navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
     }
@@ -10452,6 +10802,7 @@
       return;
     }
     offerInstall();
+    startAutoRefresh();
     countSession();
     setTimeout(() => helloStats(false), 4000);
     setTimeout(loadOffers, 2500);
@@ -10500,6 +10851,35 @@
       loadBanks().then(() => { if (bankPending()) finishBank(false); else syncBanks(false); });
     });
     adoptAppUpdate();
+  }
+
+  // The new copy is loaded the moment nobody is typing, so an update never eats a half-written invoice.
+  // Busy means a field with text has focus, or an invoice, estimate, or expense is open for editing.
+  function reloadWhenIdle() {
+    const el = document.activeElement;
+    const typing = el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !/^(checkbox|radio|button)$/.test(el.type || "") && String(el.value || "").length > 0;
+    const on = document.querySelector(".screen.on");
+    const editing = on && /^(editor|editor-draft|editor-estimate|expense|invoice-review)$/.test(on.id);
+    if (typing || editing) {
+      // Still busy after ten minutes: keep this copy running; the new one loads next time the app opens.
+      if ((reloadWhenIdle.tries = (reloadWhenIdle.tries || 0) + 1) < 120) setTimeout(reloadWhenIdle, 5000);
+      return;
+    }
+    location.reload();
+  }
+
+  // While the app is open it keeps itself current without anyone pulling to refresh: the books from
+  // your other devices and the bank are read every couple of minutes, a newer copy of the app every
+  // five, and the screen redraws when anything changed. Nothing runs while the screen is hidden.
+  let autoTicks = 0;
+  function startAutoRefresh() {
+    setInterval(() => {
+      if (document.visibilityState !== "visible" || navigator.onLine === false || !sync.signedIn) return;
+      autoTicks += 1;
+      syncNow(false);
+      if (autoTicks % 2 === 0 && !bankPending()) syncBanks(false);
+      if (autoTicks % 5 === 0) { adoptAppUpdate(); SA.LEDGER_TODAY = SA.todayIso(); }
+    }, 60 * 1000);
   }
 
   // A newer copy of the app takes over when this page is opened again. The first
@@ -10836,7 +11216,7 @@
   // most), so they arrive even when the app is closed: new bank transactions and balances, overdue
   // invoices, and what the assistant did.
   const NOTIFY_ASK_KEY = "simpleaccountz.notifyask.v1";
-  const UPDATE_FREQ = { instant: "As it happens (checked every hour)", daily: "Once a day", weekly: "Once a week (Mondays)" };
+  const UPDATE_FREQ = { instant: "As it happens (within minutes)", daily: "Once a day", weekly: "Once a week (Mondays)" };
   let updatesFreq = "daily";
 
   async function loadNotifyPrefs() {
@@ -10853,7 +11233,7 @@
 
   function openUpdates() {
     if (!sync.signedIn) { showPull("Sign in to get updates by email and on all your devices."); show("account"); return; }
-    const n = notifyPrefs && (notifyPrefs.push || notifyPrefs.email) ? notifyPrefs : { push: true, email: true, frequency: "daily", hour: 8 };
+    const n = notifyPrefs && (notifyPrefs.push || notifyPrefs.email) ? notifyPrefs : { push: true, email: true, frequency: "instant", hour: 8 };
     document.getElementById("upd-push").checked = !!n.push;
     document.getElementById("upd-email").checked = !!n.email;
     const hour = document.getElementById("upd-hour");
@@ -10866,7 +11246,7 @@
       }
     }
     hour.value = String(n.hour == null ? 8 : n.hour);
-    pickUpdateFreq(n.frequency || "daily");
+    pickUpdateFreq(n.frequency || "instant");
     document.getElementById("updates-ask").hidden = false;
   }
 
@@ -12418,6 +12798,38 @@
     try { localStorage.setItem(SESSIONS_KEY, String((Number(localStorage.getItem(SESSIONS_KEY)) || 0) + 1)); } catch (error) {}
   }
 
+  // How the app is used and how it behaves on this device, kept here as plain counts: which screens are
+  // opened, how fast the app opened, and how many errors it hit. Only sent while sharing is on.
+  const SCREENS_KEY = "simpleaccountz.screens";
+  const ERRORS_KEY = "simpleaccountz.errors";
+  function noteScreen(id) {
+    try {
+      if (!LIVE || !sharingOn() || !/^[a-z0-9-]{2,24}$/.test(String(id))) return;
+      const map = JSON.parse(localStorage.getItem(SCREENS_KEY) || "{}") || {};
+      if (!(id in map) && Object.keys(map).length >= 60) return;
+      map[id] = Math.min(1000000, (Number(map[id]) || 0) + 1);
+      localStorage.setItem(SCREENS_KEY, JSON.stringify(map));
+    } catch (error) {}
+  }
+  function screenUse() {
+    try {
+      const map = JSON.parse(localStorage.getItem(SCREENS_KEY) || "{}") || {};
+      const out = {};
+      Object.keys(map).sort((a, b) => map[b] - map[a]).slice(0, 40).forEach((k) => { out[k] = map[k]; });
+      return out;
+    } catch (error) { return {}; }
+  }
+  function errorCount() { try { return Number(localStorage.getItem(ERRORS_KEY)) || 0; } catch (error) { return 0; } }
+  window.addEventListener("error", () => { try { if (sharingOn()) localStorage.setItem(ERRORS_KEY, String(Math.min(1000000, errorCount() + 1))); } catch (error) {} });
+  function loadSpeed() {
+    try {
+      const nav = performance.getEntriesByType("navigation")[0];
+      const ms = nav ? (nav.domContentLoadedEventEnd || nav.duration) : 0;
+      if (!ms) return "";
+      return ms < 1000 ? "fast" : ms < 2500 ? "ok" : ms < 5000 ? "slow" : "very-slow";
+    } catch (error) { return ""; }
+  }
+
   async function helloStats(force) {
     if (!LIVE || !sharingOn() || gpcOn()) return;
     let last = 0;
@@ -12431,7 +12843,8 @@
       signedIn: !!sync.signedIn, lang: docLang(), country: countryCode, currency: businessCurrency, kind: accountKind, plan: currentTier(), source: firstSource(),
       dark: !!(window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches), touch: navigator.maxTouchPoints > 0,
       cores: navigator.hardwareConcurrency || 0, memory: navigator.deviceMemory || 0, net: conn.effectiveType || "",
-      counts: Object.assign(usageCounts(), { people: SA.cleanPayPeople(payPeople).filter((p) => !p.removed).length, payRuns: payRuns.length, jobs: jobs.length, sessions })
+      dpr: window.devicePixelRatio || 1, reduced: !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches), speed: loadSpeed(), screens: screenUse(),
+      counts: Object.assign(usageCounts(), { banks: (bankState.items || []).length, estimates: docs.filter((d) => d.type === "estimate").length, errors: errorCount() }, { people: SA.cleanPayPeople(payPeople).filter((p) => !p.removed).length, payRuns: payRuns.length, jobs: jobs.length, sessions })
     });
     try { await fetch(HELPERS_URL + "stats/hello", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) }); } catch (error) {}
   }
@@ -12495,6 +12908,7 @@
 
   function renderEarnRows() {
     renderThemeRow();
+    renderInvDefaults();
     const installRow = document.getElementById("install-row");
     if (installRow) installRow.hidden = !installKind();
     const sw = document.getElementById("brand-switch");
@@ -12626,6 +13040,10 @@
     bars("Business or personal", s.kind, (k) => (k === "personal" ? "Personal" : "Business"));
     bars("Screen size", s.screen);
     bars("Connection", s.net);
+    bars("Screen sharpness", s.dpr);
+    bars("How fast the app opens", s.speed, (k) => ({ fast: "Under 1 second", ok: "1 to 2.5 seconds", slow: "2.5 to 5 seconds", "very-slow": "Over 5 seconds" })[k] || k);
+    bars("Screens people open", s.screens);
+    tiles([[String(s.reduced || 0), "devices that reduce motion"], [String(t.banks || 0), "linked banks and cards"], [String(t.estimates || 0), "estimates"], [String(t.errors || 0), "errors the app hit"]]);
 
     const sp = s.support || {};
     label("Support");
@@ -13154,7 +13572,9 @@
   function openInvoiceEditor() {
     editorGigId = "";
     editingInvoiceId = null;
-    { const t = document.querySelector("#editor-draft .top .title"); if (t) t.textContent = "Invoice"; }
+    editorKind = "invoice";
+    applyEditorKind();
+    setField("draft-notes", invDefaults.notes);
     fillItemPicker();
     if (LIVE) {
       document.getElementById("draft-client").value = "";
@@ -13177,6 +13597,78 @@
 
   // Set while a draft that is already saved is being changed (null for a new invoice).
   let editingInvoiceId = null;
+  // "invoice" or "estimate": what the editor is making.
+  let editorKind = "invoice";
+
+  function applyEditorKind() {
+    const est = editorKind === "estimate";
+    const title = document.querySelector("#editor-draft .top .title");
+    if (title) title.textContent = est ? "Estimate" : "Invoice";
+    const label = document.getElementById("draft-due-label");
+    if (label) label.textContent = est ? "Valid until" : "Due date";
+    const terms = document.getElementById("draft-terms");
+    if (terms && terms.closest(".field")) terms.closest(".field").hidden = est;
+    const save = document.querySelector("#editor-draft .sticky .pill.live-only");
+    if (save) save.textContent = est ? "Save estimate" : "Save invoice";
+  }
+
+  function openEstimateEditor() {
+    openInvoiceEditor();
+    editorKind = "estimate";
+    applyEditorKind();
+    setField("draft-due", SA.shiftDate(SA.LEDGER_TODAY, 30));
+  }
+
+  function answerEstimateLive(answer) {
+    const doc = docs.find((item) => item.id === viewingDocId);
+    if (!doc) return;
+    const result = SA.respondEstimate(docs, doc.id, answer, SA.LEDGER_TODAY);
+    if (!result.ok) { showPull("Send the estimate first."); return; }
+    docs = result.docs;
+    logActivity([SA.activityEntry("sent", (doc.number || "An estimate") + " for " + doc.name + " was " + answer + ".", null, { docId: doc.id })]);
+    renderAll();
+    openDoc(doc.id);
+    showPull((doc.number || "Estimate") + " marked " + answer + ".");
+  }
+
+  function convertEstimateLive() {
+    const doc = docs.find((item) => item.id === viewingDocId);
+    if (!doc) return;
+    const result = SA.convertEstimate(docs, doc.id, SA.LEDGER_TODAY);
+    if (!result.ok) { showPull(result.error === "already" ? "This estimate is already an invoice." : result.error === "not_sent" ? "Send the estimate first." : "This estimate cannot be turned into an invoice."); return; }
+    docs = result.docs;
+    logActivity([SA.activityEntry("sent", (doc.number || "An estimate") + " for " + doc.name + " became invoice " + result.invoice.number + ".", null, { docId: result.invoice.id })]);
+    renderAll();
+    openDoc(result.invoice.id);
+    showPull("Invoice " + result.invoice.number + " is ready as a draft. Edit it if needed, then send.");
+  }
+
+  function voidLive() {
+    const doc = docs.find((item) => item.id === viewingDocId);
+    if (!doc) return;
+    if (!window.confirm("Void " + (doc.number || "this invoice") + "? It stays on record marked Void, is no longer owed, and its number is not reused. This cannot be undone.")) return;
+    const result = SA.voidInvoice(docs, doc.id, SA.LEDGER_TODAY);
+    if (!result.ok) { showPull(result.error === "has_payments" ? "Record a refund for the money paid first, then void it." : "This invoice cannot be voided."); return; }
+    docs = result.docs;
+    logActivity([SA.activityEntry("sent", (doc.number || "An invoice") + " for " + doc.name + " was voided.", null, { docId: doc.id })]);
+    renderAll();
+    openDoc(doc.id);
+    showPull((doc.number || "Invoice") + " is void.");
+  }
+
+  function writeOffLive() {
+    const doc = docs.find((item) => item.id === viewingDocId);
+    if (!doc) return;
+    const owed = SA.formatMoney(SA.balanceOf(doc), doc.currency);
+    if (!window.confirm("Write off " + owed + " that " + doc.name + " still owes on " + (doc.number || "this invoice") + "? Money already paid stays as income. This cannot be undone.")) return;
+    const result = SA.writeOffInvoice(docs, doc.id, SA.LEDGER_TODAY);
+    if (!result.ok) { showPull("Only an invoice that is still owed can be written off."); return; }
+    docs = result.docs;
+    logActivity([SA.activityEntry("paid", owed + " on " + (doc.number || "an invoice") + " for " + doc.name + " was written off.", null, { docId: doc.id })]);
+    renderAll();
+    openDoc(doc.id);
+    showPull(owed + " written off.");
+  }
 
   function duplicateDoc() {
     const doc = docs.find((item) => item.id === viewingDocId);
@@ -13194,6 +13686,8 @@
     if (!doc || !SA.canEditInvoice(doc)) { showPull("This invoice was sent, so it is final."); return; }
     openInvoiceEditor();
     editingInvoiceId = doc.id;
+    editorKind = doc.type === "estimate" ? "estimate" : "invoice";
+    applyEditorKind();
     const exp = curExponent(doc.currency);
     setField("draft-client", doc.name);
     setField("draft-email", doc.email);
@@ -13248,6 +13742,7 @@
       taxName: SA.taxName(countryCode, "en"),
       jobId: (document.getElementById("draft-job") || {}).value || "",
       due: document.getElementById("draft-due").value,
+      kind: editorKind,
       currency: businessCurrency
     };
     const editing = editingInvoiceId;
@@ -13263,7 +13758,8 @@
     docs = result.docs;
     if (!editing) linkBookingInvoice(result.doc);
     editingInvoiceId = null;
-    document.querySelector("#editor-draft .top .title").textContent = "Invoice";
+    editorKind = "invoice";
+    applyEditorKind();
     resetDraftLines();
     renderAll();
     openDoc(result.doc.id);
@@ -13276,24 +13772,25 @@
     payLinkFor(doc);
     if (!doc) { show("documents"); return; }
     viewingDocId = id;
-    document.getElementById("dv-title").textContent = doc.number || "Invoice";
+    const isEst = doc.type === "estimate";
+    document.getElementById("dv-title").textContent = doc.number || (isEst ? "Estimate" : "Invoice");
     const chip = document.getElementById("dv-chip");
     chip.className = "chip " + doc.chip;
     chip.textContent = doc.display;
     const view = SA.invoiceView(doc, bizName(), SA.taxName(countryCode, "en"), "en", "en-US");
     document.getElementById("dv-biz").textContent = bizName().toUpperCase();
-    document.getElementById("dv-meta").textContent = ["Invoice " + (doc.number || ""), doc.poNumber ? "PO " + doc.poNumber : ""].filter(Boolean).join(" · ");
+    document.getElementById("dv-meta").textContent = [(isEst ? "Estimate " : "Invoice ") + (doc.number || ""), doc.poNumber ? "PO " + doc.poNumber : ""].filter(Boolean).join(" · ");
     const balanceNode = document.getElementById("dv-balance");
     if (balanceNode) balanceNode.innerHTML = "";
     if (balanceNode) {
       const small = document.createElement("small");
-      small.textContent = "Balance due";
+      small.textContent = isEst ? "Estimate total" : "Balance due";
       balanceNode.appendChild(small);
       balanceNode.appendChild(document.createTextNode(view.balance));
     }
     document.getElementById("dv-to").textContent = ["Bill to", doc.name, doc.address, doc.email, SA.formatPhone(doc.phone)].filter(Boolean).join("\n");
     const facts = document.getElementById("dv-facts");
-    if (facts) facts.textContent = [doc.currency || "", view.terms, doc.created ? "Issued " + shortDate(doc.created) : "", doc.due ? "Due " + shortDate(doc.due) : ""].filter(Boolean).join(" · ");
+    if (facts) facts.textContent = [doc.currency || "", view.terms, doc.created ? "Issued " + shortDate(doc.created) : "", doc.due ? (isEst ? "Valid until " : "Due ") + shortDate(doc.due) : ""].filter(Boolean).join(" · ");
     const notesNode = document.getElementById("dv-notes");
     if (notesNode) { notesNode.textContent = doc.notes || ""; notesNode.hidden = !doc.notes; }
     renderBreakdown(document.getElementById("dv-lines"), doc, { tax: SA.taxName(countryCode, "en"), subtotal: "Subtotal", discount: "Discount", shipping: "Shipping", total: "Total", paid: "Paid", balance: "Balance due" });
@@ -13309,10 +13806,26 @@
     document.getElementById("dv-receipt").hidden = !(rcpt.ok && rcpt.paidMinor > 0) || draft;
     document.getElementById("dv-delete").hidden = false;
     document.getElementById("dv-edit").hidden = !SA.canEditInvoice(doc);
+    document.getElementById("dv-edit").textContent = isEst ? "Edit estimate" : "Edit invoice";
+    const finished = doc.stored === "void" || doc.stored === "written_off";
+    const voidable = !isEst && !draft && !finished && rcpt0.ok && rcpt0.paidMinor - rcpt0.refundedMinor <= 0 && Array.isArray(doc.lines) && doc.lines.length > 0;
+    document.getElementById("dv-void").hidden = !voidable;
+    document.getElementById("dv-writeoff").hidden = !(open && !draft);
     document.getElementById("dv-copy").hidden = !(doc.type === "invoice" && Array.isArray(doc.lines) && doc.lines.length);
-    document.getElementById("dv-note").textContent = draft
+    document.getElementById("dv-accept").hidden = !(isEst && doc.stored === "sent");
+    document.getElementById("dv-decline").hidden = !(isEst && doc.stored === "sent");
+    document.getElementById("dv-convert").hidden = !(isEst && (doc.stored === "sent" || doc.stored === "accepted"));
+    document.getElementById("dv-note").textContent = isEst ? (
+        draft ? "Check it, and tap Edit estimate to change anything. Sending marks it Sent. When the client agrees, tap Convert to invoice."
+        : doc.stored === "converted" ? "Turned into an invoice on " + shortDate(doc.convertedOn) + ". Find it under Invoices."
+        : doc.stored === "accepted" ? "Accepted " + shortDate(doc.respondedOn) + ". Tap Convert to invoice to bill it."
+        : doc.stored === "declined" ? "Declined " + shortDate(doc.respondedOn) + "."
+        : "Sent " + shortDate(doc.sentOn) + ". Record the client's answer, or convert it to an invoice when they agree.")
+      : draft
       ? "Check it, and tap Edit invoice to change anything. Email and Text open your own apps with the invoice filled in; Share PDF attaches it. Sending finalizes it: after that it cannot be edited."
-      : (open ? "Sent " + shortDate(doc.sentOn) + ". Mark paid when the money arrives." : "Paid in full. You can still email, text, or print a copy.");
+      : doc.stored === "void" ? "Voided " + shortDate(doc.voidedOn) + ". It stays on record and is no longer owed."
+      : doc.stored === "written_off" ? "Written off " + shortDate(doc.writtenOffOn) + ": " + SA.formatMoney(doc.writtenOffMinor || 0, doc.currency) + " was not collected."
+      : (open ? "Sent " + shortDate(doc.sentOn) + ". Mark paid when the money arrives. Void it if it was a mistake, or write off what is owed if you will not be paid." : "Paid in full. You can still email, text, or print a copy.");
     show("doc-view");
   }
 
@@ -13328,14 +13841,14 @@
       return null;
     }
     docs = result.docs;
-    logActivity([SA.activityEntry("sent", (doc.number || "An invoice") + " for " + SA.formatMoney(SA.balanceOf(doc), doc.currency) + " was sent to " + doc.name + ".", null, { docId: doc.id })]);
+    logActivity([SA.activityEntry("sent", (doc.number || (doc.type === "estimate" ? "An estimate" : "An invoice")) + " for " + SA.formatMoney(SA.balanceOf(doc), doc.currency) + " was sent to " + doc.name + ".", null, { docId: doc.id })]);
     renderAll();
     openDoc(doc.id);
     return doc;
   }
 
   function invoiceSubject(doc) {
-    return bizName() + " invoice " + (doc.number || "");
+    return bizName() + (doc.type === "estimate" ? " estimate " : " invoice ") + (doc.number || "");
   }
 
   // Email: opens the person's own mail app (Mail, Gmail, Outlook) on every platform.
