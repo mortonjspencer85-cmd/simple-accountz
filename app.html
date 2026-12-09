@@ -863,7 +863,6 @@
   .nw-mix button { border: 0; min-width: 4px; color: #fff; font: 600 12px Inter, sans-serif; cursor: pointer; overflow: hidden; white-space: nowrap; }
   .nw-mix button.on { outline: 3px solid var(--charcoal); outline-offset: -3px; }
   #nw-extra-slide { width: 100%; margin-top: 10px; }
-  .seg button.on { background: var(--paper); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
   .pct-math { margin: 6px 0 0; }
   .field select { width: 100%; font: inherit; padding: 12px; border-radius: 14px; border: 1px solid rgba(22,51,0,.2); background: #fff; color: inherit; }
   .tax-tag { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--linen); margin-left: 6px; }
@@ -7653,6 +7652,7 @@
     pick.value = match !== undefined ? String(match) : raw ? "custom" : "";
     if (!isAmount && !t.ok) { note.textContent = "Use a number, like 7.5."; return; }
     if (!isAmount && t.value > 100000) { note.textContent = "That is more than 100%."; return; }
+    if (!isAmount && t.empty) { note.textContent = "Pick a percentage above or type your own, and the amount shows here."; return; }
     try { note.textContent = f.math(t.ok ? t.value : 0); } catch (error) { note.textContent = ""; }
   }
   function pctRefreshAll() { Object.keys(PCT_FIELDS).forEach(pctRefresh); }
