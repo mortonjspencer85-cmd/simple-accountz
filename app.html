@@ -2227,7 +2227,7 @@
       <section class="screen no-tabs" id="paywall">
         <button class="back" onclick="show('settings')">Back</button>
         <h2 class="title">Plan</h2>
-        <div class="trial-banner" id="pw-trial" hidden><b id="pw-trial-title"></b><span id="pw-trial-sub"></span><button class="pill small" id="pw-trial-btn" onclick="startTrial()">Try Plus free for 14 days</button></div>
+        <div class="trial-banner" id="pw-trial" hidden><b id="pw-trial-title"></b><span id="pw-trial-sub"></span><button class="pill small" id="pw-trial-btn" onclick="startTrial()">Try Plus free for 3 days</button></div>
         <div class="seg" id="billseg" style="margin:12px 0">
           <button class="on" data-cadence="monthly">Monthly</button>
           <button data-cadence="annual">Annual</button>
@@ -5162,7 +5162,7 @@
     list.innerHTML = "";
     copy.bullets.forEach((text) => { const item = document.createElement("li"); item.textContent = text; list.appendChild(item); });
     document.getElementById("up-price").textContent = "Plus is " + copy.price + ". Annual saves " + SA.formatMoney(copy.saving.minor, "USD") + ", about " + copy.saving.months + " months free.";
-    document.getElementById("up-main").textContent = plan.trialAvailable ? "Try Plus free for 14 days" : "Keep Plus";
+    document.getElementById("up-main").textContent = plan.trialAvailable ? "Try Plus free for 3 days" : "Keep Plus";
     document.getElementById("upsell").hidden = false;
   }
 
@@ -5173,7 +5173,7 @@
     else { closeUpgrade(); show("paywall"); }
   }
 
-  // The trial is real: 14 days of Plus on the server, once per account, no card.
+  // The trial is real: 3 days of Plus on the server, once per account, no card.
   async function startTrial() {
     if (!LIVE) { showPull("This is the design preview. The live app starts the trial."); return; }
     if (!sync.signedIn) {
@@ -5188,7 +5188,7 @@
       applyProfile(done.body);
       closeUpgrade();
       renderAll();
-      showPull("Plus is yours for 14 days. Everything is unlocked.");
+      showPull("Plus is yours for 3 days. Everything is unlocked.");
       return;
     }
     closeUpgrade();
@@ -5278,7 +5278,7 @@
     const left = SA.trialDaysLeft(plan, Date.now());
     banner.hidden = !LIVE;
     if (LIVE) {
-      document.getElementById("pw-trial-title").textContent = tier !== "free" ? (left ? "Your Plus trial: " + left + (left === 1 ? " day" : " days") + " left" : "You are on " + SA.PLAN_NAMES[tier]) : (plan.trialAvailable ? "Try Plus free for 14 days" : "Your Plus trial has ended");
+      document.getElementById("pw-trial-title").textContent = tier !== "free" ? (left ? "Your Plus trial: " + left + (left === 1 ? " day" : " days") + " left" : "You are on " + SA.PLAN_NAMES[tier]) : (plan.trialAvailable ? "Try Plus free for 3 days" : "Your Plus trial has ended");
       document.getElementById("pw-trial-sub").textContent = tier !== "free" ? (left ? "Choose a plan before it ends to keep the full coach, goals, and exports." : "") : (plan.trialAvailable ? "No card needed. Everything unlocked, then back to Free unless you choose a plan." : "Choose a plan to get the full coach, goals, charts, and exports back.");
       document.getElementById("pw-trial-btn").hidden = !(tier === "free" && plan.trialAvailable);
     }
@@ -5345,8 +5345,8 @@
         const status = SA.budgetStatus(transactions, budgetNow(), SA.LEDGER_TODAY, businessCurrency, accountKind);
         const flex = status.rows.filter((row) => row.flexible && row.spent > 0).sort((a, b) => b.spent - a.spent)[0];
         if (!plan.trialAvailable) { title = "Your Plus trial has ended"; body = "Get the full coach, goals, and exports back with a plan."; main = "Choose a plan"; mainAction = () => show("paywall"); }
-        else if (flex && flex.spent >= 2000) { title = "You spent " + SA.formatMoney(flex.spent, businessCurrency) + " on " + flex.name + " this month"; body = "Plus shows where to trim it, builds your whole budget, and finds charges to cancel. Try it free for 14 days."; main = "Try Plus free"; mainAction = startTrial; }
-        else { title = "Your money, worked out for you"; body = "Plus builds your full budget, tracks savings goals, and answers unlimited questions. Try it free for 14 days, no card."; main = "Try Plus free"; mainAction = startTrial; }
+        else if (flex && flex.spent >= 2000) { title = "You spent " + SA.formatMoney(flex.spent, businessCurrency) + " on " + flex.name + " this month"; body = "Plus shows where to trim it, builds your whole budget, and finds charges to cancel. Try it free for 3 days."; main = "Try Plus free"; mainAction = startTrial; }
+        else { title = "Your money, worked out for you"; body = "Plus builds your full budget, tracks savings goals, and answers unlimited questions. Try it free for 3 days, no card."; main = "Try Plus free"; mainAction = startTrial; }
       } else return;
       host.hidden = false;
       const h = document.createElement("h4");
@@ -9240,7 +9240,7 @@
       spot.innerHTML = "";
       const more = document.createElement("button");
       more.className = "pill small";
-      more.textContent = plan.trialAvailable ? "Try Plus free for 14 days" : "See plans";
+      more.textContent = plan.trialAvailable ? "Try Plus free for 3 days" : "See plans";
       more.onclick = () => openUpgrade("questions", { limit: SA.planLimits(currentTier()).questions });
       spot.appendChild(more);
       return;
