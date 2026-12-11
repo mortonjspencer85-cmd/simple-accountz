@@ -1873,7 +1873,8 @@ null,
   "Contable",
   "Carpintero principal",
   "Demo con datos de ejemplo. Nada de lo que hagas aquí se guarda.",
-  "Obtener Simple Accountz"
+  "Obtener Simple Accountz",
+  "La factura de este pago se eliminó. El pago sigue en tu dinero."
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

@@ -1873,7 +1873,8 @@ null,
   "Buchhalter",
   "Leitender Zimmermann",
   "Demo mit Beispieldaten. Nichts, was du hier machst, wird gespeichert.",
-  "Simple Accountz holen"
+  "Simple Accountz holen",
+  "Die Rechnung zu dieser Zahlung wurde gelöscht. Die Zahlung ist weiterhin bei deinem Geld."
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

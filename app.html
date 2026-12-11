@@ -1242,6 +1242,10 @@
   .demo-bar[hidden] { display: none; }
   .demo-bar a { color: #bff0cf; text-decoration: underline; }
   html.demo body { padding-top: 30px; }
+
+  button.card.cal-open, .card.cal-open { display: block; width: 100%; border: 0; margin: 0 0 10px; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+  .card.cal-open:hover, .card.cal-open:focus-visible { outline: 2px solid var(--green, #1f6f43); outline-offset: 1px; }
+  .cal-grid .evs em { cursor: pointer; }
 </style>
 </head>
 <body>
@@ -4178,12 +4182,53 @@
     const doclist = document.getElementById("doclist");
     doclist.innerHTML = "";
     rows.forEach(doc => doclist.appendChild(docButton(doc)));
-    if (!rows.length) {
+    // Receipts are the expenses with a photo or file attached: they live with the money, and show here too.
+    const receipts = LIVE && statusFilter === "all" && (docType === "all" || docType === "receipt") ? photoReceipts(query) : [];
+    receipts.forEach((tx) => doclist.appendChild(receiptButton(tx)));
+    if (!rows.length && !receipts.length) {
       const empty = document.createElement("p");
       empty.className = "note";
       empty.textContent = "No documents match.";
       doclist.appendChild(empty);
     }
+  }
+
+  function photoReceipts(query) {
+    const needle = String(query || "").trim().toLowerCase();
+    return (transactions || []).filter((tx) => tx && tx.kind === "out" && tx.receiptPhoto && tx.receiptPhoto !== "sample")
+      .filter((tx) => !needle || [tx.name, tx.category, tx.memo].join(" ").toLowerCase().indexOf(needle) !== -1)
+      .slice().sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  }
+
+  function receiptButton(tx) {
+    const button = document.createElement("button");
+    button.className = "doc";
+    button.innerHTML = '<span class="name"></span><span class="amt"></span><span class="sub"></span><span class="chip paid"></span>';
+    button.querySelector(".name").textContent = tx.name || "Receipt";
+    button.querySelector(".amt").textContent = SA.formatMoney(Math.abs(tx.amountMinor || 0), tx.currency || businessCurrency);
+    button.querySelector(".sub").textContent = shortDate(tx.date) + (tx.category ? " · " + tx.category : "");
+    button.querySelector(".chip").textContent = "Receipt";
+    button.onclick = () => openSavedExpense(tx);
+    return button;
+  }
+
+  // Anything on the calendar opens what it is about: the invoice, the pay run and its pay stubs, the trip, the tax dates.
+  function openCalItem(item) {
+    if (!item) return;
+    const id = String(item.id || "");
+    if (id.indexOf("due-") === 0) {
+      const doc = docs.find((d) => d.id === id.slice(4));
+      if (doc) { openDoc(doc.id); return; }
+    }
+    if (id.indexOf("payday-") === 0 || item.kind === "payroll") {
+      const run = SA.cleanPayRuns(payRuns).find((r) => r.payDate === item.date);
+      if (run) { openPayRunView(run.id); return; }
+      show("payroll");
+      return;
+    }
+    if (id.indexOf("trip-") === 0) { show("itinerary"); return; }
+    if (id.indexOf("tax-") === 0) { show("taxes"); return; }
+    downloadCalendarEntry(item.id);
   }
 
   function showFiltered(kind) {
@@ -8211,7 +8256,7 @@
       btn.appendChild(dots);
       const labels = document.createElement("span");
       labels.className = "evs";
-      (byDay[key] || []).slice(0, 2).forEach((item) => { const ev = document.createElement("em"); ev.className = "k-" + calKind(item); ev.textContent = item.title.replace(/^(Due|Overdue|Trip|Payroll): /, ""); labels.appendChild(ev); });
+      (byDay[key] || []).slice(0, 2).forEach((item) => { const ev = document.createElement("em"); ev.className = "k-" + calKind(item); ev.textContent = item.title.replace(/^(Due|Overdue|Trip|Payroll): /, ""); ev.onclick = (event) => { event.stopPropagation(); calSelected = key; openCalItem(item); }; labels.appendChild(ev); });
       btn.appendChild(labels);
       btn.onclick = () => { calSelected = key; renderCalMonth(); };
       grid.appendChild(btn);
@@ -8225,11 +8270,13 @@
     head.textContent = shortDate(calSelected) + (items.length ? "" : ": nothing scheduled.");
     list.appendChild(head);
     items.forEach((item) => {
-      const row = document.createElement("div");
-      row.className = "card";
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "card cal-open";
       row.innerHTML = "<h3></h3><p></p>";
       row.querySelector("h3").textContent = item.title;
       row.querySelector("p").textContent = item.notes || "";
+      row.onclick = () => openCalItem(item);
       list.appendChild(row);
     });
   }
@@ -8260,7 +8307,12 @@
       const btn = document.createElement("button");
       btn.className = "pill-outline small";
       btn.textContent = "Add to calendar";
-      btn.onclick = () => downloadCalendarEntry(item.id);
+      btn.onclick = (event) => { event.stopPropagation(); downloadCalendarEntry(item.id); };
+      row.classList.add("cal-open");
+      row.setAttribute("role", "button");
+      row.tabIndex = 0;
+      row.onclick = () => openCalItem(item);
+      row.onkeydown = (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openCalItem(item); } };
       row.appendChild(title);
       row.appendChild(sub);
       row.appendChild(btn);
@@ -8974,9 +9026,11 @@
     if (!tx) return;
     if (tx.kind === "out") { openSavedExpense(tx); return; }
     if (tx.accountId === "stripe" || tx.bank === "Stripe") { show("stripe"); return; }
+    if (tx.payrollRunId && SA.cleanPayRuns(payRuns).some((r) => r.id === tx.payrollRunId)) { openPayRunView(tx.payrollRunId); return; }
     if (tx.invoiceId) {
       const doc = docs.find((item) => item.id === tx.invoiceId);
       if (doc) { openDoc(doc.id); return; }
+      if (deletedIds[tx.invoiceId]) { showPull("The invoice this payment was for was deleted. The payment is still in your money."); return; }
     }
     if (tx.accountId && tx.accountId !== "bank") {
       const link = links.find((item) => item.id === tx.accountId);

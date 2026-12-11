@@ -1875,7 +1875,8 @@ null,
   "Bookkeeper",
   "Lead carpenter",
   "Demo with sample data. Nothing you do here is saved.",
-  "Get Simple Accountz"
+  "Get Simple Accountz",
+  "The invoice this payment was for was deleted. The payment is still in your money."
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
