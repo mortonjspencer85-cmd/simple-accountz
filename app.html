@@ -1426,6 +1426,10 @@
           <button class="pill-outline small" id="home-drive" onclick="quickDrive()">Start drive</button>
         </div>
         <div class="card wx-home" id="weather-card"><div class="weather-row" id="weather-row"></div><div class="wx-strip" id="weather-days" hidden></div></div>
+        <div class="card" id="attn-card" hidden>
+          <div class="section-label">Needs your attention</div>
+          <div id="attn-list"></div>
+        </div>
         <div class="card cal-month home-cal" id="home-cal">
           <div class="cal-head"><button class="pill-outline small" onclick="shiftCalMonth(-1)" aria-label="Previous month">&#8249;</button><h3 id="home-cal-title"></h3><button class="pill-outline small" onclick="shiftCalMonth(1)" aria-label="Next month">&#8250;</button></div>
           <div class="cal-grid" id="home-cal-grid" role="grid" aria-label="Month"></div>
@@ -1528,7 +1532,7 @@
       </section>
 
       <section class="screen no-tabs" id="editor">
-        <button class="back" onclick="show('home')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Invoice</h2><span class="chip overdue" id="editor-chip">Overdue</span></div>
         <p class="note">Number assigned when you send. This one is already INV-1042. Totals are calculated from the lines.</p>
         <div class="field"><label>Template</label><input value="Ledger" readonly></div>
@@ -1552,7 +1556,7 @@
       </section>
 
       <section class="screen no-tabs" id="editor-viewed">
-        <button class="back" onclick="show('documents')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Invoice</h2><span class="chip viewed">Viewed</span></div>
         <div class="field"><label>Client</label><input value="Maria Chen" readonly></div>
         <div class="card" id="maria-lines">
@@ -1569,7 +1573,7 @@
       </section>
 
       <section class="screen no-tabs" id="editor-converted">
-        <button class="back" onclick="show('editor-estimate')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Invoice</h2><span class="chip draft">Draft</span></div>
         <div class="field"><label>Client</label><input value="Harbor Rental" readonly></div>
         <div class="card">
@@ -1584,7 +1588,7 @@
       </section>
 
       <section class="screen no-tabs" id="editor-estimate">
-        <button class="back" onclick="show('home')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Estimate</h2><span class="chip signed">Signed</span></div>
         <div class="field"><label>Client</label><input value="Harbor Rental" readonly></div>
         <div class="card" id="est-lines">
@@ -1599,7 +1603,7 @@
       </section>
 
       <section class="screen no-tabs" id="account">
-        <button class="back" onclick="show('settings')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="auth-wrap">
 
           <div class="auth-card acct-view" data-view="auth">
@@ -1775,14 +1779,14 @@
       </section>
 
       <section class="screen no-tabs" id="activity">
-        <button class="back" onclick="show('home')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Activity</h2><button class="textlink" onclick="markActivityRead()">Mark all read</button></div>
         <p class="note" id="activity-note"></p>
         <div id="activity-list"></div>
       </section>
 
       <section class="screen no-tabs" id="doc-view">
-        <button class="back" onclick="show('documents')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title" id="dv-title">Invoice</h2><span class="chip" id="dv-chip"></span></div>
         <article class="paper-doc">
           <header>
@@ -1808,6 +1812,8 @@
           <button class="textlink" id="dv-decline" onclick="answerEstimateLive('declined')" hidden>Client declined</button>
           <button class="textlink" id="dv-writeoff" onclick="writeOffLive()" hidden>Write off the balance</button>
           <button class="textlink danger-link" id="dv-void" onclick="voidLive()" hidden>Void this invoice</button>
+          <button class="pill-outline" id="dv-collect" onclick="toggleCollectionsLive()" hidden>Mark as in collections</button>
+          <button class="pill-outline" id="dv-plan-btn" onclick="openPlanForm()" hidden>Set up a payment plan</button>
           <button class="pill-outline" id="dv-pdf" onclick="shareDocPdf()">Share PDF</button>
           <button class="pill-outline" id="dv-receipt" onclick="shareReceiptPdf()" hidden>Payment receipt</button>
           <button class="pill-outline" id="dv-print" onclick="printDoc()">Print</button>
@@ -1826,14 +1832,33 @@
           <button class="pill" onclick="recordPaymentLive()">Save payment</button>
           <button class="textlink" onclick="document.getElementById('dv-pay-form').hidden = true">Cancel</button>
         </div>
+        <div class="card" id="dv-plan-form" hidden>
+          <h3>Set up a payment plan</h3>
+          <div class="field"><label for="dv-plan-count">Number of installments</label><input id="dv-plan-count" type="number" min="2" max="24" value="3"></div>
+          <div class="field"><label for="dv-plan-first">First installment due</label><input id="dv-plan-first" type="date"></div>
+          <div class="field"><label for="dv-plan-every">Days between installments</label><input id="dv-plan-every" type="number" min="1" max="365" value="30"></div>
+          <p class="note" id="dv-plan-msg"></p>
+          <button class="pill" onclick="savePlanLive()">Save plan</button>
+          <button class="textlink" id="dv-plan-clear" onclick="clearPlanLive()" hidden>Remove the payment plan</button>
+          <button class="textlink" onclick="document.getElementById('dv-plan-form').hidden = true">Cancel</button>
+        </div>
+        <p class="note" id="dv-plan-note" hidden></p>
+        <div class="card" id="dv-collections" hidden>
+          <h3>Collections</h3>
+          <p class="note" id="dv-collect-sub"></p>
+          <div id="dv-collect-notes"></div>
+          <div class="field"><label for="dv-collect-note">Add a note</label><input id="dv-collect-note" maxlength="300" placeholder="Called, left a voicemail..."></div>
+          <button class="pill-outline" onclick="addCollectionNoteLive()">Add note</button>
+        </div>
         <p class="note" id="dv-note"></p>
       </section>
 
       <section class="screen no-tabs" id="editor-draft">
-        <button class="back" onclick="show('home')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Invoice</h2><span class="chip draft">Draft</span></div>
         <div class="field"><label>Client</label><select id="draft-client-pick" onchange="pickDraftClient(this.value)"></select></div>
         <div class="field"><label>Client name</label><input id="draft-client" placeholder="Add a client"></div>
+        <p class="note" id="draft-client-risk" hidden></p>
         <div class="field live-only"><label>Client email (optional)</label><input id="draft-email" type="email" autocomplete="email" placeholder="name@example.com"></div>
         <div class="field live-only"><label>Client mobile for texts (optional)</label><input id="draft-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(555) 010-2299"></div>
         <div class="field live-only"><label>Billing address (optional)</label><input id="draft-address" placeholder="123 Main St, City, State"></div>
@@ -1866,7 +1891,7 @@
       </section>
 
       <section class="screen no-tabs" id="preview">
-        <button class="back" onclick="show('editor')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Preview</h2></div>
         <article class="paper-doc">
           <header>
@@ -1893,7 +1918,7 @@
       </section>
 
       <section class="screen no-tabs" id="public">
-        <button class="back" onclick="show('preview')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <p class="note" id="owner-lang-note">Your language stays English. The customer sees English and the tax name Sales tax.</p>
         <div class="seg" id="cust-lang">
           <button class="on" data-lang="en">English</button>
@@ -1971,7 +1996,7 @@
       </section>
 
       <section class="screen no-tabs" id="receipt-scan">
-        <button class="back" onclick="closeReceiptCamera(); show('money')">Back</button>
+        <button class="back" onclick="closeReceiptCamera(); goBack()">Back</button>
         <h2 class="title">Receipt photo</h2>
         <p class="note">Take a picture of the paper receipt. It stays on this device. Nothing is filed until you save the expense.</p>
         <div class="finder" id="receipt-finder">
@@ -1990,7 +2015,7 @@
       </section>
 
       <section class="screen no-tabs" id="invoice-scan">
-        <button class="back" onclick="closeReceiptCamera(); show('documents')">Back</button>
+        <button class="back" onclick="closeReceiptCamera(); goBack()">Back</button>
         <h2 class="title">Scan invoice</h2>
         <p class="note">Take a picture of the paper invoice. It stays on this device. Saving keeps a draft. It is not sent.</p>
         <div class="finder">
@@ -2030,7 +2055,7 @@
       </section>
 
       <section class="screen no-tabs" id="files">
-        <button class="back" onclick="show('documents')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title">Saved files</h2>
         <p class="note" id="files-note">Every invoice you make, every receipt, every scan, and every file you upload is kept here. Tap one to open it, or the x to delete it. They stay on this device, and sync with your account when you are signed in.</p>
         <div class="section-label">Invoices</div>
@@ -2051,7 +2076,7 @@
       </section>
 
       <section class="screen no-tabs" id="file-view">
-        <button class="back" onclick="show('files')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title" id="fv-name">File</h2>
         <p class="note" id="fv-meta"></p>
         <img id="fv-img" alt="The uploaded file" hidden style="width:100%;border-radius:14px;margin-bottom:12px">
@@ -2098,7 +2123,7 @@
       </section>
 
       <section class="screen no-tabs" id="reports">
-        <button class="back" onclick="show('money')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top">
           <h2 class="title">Reports</h2>
           <span style="display:flex;gap:6px"><button class="pill small" onclick="downloadBooks('report')">Spreadsheet</button><button class="pill-outline small" onclick="downloadBooks('report', 'csv')">CSV</button><button class="pill-outline small" onclick="downloadBooks('report', 'ods')">ODS</button><button class="pill-outline small" onclick="shareProfitLossPdf()">Profit and loss PDF</button></span>
@@ -2113,6 +2138,7 @@
         <button class="card tap-card" onclick="openInsight('clients')"><h3>Top client</h3><p id="report-top">Maria Chen · $2,430 viewed, not yet paid</p><span class="tap-more">Details &rsaquo;</span></button>
         <button class="card tap-card" onclick="openInsight('profit')"><h3 id="report-income">$1,640.00 in</h3><p id="report-expense">Expenses in this period</p><span class="tap-more">Details &rsaquo;</span></button>
         <button class="card tap-card" onclick="openInsight('tax')"><h3>Tax collected</h3><p id="report-tax">$0.00 this month</p><span class="tap-more">Details &rsaquo;</span></button>
+        <div class="card biz-only" id="dso-card" hidden><h3>Days to get paid</h3><p id="dso-line"></p></div>
         <div class="card" id="books-desk">
           <h3>Balance sheet</h3>
           <p id="bs-line"></p>
@@ -2156,7 +2182,7 @@
       </section>
 
       <section class="screen no-tabs" id="taxes">
-        <button class="back" onclick="show('reports')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title">Tax packet</h2>
         <p class="note">Adds up the tax inside payments and groups expenses by category. Give the file to your preparer. Simple Accountz does not submit the return.</p>
         <div class="seg" id="tax-period">
@@ -2207,6 +2233,7 @@
           <p class="note" id="invd-msg"></p>
           <button class="pill small" onclick="saveInvDefaults()">Save</button>
         </div>
+        <button class="set-row biz-only" id="late-fee-row" onclick="toggleAutoLateFee()"><span class="name">Automatically apply late fees</span><span class="sub">1.5% a month, added to an overdue invoice for you</span><span class="switch off" id="late-fee-switch" style="grid-row:1 / span 2;grid-column:2"></span></button>
         <button class="set-row" id="brand-row" onclick="toggleBrand()"><span class="name">&ldquo;Made with Simple Accountz&trade;&rdquo; on invoices</span><span class="switch" id="brand-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="brand-sub">On</span></button>
         <div id="offers-box" hidden></div>
         <button class="set-row live-only" id="share-row" onclick="toggleSharing()"><span class="name">Share device and usage info</span><span class="switch" id="share-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="share-sub">On</span></button>
@@ -2240,7 +2267,7 @@
       </section>
 
       <section class="screen no-tabs" id="stripe">
-        <button class="back" onclick="show('settings')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title">Stripe</h2>
         <div class="card"><h3>Get paid by card</h3><p>Link your own Stripe account. Customers can pay your invoices by card, Apple Pay, or Google Pay, and the money goes straight to your Stripe. Your Stripe payments, fees, refunds, and payouts come into your books on their own.</p></div>
         <p class="note" id="stripe-status">Not connected.</p>
@@ -2264,7 +2291,7 @@
       </section>
 
       <section class="screen no-tabs" id="payments">
-        <button class="back" onclick="show('settings')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title">Payments</h2>
         <div class="card"><h3>Stripe</h3><p>Connected. Cards, Apple Pay, Google Pay, bank debit. Customers pay you through Stripe. Simple Accountz does not hold that money.</p></div>
         <div class="card"><h3>PayPal</h3><p>Not connected.</p></div>
@@ -2278,7 +2305,7 @@
       </section>
 
       <section class="screen no-tabs" id="paywall">
-        <button class="back" onclick="show('settings')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title">Plan</h2>
         <div class="trial-banner" id="pw-trial" hidden><b id="pw-trial-title"></b><span id="pw-trial-sub"></span><button class="pill small" id="pw-trial-btn" onclick="startTrial()">Try Plus free for 3 days</button></div>
         <div class="seg" id="billseg" style="margin:12px 0">
@@ -2305,14 +2332,14 @@
       </section>
 
       <section class="screen no-tabs" id="clients">
-        <button class="back" onclick="show('settings')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Clients</h2><button class="pill small" onclick="openInvoiceEditor()">New invoice</button></div>
         <p class="note">Built from your invoices. Tap a client to send a statement of what is open.</p>
         <div id="client-list"></div>
       </section>
 
       <section class="screen no-tabs" id="client-detail">
-        <button class="back" onclick="show('clients')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title" id="cd-name">Client</h2>
         <div class="card"><h3 id="cd-owed">All paid up</h3><p id="cd-sub"></p></div>
         <div class="stack-btns">
@@ -2326,7 +2353,7 @@
       </section>
 
       <section class="screen no-tabs" id="mileage">
-        <button class="back" onclick="show('money')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title">Drives</h2>
         <div class="card" id="drive-card"><h3 class="timer-clock" id="drive-distance">0.0 mi</h3><p id="drive-state">Tap Start when you set off. It tracks the route and distance by GPS, even while you use other apps on your phone, and files the trip when you tap End.</p><div class="smap" id="drive-map" hidden></div></div>
         <div class="field"><label for="drive-from">From (leave blank to use where you are)</label><input id="drive-from" maxlength="200" list="recent-places" placeholder="Starting address" autocomplete="off" oninput="driveAddressChanged()"></div>
@@ -2361,7 +2388,7 @@
       </section>
 
       <section class="screen no-tabs" id="hours">
-        <button class="back" onclick="show('money')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title">Job timer</h2>
         <p class="note">Start it when you start work. It keeps counting if you close the app, then turns the hours into an invoice.</p>
         <div class="field"><label>Client</label><input id="timer-client" list="client-names" placeholder="Who is this for" oninput="saveTimerFields()"></div>
@@ -2378,7 +2405,7 @@
       </section>
 
       <section class="screen no-tabs" id="account-setup">
-        <button class="back" onclick="show('settings')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title">Account</h2>
         <p class="note">Make a personal account or a business account. The books stay separate, and you can switch later.</p>
         <div class="plans" id="account-kinds">
@@ -2394,7 +2421,7 @@
       </section>
 
       <section class="screen no-tabs" id="business-profile">
-        <button class="back" onclick="show('settings')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title">Business</h2>
         <div class="card"><h3>Field &amp; Co.</h3><p>United States · USD</p><p>Tax ID on file · ••••4412</p></div>
         <p class="note">A business account has the tools a business uses here. Personal spending stays on a personal account.</p>
@@ -2403,14 +2430,14 @@
       </section>
 
       <section class="screen no-tabs" id="link-bank">
-        <button class="back" onclick="show('banks')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title" id="link-bank-title">Business checking</h2>
         <p class="note" id="link-bank-note">Simple Accountz opens your bank’s sign-in. The password stays with the bank. This links a business checking account.</p>
         <div id="bank-choices"></div>
       </section>
 
       <section class="screen no-tabs" id="link-card">
-        <button class="back" onclick="show('banks')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title" id="link-card-title">Business credit</h2>
         <p class="note" id="link-card-note">You sign in with the card issuer. Simple Accountz reads the balance and purchases. This links a business credit account.</p>
         <div id="card-choices"></div>
@@ -2426,7 +2453,7 @@
       </section>
 
       <section class="screen no-tabs" id="banks">
-        <button class="back" onclick="show('money')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Accounts</h2></div>
         <p class="note" id="banks-note">Link business checking and business credit. You sign in at the bank. Simple Accountz stores the connection, the balance, and transactions. It never stores your password, and it cannot move money out.</p>
         <p class="scan-note live-only" id="bank-state" hidden></p>
@@ -2446,7 +2473,7 @@
       </section>
 
       <section class="screen no-tabs" id="reconcile">
-        <button class="back" onclick="show('banks')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Match your statement</h2></div>
         <p class="note">Type the ending balance from your bank statement, then tick each payment and deposit that is on it. When the difference is zero, they match. Nothing is moved, and nothing is sent to the bank.</p>
         <div class="field"><label for="recon-open">Opening balance</label><input id="recon-open" inputmode="decimal" placeholder="0.00" oninput="renderReconcile()"></div>
@@ -2461,7 +2488,7 @@
       </section>
 
       <section class="screen no-tabs" id="weather">
-        <button class="back" onclick="show('home')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title" id="wx-place">Weather</h2></div>
         <div class="hero wx-hero" id="wx-hero">
           <span class="wx-hero-icon" id="wx-icon"></span>
@@ -2478,7 +2505,7 @@
       </section>
 
       <section class="screen no-tabs" id="calendar">
-        <button class="back" onclick="show('home')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Calendar</h2></div>
         <p class="note">Invoice due dates, trips, payroll and tax dates. Tap a day to see what is on it, or Add to calendar and your phone&rsquo;s or computer&rsquo;s own calendar offers to add it. Nothing stays connected; your calendar keeps its own copy.</p>
         <div class="clock-hero" id="clock-hero" role="button" tabindex="0" title="Go to today" aria-label="Go to today" onclick="calGoToday()" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); calGoToday(); }">
@@ -2518,7 +2545,7 @@
       </section>
 
       <section class="screen no-tabs" id="credit">
-        <button class="back" onclick="show('home')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Credit health</h2></div>
         <div class="section-label">Your credit score</div>
         <button type="button" class="card" id="cs-card" onclick="csFocusAdd()"><span class="note" id="cs-source">Your latest score</span><strong id="cs-score">-</strong><p id="cs-band"></p><p class="note" id="cs-change"></p></button>
@@ -2551,7 +2578,7 @@
       </section>
 
       <section class="screen no-tabs" id="networth">
-        <button class="back" onclick="show('home')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Net worth and debt</h2></div>
         <p class="note" id="nw-intro">Your linked bank, card, loan, and investment accounts are added for you and stay current. Add anything else by hand, like a car or a home.</p>
         <div class="dash">
@@ -2596,7 +2623,7 @@
       </section>
 
       <section class="screen no-tabs" id="smart">
-        <button class="back" onclick="show('home')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Smart insights</h2></div>
         <p class="note">Worked out on this device from your own transactions. Nothing here is sent anywhere.</p>
         <div class="card" id="smart-health"><span class="note">Money health</span><strong id="smart-score">0</strong><p id="smart-label"></p><div id="smart-parts"></div></div>
@@ -2630,7 +2657,7 @@
       </section>
 
       <section class="screen no-tabs" id="drives-map">
-        <button class="back" onclick="show('mileage')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Map of drives</h2></div>
         <div class="seg" id="dmap-period" aria-label="Which drives to show"><button type="button" data-period="30d" onclick="setDrivesPeriod('30d')">30 days</button><button type="button" data-period="year" onclick="setDrivesPeriod('year')">This year</button><button type="button" data-period="all" class="on" onclick="setDrivesPeriod('all')">All</button></div>
         <p class="note" id="dmap-note"></p>
@@ -2640,14 +2667,14 @@
       </section>
 
       <section class="screen no-tabs" id="search">
-        <button class="back" onclick="show('home')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Search</h2></div>
         <div class="field"><input id="search-box" type="search" placeholder="Client, invoice number, amount, receipt, file, job" oninput="renderSearch()" autocomplete="off" aria-label="Search everything"></div>
         <div id="search-results"></div>
       </section>
 
       <section class="screen no-tabs" id="about-you">
-        <button class="back" onclick="show('settings')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">About you</h2></div>
         <p class="note">Every answer is optional. They tell us who uses Simple Accountz, so we build what helps most. They are sent only while "Share device and usage info" is on, with this device's random id: never your name, email, or anything in your books.</p>
         <div class="field"><label for="ay-team">How many people work in the business</label><select id="ay-team"><option value="">Prefer not to say</option><option value="just-me">Just me</option><option value="2-5">2 to 5</option><option value="6-20">6 to 20</option><option value="21-50">21 to 50</option><option value="51+">More than 50</option></select></div>
@@ -2659,14 +2686,14 @@
       </section>
 
       <section class="screen no-tabs" id="industry">
-        <button class="back" onclick="show('settings')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Your line of work</h2></div>
         <p class="note">Simple Accountz works for any business. This only changes the words (job, matter, project), the expense categories offered, and the hints on invoices. Your books and the math stay the same.</p>
         <div id="industry-list"></div>
       </section>
 
       <section class="screen no-tabs" id="payroll">
-        <button class="back" onclick="show('home')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Payroll</h2><button class="pill small" onclick="openPayRun()">Run payroll</button></div>
         <p class="note">Pay employees and contractors with taxes, deductions, and time off worked out for you. Simple Accountz keeps the records and makes the pay stubs; you pay people and the tax agencies from your bank, or hand the figures to your accountant. Tax amounts are estimates from the 2026 federal rules: check them against IRS Publication 15-T and your state.</p>
         <div class="card" id="pay-summary"><h3 id="pay-ytd">$0.00</h3><p id="pay-ytd-sub">paid in wages this year</p></div>
@@ -2697,7 +2724,7 @@
       </section>
 
       <section class="screen no-tabs" id="timedash">
-        <button class="back" onclick="show('payroll')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Time clock</h2><button class="pill small" onclick="openTimeClock()">Open the clock</button></div>
         <p class="note">Your employees clock in, take lunch, and clock out on a device you set up. Everything they do lands here. You choose, person by person, what each of them can use.</p>
         <div id="td-tiles"></div>
@@ -2737,7 +2764,7 @@
       </section>
 
       <section class="screen no-tabs" id="timeperson">
-        <button class="back" onclick="show('timedash')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title" id="tp-title">Timesheet</h2>
         <div class="top"><button class="pill-outline small" onclick="clkShiftWeek(-1)">Earlier</button><span class="note" id="tp-week"></span><button class="pill-outline small" onclick="clkShiftWeek(1)">Later</button></div>
         <div class="card" id="tp-total"></div>
@@ -2809,7 +2836,7 @@
       </section>
 
       <section class="screen no-tabs" id="emp-join">
-        <button class="back" onclick="show('account')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title">Join your employer's time clock</h2>
         <p class="note">Your employer gives you a code (or a QR code to scan). Enter it here once. After that this phone or computer lets you clock in, take lunch, and clock out. You do not need a Simple Accountz account.</p>
         <div class="field"><label for="emp-code">Your code</label><input id="emp-code" maxlength="9" autocomplete="off" autocapitalize="characters" placeholder="ABCD-EFGH"></div>
@@ -2836,6 +2863,7 @@
         </div>
         <div id="emp-off" hidden>
           <div class="section-label">Time off</div>
+          <p class="note" id="emp-pto-balance" hidden></p>
           <div class="field"><label for="emp-off-start">First day</label><input id="emp-off-start" type="date"></div>
           <div class="field"><label for="emp-off-end">Last day</label><input id="emp-off-end" type="date"></div>
           <div class="field"><label for="emp-off-kind">Kind</label><select id="emp-off-kind"><option value="pto">Paid time off</option><option value="sick">Sick</option><option value="unpaid">Unpaid</option></select></div>
@@ -2847,7 +2875,7 @@
       </section>
 
       <section class="screen no-tabs" id="taxfile">
-        <button class="back" onclick="show('payroll')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title">Payroll tax filing</h2>
         <p class="note">Everything you need to fill in your payroll returns, worked out from your pay runs, with due dates and a place to mark what you filed. Simple Accountz does not send anything to the IRS or your state: you file with the agency's own system, and the buttons below take you there.</p>
         <div class="field"><label for="tf-year">Year</label><select id="tf-year" onchange="renderTaxFile()"></select></div>
@@ -2873,7 +2901,7 @@
       </section>
 
       <section class="screen no-tabs" id="pay-person">
-        <button class="back" onclick="show('payroll')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title" id="pp-title">Add a person</h2>
         <div class="field"><label for="pp-name">Name</label><input id="pp-name" maxlength="80" autocomplete="off"></div>
         <div class="field"><label for="pp-kind">Works as</label><select id="pp-kind" onchange="renderPayPersonForm()"><option value="employee">Employee (W-2)</option><option value="contractor">Contractor (1099)</option></select></div>
@@ -2903,6 +2931,21 @@
           <div class="field"><label for="pp-pto-start">Paid time off they start with (hours)</label><input id="pp-pto-start" inputmode="decimal" placeholder="0"></div>
           <div class="field"><label for="pp-hours-source">Hours for payroll</label><select id="pp-hours-source"><option value="">Same as your payroll setting</option><option value="manual">I will enter their hours by hand</option><option value="clock">Always pull from the time clock</option></select></div>
         </div>
+        <div class="card" id="pp-onboard" hidden>
+          <h3>Onboarding</h3>
+          <div id="pp-onboard-list"></div>
+        </div>
+        <div class="card" id="pp-offboard" hidden>
+          <h3>Offboarding</h3>
+          <div id="pp-offboard-list"></div>
+        </div>
+        <div class="card" id="pp-certs" hidden>
+          <h3>Certifications and licenses</h3>
+          <div id="pp-certs-list"></div>
+          <div class="field"><label for="pp-cert-name">Name</label><input id="pp-cert-name" maxlength="80" placeholder="Driver's license, first-aid card..."></div>
+          <div class="field"><label for="pp-cert-expires">Expires</label><input id="pp-cert-expires" type="date"></div>
+          <button class="pill-outline small" onclick="addPPCert()">Add</button>
+        </div>
         <p class="note" id="pp-note">Never store anyone's Social Security number here. Keep their signed W-4 or W-9 with your records.</p>
         <p class="note" id="pp-status" hidden></p>
         <div class="field" id="pp-end-row" hidden><label for="pp-end-date">Last day worked</label><input id="pp-end-date" type="date"></div>
@@ -2916,7 +2959,7 @@
       </section>
 
       <section class="screen no-tabs" id="pay-run">
-        <button class="back" onclick="show('payroll')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title">Run payroll</h2>
         <div class="field"><label for="pr-freq">Pay schedule</label><select id="pr-freq" onchange="autoPayDates()"><option value="weekly">Every week</option><option value="biweekly">Every two weeks</option><option value="semimonthly">Twice a month</option><option value="monthly">Once a month</option></select></div>
         <button class="set-row" id="pr-auto-row" onclick="togglePayDates()"><span class="name">Work out the dates for me</span><span class="switch" id="pr-auto-switch" style="grid-row:1 / span 2;grid-column:2"></span><span class="sub" id="pr-auto-sub"></span></button>
@@ -2931,7 +2974,7 @@
       </section>
 
       <section class="screen no-tabs" id="pay-run-view">
-        <button class="back" onclick="show('payroll')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title" id="prv-title">Pay run</h2>
         <div class="card"><h3 id="prv-cost"></h3><p id="prv-sub"></p></div>
         <div id="prv-lines"></div>
@@ -2939,7 +2982,7 @@
       </section>
 
       <section class="screen no-tabs" id="jobs">
-        <button class="back" onclick="show('home')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Jobs and matters</h2></div>
         <p class="note">Tag invoices, receipts, and drives to a job (a matter, for a lawyer) and see what each one really makes: billed, costs, profit, budget, and any retainer left.</p>
         <div class="card" id="setaside-card">
@@ -2959,7 +3002,7 @@
       </section>
 
       <section class="screen no-tabs" id="job-detail">
-        <button class="back" onclick="show('jobs')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title" id="jd-name">Job</h2></div>
         <p class="note" id="jd-client"></p>
         <div class="hero">
@@ -2977,7 +3020,7 @@
       </section>
 
       <section class="screen no-tabs" id="reimburse">
-        <button class="back" onclick="show('home')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Paying people back</h2></div>
         <p class="note">Receipts someone paid for themselves (an employee, a partner) that the business owes back. Tick the box on an expense to add it here.</p>
         <div class="hero"><div class="kicker">Owed</div><p class="amount" id="rb-total">$0.00</p><p style="margin:0;color:var(--linen)" id="rb-sub"></p></div>
@@ -2985,7 +3028,7 @@
       </section>
 
       <section class="screen no-tabs" id="contact">
-        <button class="back" onclick="show('home')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Contact us</h2></div>
         <div class="card"><h3>A person reads every message</h3><p>Ask a question, report something that is not working, sort out your plan, or tell us what Simple Accountz is missing. Someone at Simple Accountz writes back to your email, usually within one business day.</p></div>
         <div class="field"><label for="ct-topic">What is it about?</label><select id="ct-topic">
@@ -3009,7 +3052,7 @@
       </section>
 
       <section class="screen no-tabs" id="bookings">
-        <button class="back" onclick="show('home')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Bookings</h2><button class="pill small" onclick="openBookingEditor('')">New booking</button></div>
         <p class="note">Shows, features, beats, studio sessions, appearances, and licenses. Keep each booking, then turn it into an invoice to the label, venue, promoter, or brand with one tap. A label or agency can add the artist and their share of the fee, to see what each artist is owed.</p>
         <div class="card" id="bk-summary"><h3 id="bk-head">No bookings yet</h3><p id="bk-sub"></p></div>
@@ -3024,7 +3067,7 @@
       </section>
 
       <section class="screen no-tabs" id="booking-edit">
-        <button class="back" onclick="show('bookings')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title" id="be-head">New booking</h2></div>
         <p class="note" id="be-state"></p>
         <div class="field"><label for="be-kind">Kind of booking</label><select id="be-kind"></select></div>
@@ -3051,7 +3094,7 @@
       </section>
 
       <section class="screen no-tabs" id="bills">
-        <button class="back" onclick="show('home')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Bills to pay</h2></div>
         <p class="note">Every bill in one place: who you owe, how much, and when. After you pay one from your bank, mark it paid and it goes into your expenses. Simple Accountz reminds you; it never pays a bill or moves money.</p>
         <div class="card" id="bl-summary"><h3 id="bl-head">Nothing to pay</h3><p id="bl-sub"></p></div>
@@ -3068,7 +3111,7 @@
       </section>
 
       <section class="screen no-tabs" id="catalog">
-        <button class="back" onclick="show('home')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Products and services</h2></div>
         <p class="note">Save what you sell with its price. On an invoice, pick it from the list and the line fills itself in.</p>
         <div id="cat-list"></div>
@@ -3083,7 +3126,7 @@
       </section>
 
       <section class="screen no-tabs" id="funding">
-        <button class="back" onclick="show('home')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Funding summary</h2></div>
         <p class="note">The numbers a bank or lender asks for first, straight from your books. Print it or save it as a PDF with the Print button and take it to a lender you choose. Simple Accountz does not lend money or apply for loans.</p>
         <div class="hero">
@@ -3096,7 +3139,7 @@
       </section>
 
       <section class="screen no-tabs" id="cal-add">
-        <button class="back" onclick="show('calendar')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Add to calendar</h2></div>
         <p class="note">Check the details, change anything you like, then choose your calendar. Each one opens with the event filled in, ready to save.</p>
         <div class="field"><label>Title</label><input id="cal-title" oninput="renderCalendarLinks()" placeholder="What it is"></div>
@@ -3114,7 +3157,7 @@
       </section>
 
       <section class="screen no-tabs" id="itinerary">
-        <button class="back" onclick="show('home')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Trips</h2></div>
         <p class="note">Log where you&rsquo;re going, then search flights, hotels, and places to stay. Simple Accountz does not book travel or charge you for it &mdash; each button opens that site&rsquo;s own search in a new tab.</p>
         <div id="trip-list"></div>
@@ -3133,7 +3176,7 @@
       </section>
 
       <section class="screen no-tabs" id="bank-detail">
-        <button class="back" onclick="show('banks')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title" id="bank-title">Harbor Checking</h2>
         <div class="hero">
           <div class="kicker" id="bank-kicker">Available</div>
@@ -3167,7 +3210,7 @@
       </section>
 
       <section class="screen no-tabs" id="people">
-        <button class="back" onclick="show('platform')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title">People</h2>
         <p class="note">Only the owner can make another account a platform admin. An admin cannot grant admin, and nobody can change the owner.</p>
         <div id="people-list"></div>
@@ -3175,7 +3218,7 @@
       </section>
 
       <section class="screen no-tabs" id="region">
-        <button class="back" onclick="show('home')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title">Country</h2>
         <p class="note">New documents use this currency. Invoices already sent keep the currency they were issued in. Stores and card payments are available only where Apple, Google, and the processor allow them.</p>
         <div class="field"><label for="region-search">Search</label><input id="region-search" placeholder="Type a country or currency" oninput="renderRegions()" autocomplete="off"></div>
@@ -3183,7 +3226,7 @@
       </section>
 
       <section class="screen no-tabs" id="security">
-        <button class="back" onclick="show('settings')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title">Sign-in</h2>
         <p class="note">Turn on an authenticator app. If you are locked out, use the email on the account or the recovery QR you saved.</p>
         <div class="card"><h3 id="twofactor-state">Two-factor is off</h3><p>Scan the QR with a verification app, then enter its code.</p></div>
@@ -3196,7 +3239,7 @@
       </section>
 
       <section class="screen no-tabs" id="drive-view">
-        <button class="back" onclick="show('mileage')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title" id="dv2-title">Drive</h2>
         <div class="smap big" id="dv2-map"></div>
         <div class="card"><h3 id="dv2-miles"></h3><p id="dv2-sub"></p></div>
@@ -3226,7 +3269,7 @@
       </div>
 
       <section class="screen no-tabs" id="admin">
-        <button class="back" onclick="show('settings')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <div class="top"><h2 class="title">Admin</h2><span><button class="pill-outline small" onclick="loadAdmin()">Refresh</button></span></div>
         <p class="note" id="ad-role"></p>
         <div class="seg lime" id="ad-tabs"><button data-tab="overview" class="on">Overview</button><button data-tab="people">People</button><button data-tab="team">Team</button></div>
@@ -3293,7 +3336,7 @@
       </section>
 
       <section class="screen no-tabs" id="recovery-qr">
-        <button class="back" onclick="show('security')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title">Recovery QR</h2>
         <p class="note">Save this somewhere that is not this phone. It is not the authenticator QR.</p>
         <img class="qr" alt="Recovery QR for Simple Accountz" src="recovery-qr.svg">
@@ -3301,7 +3344,7 @@
       </section>
 
       <section class="screen no-tabs" id="locked">
-        <button class="back" onclick="show('security')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title">Locked out</h2>
         <p class="note">Get back in with the email on the account, or with the recovery QR you saved.</p>
         <div class="field"><label>Account email</label><input id="recover-email" placeholder="field@example.com"></div>
@@ -3311,7 +3354,7 @@
       </section>
 
       <section class="screen no-tabs" id="recover-scan">
-        <button class="back" onclick="show('locked')">Back</button>
+        <button class="back" onclick="goBack()">Back</button>
         <h2 class="title">Scan recovery QR</h2>
         <p class="note">Point the camera at the recovery QR you saved. This preview uses the sample code from that image.</p>
         <img class="qr" alt="Recovery QR to scan" src="recovery-qr.svg">
@@ -3563,8 +3606,6 @@
   function goBack() {
     const current = document.querySelector(".screen.on");
     if (!current || current.id === "home") return false;
-    const back = current.querySelector(":scope > .back");
-    if (back && back.offsetParent !== null) { back.click(); return true; }
     const previous = navStack[navStack.length - 1];
     show(previous && document.getElementById(previous) ? previous : "home");
     return true;
@@ -6156,6 +6197,17 @@
     const row = SA.clientSummaries(docs, SA.LEDGER_TODAY).find((c) => c.name === name);
     setField("draft-client", name);
     if (row) { setField("draft-email", row.email); setField("draft-phone", row.phone); setField("draft-address", row.address); }
+    checkClientRisk();
+  }
+
+  // Warns when a client has a history of paying late, right where the invoice is being typed.
+  function checkClientRisk() {
+    const node = document.getElementById("draft-client-risk");
+    if (!node) return;
+    const name = document.getElementById("draft-client").value.trim();
+    const history = name ? SA.clientLateHistory(docs, transactions, name, SA.LEDGER_TODAY) : { total: 0, lateCount: 0 };
+    node.hidden = history.lateCount < 2;
+    if (!node.hidden) node.textContent = name + " has paid late " + history.lateCount + " of " + history.total + " times before.";
   }
 
   const TERMS_KEY = "simpleaccountz.terms.v1";
@@ -7050,6 +7102,10 @@
     }
     document.getElementById("emp-off").hidden = !view.timeOff;
     if (view.timeOff) {
+      const balNode = document.getElementById("emp-pto-balance");
+      const hasBal = st.ptoBalanceCenti != null;
+      balNode.hidden = !hasBal;
+      if (hasBal) balNode.textContent = "Paid time off available: " + (st.ptoBalanceCenti / 100).toFixed(1) + " hours.";
       const start = document.getElementById("emp-off-start");
       if (start && !start.value) { start.value = SA.LEDGER_TODAY; document.getElementById("emp-off-end").value = SA.LEDGER_TODAY; }
       const host = document.getElementById("emp-off-list");
@@ -7282,8 +7338,83 @@
     const before = (p.history || []).map((h) => shortDate(h.start) + " to " + (h.end ? shortDate(h.end) : "?")).join(", ");
     status.hidden = !id || (p.active && !before);
     status.textContent = (p.active ? "" : "No longer works here" + (p.end ? " since " + shortDate(p.end) : "") + ". ") + (before ? "Worked here before: " + before + "." : "");
+    renderPPChecklists(id, p);
     renderPayPersonForm();
     show("pay-person");
+  }
+
+  const ONBOARD_LABELS = { idCheck: "ID verified", directDeposit: "Direct deposit on file", offerSigned: "Offer letter signed", w4: "W-4 or W-9 on file" };
+  const OFFBOARD_LABELS = { finalPay: "Final pay issued", accessRemoved: "Access removed", equipmentReturned: "Equipment returned" };
+
+  function renderPPChecklists(id, p) {
+    document.getElementById("pp-onboard").hidden = !id;
+    document.getElementById("pp-offboard").hidden = !id || p.active;
+    document.getElementById("pp-certs").hidden = !id;
+    if (!id) return;
+    const steps = (host, checklist, labels, onToggle) => {
+      host.innerHTML = "";
+      Object.keys(labels).forEach((key) => {
+        const row = document.createElement("label");
+        row.className = "check-row";
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.checked = !!checklist[key];
+        box.onchange = () => onToggle(key, box.checked);
+        row.appendChild(box);
+        const span = document.createElement("span");
+        span.textContent = labels[key];
+        row.appendChild(span);
+        host.appendChild(row);
+      });
+    };
+    steps(document.getElementById("pp-onboard-list"), p.onboard || {}, ONBOARD_LABELS, (step, on) => {
+      payPeople = SA.setChecklistStep(payPeople, id, SA.ONBOARD_STEPS, step, on);
+      renderAll();
+      const fresh = SA.cleanPayPeople(payPeople).find((x) => x.id === id);
+      if (fresh) renderPPChecklists(id, fresh);
+    });
+    steps(document.getElementById("pp-offboard-list"), p.offboard || {}, OFFBOARD_LABELS, (step, on) => {
+      payPeople = SA.setChecklistStep(payPeople, id, SA.OFFBOARD_STEPS, step, on);
+      renderAll();
+      const fresh = SA.cleanPayPeople(payPeople).find((x) => x.id === id);
+      if (fresh) renderPPChecklists(id, fresh);
+    });
+    const host = document.getElementById("pp-certs-list");
+    host.innerHTML = "";
+    (p.certs || []).forEach((c) => {
+      const row = document.createElement("div");
+      row.className = "doc-row";
+      const info = document.createElement("span");
+      info.textContent = c.name + " — expires " + shortDate(c.expires);
+      row.appendChild(info);
+      const del = document.createElement("button");
+      del.className = "textlink";
+      del.textContent = "Remove";
+      del.onclick = () => {
+        payPeople = SA.setCerts(payPeople, id, (p.certs || []).filter((x) => x.id !== c.id));
+        renderAll();
+        const fresh = SA.cleanPayPeople(payPeople).find((x) => x.id === id);
+        if (fresh) renderPPChecklists(id, fresh);
+      };
+      row.appendChild(del);
+      host.appendChild(row);
+    });
+  }
+
+  function addPPCert() {
+    const id = editingPayPerson;
+    if (!id) return;
+    const name = payVal("pp-cert-name");
+    const expires = payVal("pp-cert-expires");
+    if (!name.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(expires)) { showPull("Enter a name and expiration date."); return; }
+    const p = SA.cleanPayPeople(payPeople).find((x) => x.id === id);
+    if (!p) return;
+    payPeople = SA.setCerts(payPeople, id, (p.certs || []).concat([{ id: "cert-" + Date.now().toString(36), name, expires }]));
+    document.getElementById("pp-cert-name").value = "";
+    document.getElementById("pp-cert-expires").value = "";
+    renderAll();
+    const fresh = SA.cleanPayPeople(payPeople).find((x) => x.id === id);
+    if (fresh) renderPPChecklists(id, fresh);
   }
 
   function renderPayPersonForm() {
@@ -10038,6 +10169,12 @@
     if (kpiLine) kpiLine.textContent = "This year " + SA.formatMoney(kpi.profit, businessCurrency) + " profit · " + SA.formatMoney(kpi.ar, businessCurrency) + " still owed to you";
     const deskNote = document.getElementById("desk-note");
     if (deskNote) deskNote.textContent = desk.rules.length + " bank rules · " + desk.stock.length + " stock items · " + desk.bills.length + " bills you pay yourself";
+    const dso = accountKind === "business" ? SA.daysSalesOutstanding(docs, transactions, SA.LEDGER_TODAY, 90) : null;
+    const dsoCard = document.getElementById("dso-card");
+    if (dsoCard) {
+      dsoCard.hidden = !dso;
+      if (dso) document.getElementById("dso-line").textContent = dso.days + (dso.days === 1 ? " day" : " days") + " on average, over the last " + dso.count + (dso.count === 1 ? " invoice" : " invoices") + " paid.";
+    }
     renderClasses();
   }
 
@@ -11673,7 +11810,7 @@
   // Back leaves the photo screen for the page it came from; it never reopens the camera.
   function backFromReceipt() {
     if (!editingExpenseId) receiptPhoto = null;
-    show("money");
+    goBack();
   }
 
   // Not happy with the photo: throw it away and take another, or just throw it away.
@@ -11993,7 +12130,7 @@
 
   function backFromInvoice() {
     if (!editingScanId) invoiceScan = null;
-    show(accountKind === "personal" ? "files" : "documents");
+    goBack();
   }
 
   function openSavedScan(doc) {
@@ -12215,6 +12352,30 @@
     receiptTaxMinor = 0; receiptExtra = {}; editingExpenseId = null; receiptPhoto = null;
     fillJobSelect("expense-job", "");
     document.getElementById("receipt-library").click();
+  }
+
+  // Things worth a glance from Home: reminders due, time-off waiting on an answer, certs expiring, overtime.
+  function renderAttention() {
+    const card = document.getElementById("attn-card");
+    const host = document.getElementById("attn-list");
+    if (!card || !host) return;
+    host.innerHTML = "";
+    if (accountKind === "business") {
+      const due = SA.remindersDue(docs, SA.LEDGER_TODAY);
+      if (due.length) clkRow(host, due.length === 1 ? "1 reminder is due" : due.length + " reminders are due",
+        "Overdue invoices with an email on file are ready for a nudge.", () => show("documents"));
+      const pending = SA.cleanTimeOff(timeOff).filter((t) => t.status === "pending");
+      if (pending.length) clkRow(host, pending.length === 1 ? "1 time-off request is waiting" : pending.length + " time-off requests are waiting",
+        "Approve or decline them in Payroll.", () => show("payroll"));
+      const certs = SA.certsExpiring(payPeople, SA.LEDGER_TODAY, 30);
+      if (certs.length) clkRow(host, certs.length === 1 ? "1 certification is expiring" : certs.length + " certifications are expiring",
+        certs.slice(0, 2).map((c) => c.name + "'s " + c.certName).join(", ") + (certs.length > 2 ? ", and more" : "") + ".", () => show("payroll"));
+      let ot = [];
+      try { ot = SA.overtimeThisPeriod(timePunches, payPeople, clkSettings(), SA.LEDGER_TODAY); } catch (error) {}
+      if (ot.length) clkRow(host, ot.length === 1 ? "1 person is in overtime this week" : ot.length + " people are in overtime this week",
+        ot.slice(0, 3).map((o) => o.name).join(", ") + ".", () => show("payroll"));
+    }
+    card.hidden = !host.children.length;
   }
 
   function renderWarnings() {
@@ -14623,6 +14784,19 @@
     if (currentTier() === "free") return true;
     try { return localStorage.getItem(BRAND_KEY) !== "off"; } catch (error) { return true; }
   }
+  const AUTO_LATE_FEE_KEY = "simpleaccountz.autolatefee.v1";
+  function autoLateFeeOn() {
+    try { return localStorage.getItem(AUTO_LATE_FEE_KEY) === "on"; } catch (error) { return false; }
+  }
+  function toggleAutoLateFee() {
+    try { localStorage.setItem(AUTO_LATE_FEE_KEY, autoLateFeeOn() ? "off" : "on"); } catch (error) {}
+    renderAll();
+  }
+  function renderAutoLateFeeRow() {
+    const sw = document.getElementById("late-fee-switch");
+    if (sw) sw.classList.toggle("off", !autoLateFeeOn());
+  }
+
   function toggleBrand() {
     if (currentTier() === "free") { openUpgrade("brand"); return; }
     try { localStorage.setItem(BRAND_KEY, brandOn() ? "off" : "on"); } catch (error) {}
@@ -15487,6 +15661,61 @@
     showPull(owed + " written off.");
   }
 
+  function toggleCollectionsLive() {
+    const doc = docs.find((item) => item.id === viewingDocId);
+    if (!doc) return;
+    docs = SA.setCollectionStatus(docs, doc.id, !doc.collections);
+    logActivity([SA.activityEntry("collections", (doc.collections ? "Took " + (doc.number || "an invoice") + " out of collections." : (doc.number || "An invoice") + " for " + doc.name + " was marked in collections."), null, { docId: doc.id })]);
+    renderAll();
+    openDoc(doc.id);
+  }
+
+  function addCollectionNoteLive() {
+    const doc = docs.find((item) => item.id === viewingDocId);
+    if (!doc) return;
+    const text = payVal("dv-collect-note");
+    if (!text.trim()) return;
+    docs = SA.addCollectionNote(docs, doc.id, text, Date.now());
+    document.getElementById("dv-collect-note").value = "";
+    renderAll();
+    openDoc(doc.id);
+  }
+
+  function openPlanForm() {
+    const doc = docs.find((item) => item.id === viewingDocId);
+    if (!doc) return;
+    document.getElementById("dv-plan-form").hidden = false;
+    document.getElementById("dv-plan-msg").textContent = "";
+    document.getElementById("dv-plan-clear").hidden = !doc.installments;
+    if (!document.getElementById("dv-plan-first").value) document.getElementById("dv-plan-first").value = SA.shiftDate(SA.LEDGER_TODAY, 14);
+  }
+
+  function savePlanLive() {
+    const doc = docs.find((item) => item.id === viewingDocId);
+    if (!doc) return;
+    const calc = SA.calculateDocument(doc);
+    if (!calc.ok) return;
+    const count = parseInt(payVal("dv-plan-count"), 10);
+    const first = payVal("dv-plan-first");
+    const every = parseInt(payVal("dv-plan-every"), 10);
+    const sched = SA.planInstallments(calc.totalMinor, count, first, every);
+    if (!sched) { document.getElementById("dv-plan-msg").textContent = "Check the number of installments and the first due date."; return; }
+    docs = SA.setInstallments(docs, doc.id, sched);
+    document.getElementById("dv-plan-form").hidden = true;
+    renderAll();
+    openDoc(doc.id);
+    showPull("Payment plan saved: " + sched.length + " installments.");
+  }
+
+  function clearPlanLive() {
+    const doc = docs.find((item) => item.id === viewingDocId);
+    if (!doc) return;
+    docs = SA.setInstallments(docs, doc.id, null);
+    document.getElementById("dv-plan-form").hidden = true;
+    renderAll();
+    openDoc(doc.id);
+  }
+
   function duplicateDoc() {
     const doc = docs.find((item) => item.id === viewingDocId);
     if (!doc) return;
@@ -15629,6 +15858,27 @@
     document.getElementById("dv-void").hidden = !voidable;
     document.getElementById("dv-writeoff").hidden = !(open && !draft);
     document.getElementById("dv-copy").hidden = !(doc.type === "invoice" && Array.isArray(doc.lines) && doc.lines.length);
+    document.getElementById("dv-collect").hidden = !(doc.type === "invoice" && !draft);
+    document.getElementById("dv-collect").textContent = doc.collections ? "Not in collections" : "Mark as in collections";
+    document.getElementById("dv-collections").hidden = !doc.collections;
+    if (doc.collections) {
+      document.getElementById("dv-collect-sub").textContent = "Marked in collections. Notes stay with this invoice.";
+      const host = document.getElementById("dv-collect-notes");
+      host.innerHTML = "";
+      (doc.collectionNotes || []).slice().reverse().forEach((n) => {
+        const row = document.createElement("p");
+        row.className = "note";
+        row.textContent = shortDate(new Date(n.at).toISOString().slice(0, 10)) + " — " + n.text;
+        host.appendChild(row);
+      });
+    }
+    document.getElementById("dv-plan-btn").hidden = !(doc.type === "invoice" && open && !draft);
+    document.getElementById("dv-plan-btn").textContent = doc.installments ? "Change the payment plan" : "Set up a payment plan";
+    document.getElementById("dv-plan-form").hidden = true;
+    const cur = SA.currentInstallment(doc, SA.LEDGER_TODAY);
+    const planNote = document.getElementById("dv-plan-note");
+    planNote.hidden = !cur;
+    if (cur) planNote.textContent = "Installment " + (cur.index + 1) + " of " + cur.n + ": " + SA.formatMoney(cur.remainingMinor, doc.currency) + (cur.overdue ? " overdue, was due " : " due ") + shortDate(cur.due) + ".";
     document.getElementById("dv-accept").hidden = !(isEst && doc.stored === "sent");
     document.getElementById("dv-decline").hidden = !(isEst && doc.stored === "sent");
     document.getElementById("dv-convert").hidden = !(isEst && (doc.stored === "sent" || doc.stored === "accepted"));
@@ -15787,6 +16037,8 @@
     if (!doc) return;
     markHandled("remind", doc.id);
     sendReminder(doc);
+    const due = SA.reminderKindsDue(doc, SA.LEDGER_TODAY);
+    if (due.length) docs = SA.markReminded(docs, doc.id, due[due.length - 1]);
     logActivity([SA.activityEntry("reminded", "A reminder for " + (doc.number || "an invoice") + " was opened for " + doc.name + ".", null, { docId: doc.id })]);
     renderAll();
   }
@@ -17618,6 +17870,12 @@
 
   function renderAll() {
     runAutopilot();
+    try {
+      if (accountKind === "business" && autoLateFeeOn()) {
+        const fees = SA.autoApplyLateFees(docs, SA.LEDGER_TODAY);
+        if (fees.changed) docs = fees.docs;
+      }
+    } catch (error) {}
     try { renderSharingRow(); } catch (error) {}
     try { renderEarnRows(); } catch (error) {}
     try { renderStripe(); } catch (error) {}
@@ -17628,6 +17886,8 @@
     renderHome();
     renderDocs();
     try { if (docSide === "out") renderPayables(); } catch (error) {}
+    try { renderAutoLateFeeRow(); } catch (error) {}
+    try { renderAttention(); } catch (error) {}
     renderWarnings();
     renderBanks();
     renderPlatform();
@@ -17800,6 +18060,7 @@
       applyDraftMath();
       renderDocs();
       renderRecent();
+      if (id === "draft-client") checkClientRisk();
     });
   });
 </script>

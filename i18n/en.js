@@ -1879,7 +1879,12 @@ null,
   "The invoice this payment was for was deleted. The payment is still in your money.",
   "Receivables",
   "Payables",
-  "Money owed to you or by you"
+  "Money owed to you or by you",
+"Add a note","Add note","Called, left a voicemail...","Change the payment plan","Check the number of installments and the first due date.","Collections","Days between installments","First installment due","Installment","Mark as in collections","Marked in collections. Notes stay with this invoice.","Not in collections","Number of installments","Payment plan saved:","Remove the payment plan","Save plan","Set up a payment plan",
+"Automatically apply late fees","Needs your attention",
+"Certifications and licenses","Driver's license, first-aid card...","Enter a name and expiration date.","Expires","Offboarding","Onboarding",
+"Paid time off available:",
+"Days to get paid","day","days"
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

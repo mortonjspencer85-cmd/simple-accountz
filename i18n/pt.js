@@ -1877,7 +1877,12 @@ null,
   "A fatura deste pagamento foi excluída. O pagamento continua no seu dinheiro.",
   "Contas a receber",
   "Contas a pagar",
-  "Dinheiro que devem a você ou que você deve"
+  "Dinheiro que devem a você ou que você deve",
+"Adicionar uma nota","Adicionar nota","Liguei, deixei mensagem de voz…","Alterar o plano de pagamento","Verifique o número de parcelas e a primeira data de vencimento.","Cobrança","Dias entre as parcelas","Vencimento da primeira parcela","Parcela","Marcar como em cobrança","Marcada em cobrança. As notas ficam junto a esta fatura.","Não está em cobrança","Número de parcelas","Plano de pagamento salvo:","Remover o plano de pagamento","Salvar plano","Configurar um plano de pagamento",
+"Aplicar multas por atraso automaticamente","Precisa da sua atenção",
+"Certificações e licenças","Carteira de motorista, cartão de primeiros socorros...","Informe um nome e uma data de validade.","Vence","Desligamento","Integração",
+"Tempo livre remunerado disponível:",
+"Dias para receber","dia","dias"
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

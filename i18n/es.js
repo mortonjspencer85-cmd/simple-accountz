@@ -1877,7 +1877,12 @@ null,
   "La factura de este pago se eliminó. El pago sigue en tu dinero.",
   "Cuentas por cobrar",
   "Cuentas por pagar",
-  "Dinero que te deben o que debes"
+  "Dinero que te deben o que debes",
+"Añadir una nota","Añadir nota","Llamé, dejé un mensaje de voz…","Cambiar el plan de pagos","Revisa el número de cuotas y la primera fecha de vencimiento.","Cobros","Días entre cuotas","Vencimiento de la primera cuota","Cuota","Marcar como en cobranza","Marcada en cobranza. Las notas quedan junto a esta factura.","No está en cobranza","Número de cuotas","Plan de pagos guardado:","Eliminar el plan de pagos","Guardar plan","Configurar un plan de pagos",
+"Aplicar recargos por mora automáticamente","Necesita tu atención",
+"Certificaciones y licencias","Licencia de conducir, tarjeta de primeros auxilios...","Ingresa un nombre y una fecha de vencimiento.","Vence","Salida del empleado","Incorporación",
+"Tiempo libre pagado disponible:",
+"Días para cobrar","día","días"
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

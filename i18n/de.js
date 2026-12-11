@@ -1877,7 +1877,12 @@ null,
   "Die Rechnung zu dieser Zahlung wurde gelöscht. Die Zahlung ist weiterhin bei deinem Geld.",
   "Forderungen",
   "Verbindlichkeiten",
-  "Geld, das man dir schuldet oder das du schuldest"
+  "Geld, das man dir schuldet oder das du schuldest",
+"Notiz hinzufügen","Notiz hinzufügen","Angerufen, Nachricht hinterlassen …","Zahlungsplan ändern","Prüfen Sie die Anzahl der Raten und das erste Fälligkeitsdatum.","Inkasso","Tage zwischen den Raten","Erste Rate fällig am","Rate","Als in Inkasso markieren","Als in Inkasso markiert. Notizen bleiben bei dieser Rechnung.","Nicht in Inkasso","Anzahl der Raten","Zahlungsplan gespeichert:","Zahlungsplan entfernen","Plan speichern","Zahlungsplan einrichten",
+"Verspätungsgebühren automatisch anwenden","Braucht Ihre Aufmerksamkeit",
+"Zertifizierungen und Lizenzen","Führerschein, Erste-Hilfe-Nachweis...","Geben Sie einen Namen und ein Ablaufdatum ein.","Läuft ab","Offboarding","Onboarding",
+"Verfügbare bezahlte Freizeit:",
+"Tage bis zur Bezahlung","Tag","Tage"
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

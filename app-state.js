@@ -4784,7 +4784,7 @@ function readInvoiceText(text, today, dayFirst) {
 // announced twice.
 const ACTIVITY_MAX = 60;
 const ACTIVITY_KINDS = [
-  "sent", "paid", "overdue", "match", "sort", "recur", "late_fee", "reminded",
+  "sent", "paid", "overdue", "match", "sort", "recur", "late_fee", "reminded", "collections",
   // Bank feed. Nothing produces these yet: they arrive once a bank provider is
   // connected and its events are handed to applyBankEvents.
   "check_cleared", "deposit", "bill_paid", "payment_cleared"
@@ -6501,7 +6501,10 @@ function cleanPayPerson(raw) {
     hoursSource: raw.hoursSource === "manual" || raw.hoursSource === "clock" ? raw.hoursSource : "",
     start: isIso(raw.start) ? raw.start : "",
     active: raw.active !== false,
-    updated: Number(raw.updated) || 0
+    updated: Number(raw.updated) || 0,
+    onboard: cleanChecklist(raw.onboard, ONBOARD_STEPS),
+    offboard: cleanChecklist(raw.offboard, OFFBOARD_STEPS),
+    certs: cleanCerts(raw.certs)
   },
   // The last day worked, earlier stretches, and "deleted but has pay history" only when there are any.
   raw.active === false && isIso(raw.end) ? { end: raw.end } : {},
@@ -6755,6 +6758,7 @@ function clockRoster(people, runs, today, currency) {
       out.pay = { payType: p.payType, rateMinor: p.rateMinor, lastDate: mine.length ? mine[0].payDate : "", lastNetMinor: line ? line.netMinor : 0, lastGrossMinor: line ? line.grossMinor : 0, currency: currency || "USD",
         ytdGrossMinor: mine.filter((r) => r.payDate.slice(0, 4) === String(today).slice(0, 4)).reduce((a, r) => a + r.lines.filter((l) => l.personId === p.id).reduce((b, l) => b + l.grossMinor, 0), 0) };
     }
+    if (p.perms.timeOff) out.ptoBalanceCenti = ptoBalanceCenti(p, runs);
     return out;
   });
 }
@@ -9682,11 +9686,218 @@ function upgradeCopy(reason, context) {
   return Object.assign({ price, saving: annualSaving("plus") }, item);
 }
 
+// ---- Checklists: onboarding and offboarding steps, and certifications that expire ----
+const ONBOARD_STEPS = ["idCheck", "directDeposit", "offerSigned", "w4"];
+const OFFBOARD_STEPS = ["finalPay", "accessRemoved", "equipmentReturned"];
+
+function cleanChecklist(raw, steps) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  return steps.reduce((o, s) => { o[s] = !!r[s]; return o; }, {});
+}
+function setChecklistStep(people, id, steps, step, on) {
+  if (steps.indexOf(step) === -1) return people || [];
+  return (people || []).map((p) => (p.id !== id ? p : Object.assign({}, p, {
+    onboard: steps === ONBOARD_STEPS ? Object.assign({}, p.onboard, { [step]: !!on }) : p.onboard,
+    offboard: steps === OFFBOARD_STEPS ? Object.assign({}, p.offboard, { [step]: !!on }) : p.offboard
+  })));
+}
+function checklistProgress(checklist, steps) {
+  const c = checklist && typeof checklist === "object" ? checklist : {};
+  return { done: steps.filter((s) => c[s]).length, total: steps.length };
+}
+function cleanCert(raw) {
+  if (!raw || typeof raw !== "object" || typeof raw.id !== "string" || !isIso(raw.expires)) return null;
+  const name = String(raw.name || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 80);
+  if (!name) return null;
+  return { id: raw.id.slice(0, 60), name, expires: raw.expires };
+}
+function cleanCerts(list) {
+  return (Array.isArray(list) ? list : []).map(cleanCert).filter(Boolean).slice(0, 30);
+}
+function setCerts(people, id, certs) {
+  return (people || []).map((p) => (p.id !== id ? p : Object.assign({}, p, { certs: cleanCerts(certs) })));
+}
+// Expiring within the window, nearest first; already-expired ones are included and flagged.
+function certsExpiring(people, today, withinDays) {
+  const win = Number.isSafeInteger(withinDays) && withinDays > 0 ? withinDays : 30;
+  const day = today || LEDGER_TODAY;
+  const cutoff = shiftDate(day, win);
+  const out = [];
+  (Array.isArray(people) ? people : []).filter((p) => p && p.active).forEach((p) => {
+    (Array.isArray(p.certs) ? p.certs : []).forEach((c) => {
+      if (c.expires <= cutoff) out.push({ personId: p.id, name: p.name, certId: c.id, certName: c.name, expires: c.expires, expired: c.expires < day });
+    });
+  });
+  return out.sort((a, b) => (a.expires < b.expires ? -1 : a.expires > b.expires ? 1 : 0));
+}
+
+// Anyone over their weekly overtime threshold in the current week, for the payroll screen's warning.
+function overtimeThisPeriod(punches, people, settings, today) {
+  const s = cleanTimeSettings(settings);
+  const week = tcWeekStart(today || LEDGER_TODAY);
+  const out = [];
+  cleanPayPeople(people).filter((p) => p.kind === "employee" && p.active && p.perms.hours).forEach((p) => {
+    const w = timesheet(punches, p.id, week, tcAddDays(week, 6), s, Date.now());
+    if (w.overtimeMin > 0) out.push({ personId: p.id, name: p.name, overtimeMin: w.overtimeMin });
+  });
+  return out;
+}
+
+// ---- Receivables: reminders due, collections, days sales outstanding, payment plans, late-payer history ----
+const REMINDER_SCHEDULE = [{ kind: "before", days: -3 }, { kind: "due", days: 0 }, { kind: "15", days: 15 }, { kind: "30", days: 30 }];
+
+// The reminder kinds (in order) an invoice has crossed the threshold for but has not been reminded of yet.
+function reminderKindsDue(doc, today) {
+  if (!doc || !isOpenInvoice(doc) || !doc.due || !doc.email) return [];
+  const days = daysBetween(doc.due, today || LEDGER_TODAY);
+  const already = Array.isArray(doc.remindedKinds) ? doc.remindedKinds : [];
+  return REMINDER_SCHEDULE.filter((r) => days >= r.days && already.indexOf(r.kind) === -1).map((r) => r.kind);
+}
+function remindersDue(docs, today) {
+  const out = [];
+  (Array.isArray(docs) ? docs : []).forEach((doc) => {
+    const kinds = reminderKindsDue(doc, today);
+    if (kinds.length) out.push({ docId: doc.id, kind: kinds[kinds.length - 1] });
+  });
+  return out;
+}
+function markReminded(docs, id, kind) {
+  return (docs || []).map((doc) => (doc.id !== id ? doc : Object.assign({}, doc, {
+    remindedKinds: (Array.isArray(doc.remindedKinds) ? doc.remindedKinds : []).concat([kind]).slice(-8)
+  })));
+}
+
+function setCollectionStatus(docs, id, on) {
+  return (docs || []).map((doc) => {
+    if (doc.id !== id) return doc;
+    if (!on) { const copy = Object.assign({}, doc); delete copy.collections; return copy; }
+    return Object.assign({}, doc, { collections: true });
+  });
+}
+function addCollectionNote(docs, id, text, when) {
+  const note = String(text || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 300);
+  if (!note) return docs || [];
+  return (docs || []).map((doc) => (doc.id !== id ? doc : Object.assign({}, doc, {
+    collectionNotes: (Array.isArray(doc.collectionNotes) ? doc.collectionNotes : []).concat([{ at: when || Date.now(), text: note }]).slice(-50)
+  })));
+}
+
+// Average days from when a paid invoice was sent to its last payment, over invoices sent within the window.
+function daysSalesOutstanding(docs, transactions, today, windowDays) {
+  const win = Number.isSafeInteger(windowDays) && windowDays > 0 ? windowDays : 90;
+  const since = shiftDate(today || LEDGER_TODAY, -win);
+  const paid = (Array.isArray(docs) ? docs : []).filter((d) => d.type === "invoice" && d.stored === "paid" && isIso(d.sentOn) && d.sentOn >= since);
+  if (!paid.length) return null;
+  let totalDays = 0, n = 0;
+  paid.forEach((doc) => {
+    const pays = (Array.isArray(transactions) ? transactions : []).filter((t) => t && t.invoiceId === doc.id && t.kind === "in");
+    if (!pays.length) return;
+    const last = pays.reduce((max, t) => (t.date > max ? t.date : max), pays[0].date);
+    totalDays += Math.max(0, daysBetween(doc.sentOn, last));
+    n += 1;
+  });
+  return n ? { days: Math.round(totalDays / n), count: n } : null;
+}
+
+// An even split of a total into `count` installments spaced `everyDays` apart; the remainder goes on the last one.
+function planInstallments(totalMinor, count, firstDue, everyDays) {
+  const n = Math.min(Math.max(Math.round(count) || 0, 2), 24);
+  if (!isIso(firstDue) || !Number.isSafeInteger(totalMinor) || totalMinor <= 0) return null;
+  const every = Math.min(Math.max(Math.round(everyDays) || 30, 1), 365);
+  const base = Math.floor(totalMinor / n);
+  const sched = [];
+  let used = 0;
+  for (let i = 0; i < n; i++) {
+    const amt = i === n - 1 ? totalMinor - used : base;
+    used += amt;
+    sched.push({ due: shiftDate(firstDue, i * every), amountMinor: amt });
+  }
+  return sched;
+}
+// Installments replace the single due date with a schedule; the invoice's own "due" becomes the last one,
+// so existing aging and totals keep working, while currentInstallment below finds the nearer one to show.
+function setInstallments(docs, id, installments) {
+  return (docs || []).map((doc) => {
+    if (doc.id !== id) return doc;
+    if (!installments || !installments.length) { const copy = Object.assign({}, doc); delete copy.installments; return copy; }
+    return Object.assign({}, doc, { installments, due: installments[installments.length - 1].due });
+  });
+}
+// Which installment is next: payments made so far are applied against the schedule in order.
+function currentInstallment(doc, today) {
+  const sched = doc && Array.isArray(doc.installments) ? doc.installments : null;
+  if (!sched || !sched.length) return null;
+  const calc = calculateDocument(doc);
+  const total = calc.ok ? calc.totalMinor : (doc.totalMinor || 0);
+  const paidSoFar = Math.max(0, total - balanceOf(doc));
+  let used = 0;
+  for (let i = 0; i < sched.length; i++) {
+    const amt = sched[i].amountMinor;
+    if (used + amt > paidSoFar) {
+      return { index: i, n: sched.length, due: sched[i].due, amountMinor: amt, remainingMinor: used + amt - paidSoFar, overdue: sched[i].due < (today || LEDGER_TODAY) };
+    }
+    used += amt;
+  }
+  return null;
+}
+
+// How often a client's invoices have run late: paid after their due date, or still open and overdue now.
+function clientLateHistory(docs, transactions, clientName, today) {
+  const key = String(clientName || "").trim().toLowerCase();
+  if (!key) return { total: 0, lateCount: 0 };
+  let total = 0, lateCount = 0;
+  (Array.isArray(docs) ? docs : []).filter((d) => d.type === "invoice" && String(d.name || "").trim().toLowerCase() === key && (OPEN_STORED.indexOf(d.stored) !== -1 || d.stored === "paid") && isIso(d.due)).forEach((d) => {
+    total += 1;
+    if (d.stored === "paid") {
+      const pays = (Array.isArray(transactions) ? transactions : []).filter((t) => t && t.invoiceId === d.id && t.kind === "in");
+      const last = pays.length ? pays.reduce((max, t) => (t.date > max ? t.date : max), pays[0].date) : null;
+      if (last && last > d.due) lateCount += 1;
+    } else if (isOpenInvoice(d) && d.due < (today || LEDGER_TODAY)) lateCount += 1;
+  });
+  return { total, lateCount };
+}
+
+// Applies a late fee to every open invoice that has crossed the grace period and has none yet.
+function autoApplyLateFees(docs, today, rateBps) {
+  let next = Array.isArray(docs) ? docs : [];
+  let changed = 0;
+  next.slice().forEach((doc) => {
+    if (doc.type !== "invoice") return;
+    const quote = lateFeeQuote(doc, today, rateBps);
+    if (quote.ok && quote.feeMinor > 0) {
+      const applied = applyLateFee(next, doc.id, today, rateBps);
+      if (applied.applied) { next = applied.docs; changed += 1; }
+    }
+  });
+  return { docs: next, changed };
+}
+
 const SA = {
   CURRENCIES,
   switchAccountBooks,
   expenseAccountId,
   forgetDeletedDocs,
+  cleanChecklist,
+  setChecklistStep,
+  checklistProgress,
+  ONBOARD_STEPS,
+  OFFBOARD_STEPS,
+  cleanCert,
+  cleanCerts,
+  setCerts,
+  certsExpiring,
+  overtimeThisPeriod,
+  reminderKindsDue,
+  remindersDue,
+  markReminded,
+  setCollectionStatus,
+  addCollectionNote,
+  daysSalesOutstanding,
+  planInstallments,
+  setInstallments,
+  currentInstallment,
+  clientLateHistory,
+  autoApplyLateFees,
   BOOKS_KEY,
   todayIso,
   shiftDate,

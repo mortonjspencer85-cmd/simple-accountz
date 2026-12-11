@@ -1877,7 +1877,12 @@ null,
   "La facture de ce paiement a été supprimée. Le paiement reste dans votre argent.",
   "Créances",
   "Dettes fournisseurs",
-  "Argent qu'on vous doit ou que vous devez"
+  "Argent qu'on vous doit ou que vous devez",
+"Ajouter une note","Ajouter une note","Appelé, message vocal laissé…","Modifier l'échéancier de paiement","Vérifiez le nombre d'échéances et la première date d'échéance.","Recouvrement","Jours entre les échéances","Échéance de la première tranche","Échéance","Marquer comme en recouvrement","Marquée en recouvrement. Les notes restent liées à cette facture.","Pas en recouvrement","Nombre d'échéances","Échéancier de paiement enregistré :","Supprimer l'échéancier de paiement","Enregistrer l'échéancier","Configurer un échéancier de paiement",
+"Appliquer automatiquement les frais de retard","Nécessite votre attention",
+"Certifications et permis","Permis de conduire, carte de premiers secours...","Entrez un nom et une date d'expiration.","Expire","Départ","Intégration",
+"Congés payés disponibles :",
+"Jours pour être payé","jour","jours"
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
