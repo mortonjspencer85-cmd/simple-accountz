@@ -1874,7 +1874,10 @@ null,
   "首席木匠",
   "使用示例数据的演示。你在这里做的任何操作都不会被保存。",
   "获取 Simple Accountz",
-  "此付款对应的发票已被删除。这笔付款仍保留在你的资金记录中。"
+  "此付款对应的发票已被删除。这笔付款仍保留在你的资金记录中。",
+  "应收款",
+  "应付款",
+  "别人欠你的钱或你欠的钱"
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

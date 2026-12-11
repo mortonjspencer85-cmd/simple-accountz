@@ -3274,6 +3274,46 @@ function serializeBooks(state) {
   });
 }
 
+// A deleted invoice or estimate leaves nothing behind. The payments and refunds it recorded go with it,
+// and are remembered as deleted so no other device brings them back. Money that came in on its own (a bank
+// deposit, a Stripe payout, an income line typed by hand) is real and stays, but no longer counts as that
+// invoice's payment or carries its tax. Its activity lines go, and a booking that pointed at it lets go.
+function forgetDeletedDocs(books) {
+  const b = books || {};
+  const deleted = Object.assign({}, b.deleted || {});
+  const live = {};
+  (Array.isArray(b.docs) ? b.docs : []).forEach((doc) => { if (doc && doc.id) live[doc.id] = true; });
+  const gone = (id) => typeof id === "string" && !!id && Object.prototype.hasOwnProperty.call(deleted, id) && !live[id];
+  const own = (tx) => {
+    const id = String(tx.id || "");
+    return id.indexOf("pay-" + tx.invoiceId) === 0 || id.indexOf("refund-" + tx.invoiceId) === 0;
+  };
+  const clean = (list) => {
+    const out = [];
+    (Array.isArray(list) ? list : []).forEach((tx) => {
+      if (!tx || !gone(tx.invoiceId)) { out.push(tx); return; }
+      if (own(tx)) { deleted[tx.id] = deleted[tx.invoiceId]; return; }
+      const copy = Object.assign({}, tx);
+      delete copy.invoiceId;
+      delete copy.taxMinor;
+      delete copy.totalMinor;
+      out.push(copy);
+    });
+    return out;
+  };
+  const out = Object.assign({}, b, {
+    docs: (Array.isArray(b.docs) ? b.docs : []).filter((doc) => !doc || !Object.prototype.hasOwnProperty.call(deleted, doc.id)),
+    business: clean(b.business),
+    personal: clean(b.personal),
+    activity: (Array.isArray(b.activity) ? b.activity : []).filter((item) => !item || !gone(item.docId)),
+    deleted
+  });
+  if (b.desk && Array.isArray(b.desk.gigs)) {
+    out.desk = Object.assign({}, b.desk, { gigs: b.desk.gigs.map((g) => (g && gone(g.docId) ? Object.assign({}, g, { docId: "" }) : g)) });
+  }
+  return out;
+}
+
 function restoreBooks(text) {
   const base = emptyBooks();
   if (!text) return base;
@@ -3281,7 +3321,7 @@ function restoreBooks(text) {
   try { raw = JSON.parse(text); } catch (error) { return base; }
   if (!raw || typeof raw !== "object" || raw.version !== 1) return base;
   const arr = (value) => (Array.isArray(value) ? value.filter((item) => item && typeof item === "object") : []);
-  return {
+  return forgetDeletedDocs({
     version: 1,
     businessName: typeof raw.businessName === "string" ? raw.businessName.slice(0, 80) : "",
     accountKind: ACCOUNT_KINDS.indexOf(raw.accountKind) !== -1 ? raw.accountKind : "business",
@@ -3306,7 +3346,7 @@ function restoreBooks(text) {
     notifyPrefs: cleanNotifyPrefs(raw.notifyPrefs),
     stripe: cleanStripe(raw.stripe),
     desk: cleanDesk(raw.desk)
-  };
+  });
 }
 
 // ---- Stripe: the business's own Stripe account, linked with Stripe Connect ----
@@ -9646,6 +9686,7 @@ const SA = {
   CURRENCIES,
   switchAccountBooks,
   expenseAccountId,
+  forgetDeletedDocs,
   BOOKS_KEY,
   todayIso,
   shiftDate,

@@ -1874,7 +1874,10 @@ null,
   "Charpentier principal",
   "Démo avec des données d'exemple. Rien de ce que vous faites ici n'est enregistré.",
   "Obtenir Simple Accountz",
-  "La facture de ce paiement a été supprimée. Le paiement reste dans votre argent."
+  "La facture de ce paiement a été supprimée. Le paiement reste dans votre argent.",
+  "Créances",
+  "Dettes fournisseurs",
+  "Argent qu'on vous doit ou que vous devez"
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

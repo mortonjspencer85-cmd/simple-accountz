@@ -1246,6 +1246,10 @@
   button.card.cal-open, .card.cal-open { display: block; width: 100%; border: 0; margin: 0 0 10px; text-align: left; cursor: pointer; font: inherit; color: inherit; }
   .card.cal-open:hover, .card.cal-open:focus-visible { outline: 2px solid var(--green, #1f6f43); outline-offset: 1px; }
   .cal-grid .evs em { cursor: pointer; }
+
+  .ledger-seg { margin: 4px 0 12px; }
+  #documents.side-out .recv-side { display: none; }
+  #ledgerseg[hidden], #payables[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -1494,6 +1498,16 @@
           <button class="pill small biz-only" onclick="openSheet('new')">New</button>
           <button class="hdr-icon avatar" onclick="goProfile()" aria-label="Your profile and account"><span id="hdr-initial2">?</span></button>
         </div>
+        <div class="seg ledger-seg biz-only" id="ledgerseg" role="tablist" aria-label="Money owed to you or by you">
+          <button class="on" type="button" role="tab" aria-selected="true" data-side="in" onclick="setDocSide('in')">Receivables</button>
+          <button type="button" role="tab" aria-selected="false" data-side="out" onclick="setDocSide('out')">Payables</button>
+        </div>
+        <div id="payables" hidden>
+          <div class="card" id="ap-summary"><h3 id="ap-head">Nothing to pay</h3><p id="ap-sub"></p></div>
+          <div id="ap-list"></div>
+          <button class="pill" type="button" onclick="show('bills')">Add a bill</button>
+        </div>
+        <div class="recv-side">
         <div id="docs-personal" hidden>
           <div class="card"><h3>This is a personal account</h3><p>Invoices, estimates, clients, deposits, late fees, and the sales-tax packet belong to a business account.</p></div>
           <button class="pill" onclick="chooseKind('business')">Use a business account</button>
@@ -1510,6 +1524,7 @@
         </div>
         <button class="textlink" onclick="beginInvoiceScan()">Scan an invoice</button>
         <button class="textlink" onclick="show('files')">Upload a file</button>
+        </div>
       </section>
 
       <section class="screen no-tabs" id="editor">
@@ -4231,7 +4246,57 @@
     downloadCalendarEntry(item.id);
   }
 
+  // Documents has two sides: receivables (invoices, estimates, receipts: money owed to you) and
+  // payables (bills: money you owe). The switch keeps them apart.
+  let docSide = "in";
+  function setDocSide(side) {
+    docSide = side === "out" && accountKind === "business" ? "out" : "in";
+    const screen = document.getElementById("documents");
+    if (screen) screen.classList.toggle("side-out", docSide === "out");
+    document.querySelectorAll("#ledgerseg button").forEach((b) => {
+      const on = b.dataset.side === docSide;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    const pay = document.getElementById("payables");
+    if (pay) pay.hidden = docSide !== "out";
+    if (docSide === "out") renderPayables(); else renderDocs();
+  }
+
+  function renderPayables() {
+    const host = document.getElementById("ap-list");
+    if (!host) return;
+    const m = (v, c) => SA.formatMoney(v, c || businessCurrency);
+    const bills = (desk && desk.bills) || [];
+    const sum = SA.billsSummary(bills, SA.LEDGER_TODAY, businessCurrency);
+    document.getElementById("ap-head").textContent = sum.owedMinor ? m(sum.owedMinor) + " to pay" : "Nothing to pay";
+    document.getElementById("ap-sub").textContent = [
+      sum.overdue.n ? sum.overdue.n + " overdue (" + m(sum.overdue.minor) + ")" : "",
+      sum.due_soon.n ? sum.due_soon.n + " due this week (" + m(sum.due_soon.minor) + ")" : "",
+      sum.scheduled.n ? sum.scheduled.n + " scheduled" : ""
+    ].filter(Boolean).join(" \u00b7 ") || "Add the bills you pay yourself, and see what is coming up.";
+    const order = { overdue: 0, due_soon: 1, scheduled: 2, paid: 3 };
+    const rows = bills.map((b) => ({ b, state: SA.billState(b, SA.LEDGER_TODAY) }))
+      .sort((x, y) => (order[x.state] - order[y.state]) || (x.b.next < y.b.next ? -1 : (x.b.next > y.b.next ? 1 : 0)));
+    host.innerHTML = "";
+    rows.forEach(({ b, state }) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "doc";
+      button.innerHTML = '<span class="name"></span><span class="amt"></span><span class="sub"></span><span class="chip"></span>';
+      button.querySelector(".name").textContent = b.name;
+      button.querySelector(".amt").textContent = m(b.amountMinor, b.currency);
+      button.querySelector(".sub").textContent = state === "paid" ? "Paid on " + b.paidOn : shortDate(b.next) + (b.category ? " \u00b7 " + b.category : "");
+      const chip = button.querySelector(".chip");
+      chip.className = "chip " + (state === "overdue" ? "overdue" : state === "paid" ? "paid" : "sent");
+      chip.textContent = SA.BILL_STATE_WORDS[state];
+      button.onclick = () => show("bills");
+      host.appendChild(button);
+    });
+  }
+
   function showFiltered(kind) {
+    setDocSide("in");
     statusFilter = kind;
     docType = "invoice";
     document.querySelectorAll("#docseg button").forEach(button => {
@@ -4468,6 +4533,8 @@
     document.querySelectorAll(".biz-only").forEach((node) => {
       node.hidden = !business;
     });
+    // Receivables and payables are a business's books; a personal account has neither switch nor bill list here.
+    if (!business && docSide === "out") setDocSide("in");
     const homeBusiness = document.getElementById("home-business");
     const homePersonal = document.getElementById("home-personal");
     const docsTools = document.getElementById("docs-tools");
@@ -12230,7 +12297,11 @@
           punches.push({ id: "p-" + who + "-" + d, personId: who, day, inAt: start, outAt: start + 8.5 * 3600000, breaks: [{ s: start + 4 * 3600000, e: start + 4.5 * 3600000 }], by: "employee", approved: true, confirmed: true });
         }
       });
+      const bills = [["Studio rent", 185000, 3, "month", "Rent"], ["Harbor Lumber", 64250, -4, "", "Materials"], ["Truck insurance", 21500, 12, "month", "Insurance"], ["Phone and internet", 9800, 6, "month", "Utilities"], ["Tool rental", 32000, 1, "", "Equipment"]]
+        .map((row) => SA.newBill({ name: row[0], amountMinor: row[1], next: SA.shiftDate(today, row[2]), every: row[3], category: row[4] }, "USD", today))
+        .filter((made) => made.ok).map((made) => made.bill);
       extras = {
+        desk: SA.cleanDesk({ bills }),
         personal,
         jobs: [
           { id: "job-deck", name: "Harbor deck rebuild", client: "Oak Street HOA", budgetMinor: 900000, status: "open", created: SA.shiftDate(today, -40) },
@@ -12405,12 +12476,23 @@
     if (steps) steps.hidden = false;
   }
 
+  function deletedCount(text) {
+    try { const raw = JSON.parse(text || "null"); return raw && raw.deleted ? Object.keys(raw.deleted).length : 0; } catch (error) { return 0; }
+  }
+
   function startLive() {
     SA.LEDGER_TODAY = SA.todayIso();
     let saved = SA.emptyBooks();
-    try { saved = SA.restoreBooks(localStorage.getItem(SA.BOOKS_KEY)); } catch (error) { saved = SA.emptyBooks(); }
+    let leftovers = false;
+    try {
+      const text = localStorage.getItem(SA.BOOKS_KEY);
+      saved = SA.restoreBooks(text);
+      leftovers = Object.keys(saved.deleted || {}).length > deletedCount(text);
+    } catch (error) { saved = SA.emptyBooks(); }
     if (DEMO) saved = demoBooks(SA.LEDGER_TODAY);
     applyBooksState(saved);
+    // Payments left over from a document deleted before this version: now gone here, so send that on.
+    if (leftovers && !DEMO) setTimeout(() => { lastSavedText = ""; saveBooks(); }, 1500);
     window.addEventListener("resize", fitLiveShell);
     if ("serviceWorker" in navigator && !window.SA_NATIVE) {
       const hadController = !!navigator.serviceWorker.controller;
@@ -13818,8 +13900,10 @@
         if (plan === "pull") {
           applyRemoteBooks(got.body.books || SA.emptyBooks());
           sync.version = got.body.version;
-          sync.dirty = false;
+          // The server still had what a deleted document left behind: it is cleared here, so send it back.
+          sync.dirty = Object.keys(deletedIds).length > deletedCount(JSON.stringify(got.body.books || {}));
           saveSync();
+          if (sync.dirty) syncAgain = true;
           break;
         }
         const stamp = editCount;
@@ -15772,7 +15856,21 @@
   // A delete is remembered for a few seconds, so a slip of the finger is never a loss.
   let undoTimer = null;
   function undoSnapshot() {
-    return { docs, transactions, uploads, itinerary, jobs, deleted: Object.assign({}, deletedIds) };
+    return { docs, transactions, uploads, itinerary, jobs, deleted: Object.assign({}, deletedIds), activity: activityLog, other: accountKind === "personal" ? businessTransactions : personalTransactions, desk };
+  }
+
+  // After a document is deleted: its payments, refunds, tax, activity, and links go too (SA.forgetDeletedDocs).
+  function forgetDeletedNow() {
+    const business = accountKind === "personal" ? businessTransactions : transactions;
+    const personal = accountKind === "personal" ? transactions : personalTransactions;
+    const f = SA.forgetDeletedDocs({ docs, business, personal, activity: activityLog, deleted: deletedIds, desk });
+    docs = f.docs;
+    businessTransactions = f.business;
+    personalTransactions = f.personal;
+    transactions = accountKind === "personal" ? personalTransactions : businessTransactions;
+    activityLog = f.activity;
+    deletedIds = f.deleted;
+    if (f.desk) desk = f.desk;
   }
   function offerUndo(snap, message) {
     const bar = document.getElementById("undo-bar");
@@ -15782,6 +15880,10 @@
     bar.onclick = null;
     document.getElementById("undo-btn").onclick = () => {
       docs = snap.docs; transactions = snap.transactions; uploads = snap.uploads; itinerary = snap.itinerary; jobs = snap.jobs; deletedIds = snap.deleted;
+      if (snap.activity) activityLog = snap.activity;
+      if (snap.desk) desk = snap.desk;
+      if (snap.other) { if (accountKind === "personal") businessTransactions = snap.other; else personalTransactions = snap.other; }
+      if (accountKind === "personal") personalTransactions = transactions; else businessTransactions = transactions;
       bar.hidden = true;
       renderAll();
       showPull("Restored.");
@@ -15799,6 +15901,7 @@
     const undo = undoSnapshot();
     deletedIds = Object.assign({}, deletedIds, { [doc.id]: Date.now() });
     docs = docs.filter(item => item.id !== doc.id);
+    forgetDeletedNow();
     viewingDocId = null;
     renderAll();
     show("documents");
@@ -17487,6 +17590,7 @@
     const undo = undoSnapshot();
     docs = docs.filter((row) => row.id !== id);
     tombstone(id);
+    forgetDeletedNow();
     editingScanId = null;
     invoiceScan = null;
     renderAll();
@@ -17523,6 +17627,7 @@
     renderAccountChrome();
     renderHome();
     renderDocs();
+    try { if (docSide === "out") renderPayables(); } catch (error) {}
     renderWarnings();
     renderBanks();
     renderPlatform();

@@ -1874,7 +1874,10 @@ null,
   "Carpinteiro principal",
   "Demonstração com dados de exemplo. Nada do que você fizer aqui é salvo.",
   "Obter o Simple Accountz",
-  "A fatura deste pagamento foi excluída. O pagamento continua no seu dinheiro."
+  "A fatura deste pagamento foi excluída. O pagamento continua no seu dinheiro.",
+  "Contas a receber",
+  "Contas a pagar",
+  "Dinheiro que devem a você ou que você deve"
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
