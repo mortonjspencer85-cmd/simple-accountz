@@ -1870,7 +1870,12 @@ null,
 "“Made with Simple Accountz™” on invoices",
 "250,000 to 1 million",
 "50,000 to 250,000",
-"10% or 25.00"
+"10% or 25.00",
+  "Apprentice",
+  "Bookkeeper",
+  "Lead carpenter",
+  "Demo with sample data. Nothing you do here is saved.",
+  "Get Simple Accountz"
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

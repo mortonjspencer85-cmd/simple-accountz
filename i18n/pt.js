@@ -1868,7 +1868,12 @@ null,
 "“Made with Simple Accountz™” nas faturas",
 "250.000 a 1 milhão",
 "50.000 a 250.000",
-"10% ou 25.00"
+"10% ou 25.00",
+  "Aprendiz",
+  "Contador",
+  "Carpinteiro principal",
+  "Demonstração com dados de exemplo. Nada do que você fizer aqui é salvo.",
+  "Obter o Simple Accountz"
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

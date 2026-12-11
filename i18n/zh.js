@@ -1868,7 +1868,12 @@ null,
 "发票上显示“Made with Simple Accountz™”",
 "250,000 到 1,000,000",
 "50,000 到 250,000",
-"10% 或 25.00"
+"10% 或 25.00",
+  "学徒",
+  "记账员",
+  "首席木匠",
+  "使用示例数据的演示。你在这里做的任何操作都不会被保存。",
+  "获取 Simple Accountz"
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

@@ -29,7 +29,35 @@
     document.addEventListener("visibilitychange", function () { window.applyTheme(); });
     window.SA_NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
     if (window.SA_NATIVE) document.documentElement.classList.add("native");
-    window.SA_LIVE = window.SA_NATIVE || /[?&]live\b/.test(q) || (location.protocol.indexOf("http") === 0 && !local && !/[?&]preview\b/.test(q));
+    // ?demo: a sandbox for people trying the app without signing up. It is the live app with made-up books.
+    // Storage stays in memory and nothing leaves the page, so it never touches real books on this device.
+    window.SA_DEMO = !window.SA_NATIVE && /[?&]demo(&|=|$)/.test(q);
+    if (window.SA_DEMO) {
+      try {
+        var mem = {};
+        // Only the language choice outlives a reload, and only in this tab, so the language picker works.
+        var tab = function (k) { return k === "simpleaccountz.lang.v1"; };
+        var store = {
+          getItem: function (k) { return tab(k) ? sessionStorage.getItem(k) : (Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null); },
+          setItem: function (k, v) { if (tab(k)) sessionStorage.setItem(k, String(v)); else mem[k] = String(v); },
+          removeItem: function (k) { if (tab(k)) sessionStorage.removeItem(k); else delete mem[k]; },
+          clear: function () { mem = {}; },
+          key: function (i) { return Object.keys(mem)[i] || null; },
+          get length() { return Object.keys(mem).length; }
+        };
+        Object.defineProperty(window, "localStorage", { value: store, configurable: true });
+        var realFetch = window.fetch;
+        window.fetch = function (input) {
+          var from = typeof input === "string" ? input : (input && input.url) || "";
+          var same = false;
+          try { same = new URL(from, location.href).origin === location.origin; } catch (error) { same = false; }
+          if (same) return realFetch.apply(this, arguments);
+          return Promise.resolve(new Response('{"error":"demo"}', { status: 503, headers: { "Content-Type": "application/json" } }));
+        };
+        if (navigator.sendBeacon) navigator.sendBeacon = function () { return false; };
+      } catch (error) { /* the app still runs */ }
+    }
+    window.SA_LIVE = window.SA_NATIVE || window.SA_DEMO || /[?&]live\b/.test(q) || (location.protocol.indexOf("http") === 0 && !local && !/[?&]preview\b/.test(q));
     if (window.SA_LIVE) document.documentElement.classList.add("live");
     // Safari on iPhone and iPad draws the page under the status bar (time, signal, battery), and
     // does not always report how tall it is. Outside the app and the home-screen app, leave room for it.
@@ -1209,9 +1237,15 @@
     .screen.on, .overlay.on, .overlay.on .sheet, .bars div { animation: none; }
     .dash .card, .doc, .choice, .plan, .suggest, .pill, .tab, .seg button, .switch::after { transition: none; }
   }
+
+  .demo-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 9000; display: flex; gap: 10px; justify-content: center; align-items: center; flex-wrap: wrap; padding: 5px 12px; background: #0f5132; color: #fff; font: 600 12px/1.3 system-ui, sans-serif; text-align: center; }
+  .demo-bar[hidden] { display: none; }
+  .demo-bar a { color: #bff0cf; text-decoration: underline; }
+  html.demo body { padding-top: 30px; }
 </style>
 </head>
 <body>
+<div class="demo-bar" id="demo-bar" hidden><span>Demo with sample data. Nothing you do here is saved.</span> <a href="index.html">Get Simple Accountz</a></div>
 <div class="stage">
   <aside class="intro">
     <h1>Simple Accountz</h1>
@@ -5121,7 +5155,7 @@
   // The plan in force right now. A trial that has run out is Free again, even offline. The owner
   // never runs out and is above every plan, so nothing is ever locked or sold to them.
   function currentTier() {
-    if (!LIVE) return "premium";
+    if (!LIVE || DEMO) return "premium";
     if (plan.tier === "owner" || isOwner()) return "owner";
     return plan.tier !== "free" && plan.until > Date.now() ? plan.tier : "free";
   }
@@ -12104,8 +12138,89 @@
     [["Harbor Lumber", 18640, "Materials", -3], ["Fuel", 6412, "Travel", -5], ["Paint store", 16948, "", -6]].forEach((row) => {
       business = SA.addExpense(business, { date: SA.shiftDate(today, row[3]), name: row[0], amountMinor: row[1], currency: "USD", accountId: "card", category: row[2] }).transactions;
     });
-    return Object.assign(SA.emptyBooks(), { businessName: "Pine & Harbor Carpentry", docs: SA.refreshStatuses(list, today), business });
+    // More of everything, so every screen has something to show: estimates, paid and late invoices,
+    // a quarter of expenses, jobs, a small crew with time punches, a personal side and net worth.
+    let extras = {};
+    try {
+      add({ kind: "estimate", name: "Rivera Family", email: "rivera@example.com", description: "Kitchen cabinet refinish", qtyBps: 10000, rateMinor: 420000, taxBps: 800, due: SA.shiftDate(today, 30) }, 3);
+      add({ kind: "estimate", name: "Lakeview Cafe", description: "Patio railing", qtyBps: 10000, rateMinor: 310000, due: SA.shiftDate(today, 30) });
+      [["Summit Dental", "Office shelving", 3, 52000, 58, 50], ["Lakeview Cafe", "Counter install", 2, 118000, 44, 36], ["Dana Whitfield", "Garage workbench", 1, 94000, 31, 24], ["Harbor Rentals", "Porch rebuild", 1, 265000, 17, 11]].forEach((row) => {
+        const id = add({ name: row[0], description: row[1], qtyBps: row[2] * 10000, rateMinor: row[3], due: SA.shiftDate(today, -row[5]) }, row[4]);
+        const done = SA.recordCustomerPayment(list, business, id, SA.shiftDate(today, -row[5]));
+        list = done.docs;
+        business = done.transactions;
+      });
+      add({ name: "Greenfield School", email: "office@example.com", description: "Classroom cabinets", qtyBps: 20000, rateMinor: 88000, taxBps: 800, due: SA.shiftDate(today, -20) }, 40);
+      const spend = [["Harbor Lumber", 24210, "Materials"], ["Hardware outlet", 7845, "Supplies"], ["Fuel", 5930, "Travel"], ["Insurance", 21500, "Insurance"], ["Truck lease", 38900, "Equipment"], ["Software", 2900, "Software"], ["Phone", 6500, "Utilities"], ["Paint store", 13420, "Supplies"], ["Permit fees", 9500, "Fees"], ["Lunch with client", 4280, "Meals"]];
+      for (let n = 0; n < 28; n += 1) {
+        const row = spend[n % spend.length];
+        business = SA.addExpense(business, { date: SA.shiftDate(today, -7 - n * 3), name: row[0], amountMinor: row[1] + (n * 137) % 900, currency: "USD", accountId: "card", category: row[2] }).transactions;
+      }
+      let personal = [];
+      [["Groceries", 14250, "Groceries"], ["Rent", 142000, "Housing"], ["Gas", 5200, "Transport"], ["Electric", 9300, "Utilities"], ["Dinner out", 6800, "Dining"], ["Gym", 3900, "Health"]].forEach((row, n) => {
+        for (let k = 0; k < 3; k += 1) personal = SA.addExpense(personal, { date: SA.shiftDate(today, -3 - n * 2 - k * 30), name: row[0], amountMinor: row[1] + k * 410, currency: "USD", accountId: "card", category: row[2] }).transactions;
+      });
+      for (let k = 0; k < 3; k += 1) personal.push({ id: "pay-" + k, date: SA.shiftDate(today, -2 - k * 30), amountMinor: 520000, currency: "USD", kind: "in", name: "Paycheck", accountId: "card" });
+      const crew = [
+        { id: "demo-ava", name: "Ava Torres", title: "Lead carpenter", kind: "employee", payType: "hourly", rateMinor: 3200, frequency: "biweekly", start: SA.shiftDate(today, -400), active: true },
+        { id: "demo-marcus", name: "Marcus Lee", title: "Apprentice", kind: "employee", payType: "hourly", rateMinor: 2200, frequency: "biweekly", start: SA.shiftDate(today, -150), active: true },
+        { id: "demo-priya", name: "Priya Shah", title: "Bookkeeper", kind: "contractor", payType: "hourly", rateMinor: 6500, frequency: "monthly", start: SA.shiftDate(today, -300), active: true }
+      ];
+      const punches = [];
+      ["demo-ava", "demo-marcus"].forEach((who, w) => {
+        for (let d = 1; d <= 9; d += 1) {
+          const day = SA.shiftDate(today, -d);
+          const dow = new Date(day + "T12:00:00").getDay();
+          if (dow === 0 || dow === 6) continue;
+          const start = new Date(day + "T08:00:00").getTime() + w * 1800000;
+          punches.push({ id: "p-" + who + "-" + d, personId: who, day, inAt: start, outAt: start + 8.5 * 3600000, breaks: [{ s: start + 4 * 3600000, e: start + 4.5 * 3600000 }], by: "employee", approved: true, confirmed: true });
+        }
+      });
+      extras = {
+        personal,
+        jobs: [
+          { id: "job-deck", name: "Harbor deck rebuild", client: "Oak Street HOA", budgetMinor: 900000, status: "open", created: SA.shiftDate(today, -40) },
+          { id: "job-cafe", name: "Cafe patio and railing", client: "Lakeview Cafe", budgetMinor: 450000, markupBps: 1500, status: "open", created: SA.shiftDate(today, -20) },
+          { id: "job-shelf", name: "Office shelving", client: "Summit Dental", budgetMinor: 160000, status: "closed", created: SA.shiftDate(today, -70) }
+        ],
+        payPeople: crew,
+        timePunches: punches,
+        budgets: {
+          business: {
+            limits: { Materials: 400000, Supplies: 120000, Travel: 60000 },
+            goals: [{ id: "g-van", name: "New work van", targetMinor: 2800000, savedMinor: 1150000, due: SA.shiftDate(today, 240), createdAt: SA.shiftDate(today, -60) }],
+            items: [
+              { id: "b-check", name: "Business checking", kind: "cash", balanceMinor: 1264000 },
+              { id: "b-tools", name: "Tools and equipment", kind: "asset", balanceMinor: 2250000 },
+              { id: "b-truck", name: "Work truck", kind: "asset", balanceMinor: 1900000 },
+              { id: "b-card", name: "Business credit card", kind: "debt", balanceMinor: 186000, aprBps: 2199, minMinor: 5500, limitMinor: 800000 },
+              { id: "b-loan", name: "Truck loan", kind: "debt", balanceMinor: 1120000, aprBps: 649, minMinor: 41000 }
+            ],
+            scores: [{ id: "bs1", day: SA.shiftDate(today, -150), score: 702, source: "experian", model: "Business" }, { id: "bs2", day: SA.shiftDate(today, -6), score: 731, source: "experian", model: "Business" }]
+          },
+          personal: {
+            limits: { Groceries: 60000, Dining: 30000, Transport: 25000 },
+            goals: [{ id: "g-home", name: "House down payment", targetMinor: 6000000, savedMinor: 1850000, due: SA.shiftDate(today, 540), createdAt: SA.shiftDate(today, -90) }],
+            items: [
+              { id: "n-check", name: "Checking", kind: "cash", balanceMinor: 842000 },
+              { id: "n-save", name: "Savings", kind: "cash", balanceMinor: 2310000 },
+              { id: "n-home", name: "Home", kind: "asset", balanceMinor: 31500000 },
+              { id: "n-retire", name: "Retirement account", kind: "asset", balanceMinor: 6480000 },
+              { id: "n-card", name: "Credit card", kind: "debt", balanceMinor: 94000, aprBps: 2199, minMinor: 3500, limitMinor: 600000 },
+              { id: "n-mort", name: "Mortgage", kind: "debt", balanceMinor: 22400000, aprBps: 598, minMinor: 168000 }
+            ],
+            scores: [{ id: "s1", day: SA.shiftDate(today, -180), score: 718, source: "equifax", model: "FICO" }, { id: "s2", day: SA.shiftDate(today, -5), score: 741, source: "equifax", model: "FICO" }]
+          }
+        }
+      };
+    } catch (error) { extras = {}; }
+    return Object.assign(SA.emptyBooks(), { businessName: "Pine & Harbor Carpentry", docs: SA.refreshStatuses(list, today), business }, extras);
   }
+
+  (function showDemoBar() {
+    const bar = document.getElementById("demo-bar");
+    if (bar && DEMO) { bar.hidden = false; document.documentElement.classList.add("demo"); }
+  })();
 
   const INSTALL_KEY = "simpleaccountz.install.v1";
   let deferredInstall = null;
