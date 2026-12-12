@@ -663,7 +663,8 @@ function fxOpen(docs, rates, home) {
 // Payments to freelancers this year. Crossing the threshold is a reminder, not a filed 1099.
 function contractorPay(transactions, year, thresholdMinor) {
   const y = /^\d{4}$/.test(String(year || "")) ? String(year) : "";
-  const threshold = Number.isSafeInteger(thresholdMinor) && thresholdMinor > 0 ? thresholdMinor : 60000;
+  // The 1099-NEC line for that year's rules ($2,000 from 2026; it was $600 before).
+  const threshold = Number.isSafeInteger(thresholdMinor) && thresholdMinor > 0 ? thresholdMinor : payrollRules(y || String(LEDGER_TODAY).slice(0, 4)).contractorFormMinor;
   const map = {};
   (Array.isArray(transactions) ? transactions : []).forEach((tx) => {
     if (!tx || tx.kind !== "out" || !Number.isSafeInteger(tx.amountMinor)) return;
@@ -7914,7 +7915,6 @@ function payStubPdf(view, givenPen) {
   const ink = [20, 24, 18];
   const slate = [90, 98, 92];
   const band = [236, 238, 232];
-  const line = [206, 210, 202];
   const white = [255, 255, 255];
   const text = (x, y, value, size, bold, c, align) => pen.text(x, y, value, size, bold, c || ink, align);
   const clip = (t, size, bold, width) => penClip(pen, t, size, bold, width);

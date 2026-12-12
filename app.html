@@ -10392,7 +10392,7 @@
     const profits = SA.profitByClient(docs, transactions, businessCurrency).sort((a, b) => b.profitMinor - a.profitMinor);
     const tax = SA.salesTaxByPlace(docs, businessCurrency);
     const short = SA.stockShort(view.stock);
-    const contractors = SA.contractorPay(transactions, String(SA.LEDGER_TODAY).slice(0, 4), 60000);
+    const contractors = SA.contractorPay(transactions, String(SA.LEDGER_TODAY).slice(0, 4));
     const rates = {};
     view.rates.forEach((row) => { rates[row.code] = { num: row.num, den: row.den }; });
     const fx = SA.fxOpen(docs, rates, businessCurrency);
@@ -10489,8 +10489,10 @@
       note.dataset.hold = "1";
       note.textContent = packet.text.slice(0, 280);
     }
-    const emailDraft = SA.emailInvoiceDraft(packet.text);
-    showPull(emailDraft.sent ? "Sent." : "Copied as text. Nothing was sent, and Simple Accountz does not sign in to other apps.");
+    const copied = () => showPull("Copied as text. Nothing was sent, and Simple Accountz does not sign in to other apps.");
+    const failed = () => showPull("Could not copy.");
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(packet.text).then(copied, failed);
+    else failed();
   }
 
   function openPractice(which) {
