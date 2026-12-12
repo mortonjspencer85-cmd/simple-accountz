@@ -1342,7 +1342,7 @@
         <button class="go" data-go="reports" onclick="goFromDrawer('reports')">Reports and spreadsheets</button>
         <button class="go biz-only" data-go="taxes" onclick="goFromDrawer('taxes')">Tax packet</button>
         <button class="go" data-go="banks" onclick="goFromDrawer('banks')">Banks and cards</button>
-        <button class="go biz-only" data-go="bills" onclick="goFromDrawer('bills')">Bills to pay</button>
+        <button class="go" data-go="bills" onclick="goFromDrawer('bills')">Bills to pay</button>
         <button class="go biz-only" data-go="funding" onclick="goFromDrawer('funding')">Funding summary</button>
         <div class="drawer-label">Travel</div>
         <button class="go" data-go="calendar" onclick="goFromDrawer('calendar')">Calendar</button>
@@ -1490,6 +1490,9 @@
             <button class="card" onclick="show('smart'); renderSmart()"><span class="note">Smart insights</span><strong id="pcard-smart">-</strong><p id="pcard-smart-sub">Money health and forecast</p></button>
             <button class="card" onclick="openCashFlow('home')"><span class="note">Cash forecast</span><strong id="pcard-forecast">$0.00</strong><p id="pcard-forecast-sub">Net, next 13 weeks</p></button>
             <button class="card" onclick="beginReceipt()"><span class="note">Receipt photo</span><strong>Take</strong><p>Picture of a receipt</p></button>
+            <button class="card" onclick="openBills()"><span class="note">Bills you pay</span><strong id="personal-bills">$0.00</strong><p>You still pay these yourself</p></button>
+            <button class="card" onclick="openPersonalYear()"><span class="note">This year</span><strong id="personal-year">$0.00</strong><p>Spending by category. Nothing is filed.</p></button>
+            <button class="textlink" id="transfer-sweep" onclick="sweepTransfers()" hidden>Leave transfers out of spending</button>
             <button class="card" onclick="show('banks')"><span class="note">Personal accounts</span><strong id="personal-linked">2</strong><p id="personal-linked-sub">Checking and credit</p></button>
           </div>
         </div>
@@ -2139,6 +2142,12 @@
         <button class="card tap-card" onclick="openInsight('profit')"><h3 id="report-income">$1,640.00 in</h3><p id="report-expense">Expenses in this period</p><span class="tap-more">Details &rsaquo;</span></button>
         <button class="card tap-card" onclick="openInsight('tax')"><h3>Tax collected</h3><p id="report-tax">$0.00 this month</p><span class="tap-more">Details &rsaquo;</span></button>
         <div class="card biz-only" id="dso-card" hidden><h3>Days to get paid</h3><p id="dso-line"></p></div>
+        <div class="card personal-only" id="personal-year-card" hidden>
+          <h3>This year's spending</h3>
+          <p id="personal-year-line"></p>
+          <div id="personal-year-list"></div>
+          <p class="note">Grouped for your own records or a preparer. Simple Accountz does not file a return.</p>
+        </div>
         <div class="card" id="books-desk">
           <h3>Balance sheet</h3>
           <p id="bs-line"></p>
@@ -2153,6 +2162,27 @@
             <button type="button" class="pill-outline small" onclick="saveDeskRow('stock')">Add stock</button>
             <button type="button" class="pill-outline small" onclick="saveDeskRow('bill')">Schedule a bill</button>
             <button type="button" class="pill-outline small" onclick="fileWithRules()">File with rules</button>
+          </div>
+        </div>
+        <div class="card" id="practice-desk">
+          <h3>Client, bookkeeper, and tax</h3>
+          <p id="practice-line"></p>
+          <p class="note" id="practice-note"></p>
+          <p class="note">A credit note lowers what a customer owes. It does not send a refund. A purchase order does not pay a vendor. A bookkeeper seat is read-only and is not platform admin. The same books open in the iPhone, Android, Windows, and Mac apps. Simple Accountz does not sign in to Zapier, Slack, Drive, QuickBooks, or Xero.</p>
+          <div class="field"><label>Client, vendor, or bookkeeper</label><input id="practice-name" placeholder="Oak Street HOA"></div>
+          <div class="field"><label>Amount</label><input id="practice-amt" inputmode="decimal" placeholder="0.00"></div>
+          <div class="field"><label>Email, place, rate, or note</label><input id="practice-extra" placeholder="riley@example.com"></div>
+          <div class="quick-row">
+            <button type="button" class="pill-outline small" onclick="savePractice('credit')">Credit note</button>
+            <button type="button" class="pill-outline small" onclick="savePractice('po')">Purchase order</button>
+            <button type="button" class="pill-outline small" onclick="savePractice('seat')">Bookkeeper seat</button>
+            <button type="button" class="pill-outline small" onclick="savePractice('plan')">Repeat invoice</button>
+            <button type="button" class="pill-outline small" onclick="savePractice('proposal')">Accept estimate</button>
+            <button type="button" class="pill-outline small" onclick="savePractice('contractor')">Contractor payment</button>
+            <button type="button" class="pill-outline small" onclick="savePractice('rate')">Save currency rate</button>
+            <button type="button" class="pill-outline small" onclick="copyHandoff('zapier')">Copy Zapier rows</button>
+            <button type="button" class="pill-outline small" onclick="copyHandoff('slack')">Copy Slack lines</button>
+            <button type="button" class="pill-outline small" onclick="openPractice('portal')">Client portal</button>
           </div>
         </div>
         <div class="card" id="class-card">
@@ -2443,6 +2473,14 @@
         <div id="card-choices"></div>
       </section>
 
+      <section class="screen no-tabs" id="link-held">
+        <button class="back" onclick="goBack()">Back</button>
+        <h2 class="title" id="link-held-title">Savings</h2>
+        <p class="note" id="link-held-note">A savings account. You sign in at the bank. The password stays there. Nothing is moved.</p>
+        <div id="savings-choices"></div>
+        <div id="loan-choices" hidden></div>
+      </section>
+
       <section class="screen no-tabs" id="link-done">
         <div class="hero" style="margin-top:28px">
           <div class="kicker">Linked</div>
@@ -2603,6 +2641,13 @@
           <h3 id="nw-add-title">Add one by hand</h3>
           <div class="field"><label for="nw-name">Name</label><input id="nw-name" maxlength="60" placeholder="Savings, car, Visa card"></div>
           <div class="field"><label for="nw-kind">Is it</label><select id="nw-kind" onchange="nwKindChanged()"><option value="cash">Cash or savings</option><option value="asset">Something I own (car, home, investments)</option><option value="debt">A debt I owe</option></select></div>
+          <div class="quick-row" id="nw-presets">
+            <button type="button" class="pill-outline small" onclick="useOwnedPreset('home')">Home</button>
+            <button type="button" class="pill-outline small" onclick="useOwnedPreset('vehicle')">Vehicle</button>
+            <button type="button" class="pill-outline small" onclick="useOwnedPreset('retirement')">Retirement</button>
+            <button type="button" class="pill-outline small" onclick="useOwnedPreset('savings')">Savings</button>
+            <button type="button" class="pill-outline small" onclick="useOwnedPreset('student')">Student loan</button>
+          </div>
           <div class="field"><label for="nw-balance">Balance</label><input id="nw-balance" inputmode="decimal" placeholder="0.00"></div>
           <div class="field" id="nw-apr-row" hidden><label for="nw-apr">Yearly interest rate (%)</label><input id="nw-apr" inputmode="decimal" placeholder="19.9"></div>
           <div class="field" id="nw-limit-row" hidden><label for="nw-limit">Credit limit (for a card)</label><input id="nw-limit" inputmode="decimal" placeholder="0.00"></div>
@@ -3460,6 +3505,8 @@
           <h2 class="title" style="margin-bottom:12px">Link an account</h2>
           <button class="choice" id="link-bank-choice" onclick="closeSheet(); show('link-bank')">Business checking<span id="link-bank-detail">Sign in at the bank. Read only.</span></button>
           <button class="choice" id="link-card-choice" onclick="closeSheet(); show('link-card')">Business credit<span id="link-card-detail">Sign in at the card issuer. Read only.</span></button>
+          <button class="choice" id="link-savings-choice" onclick="closeSheet(); openHeldLink('Savings')">Savings<span>Sign in at the bank. Read only.</span></button>
+          <button class="choice" id="link-loan-choice" onclick="closeSheet(); openHeldLink('Loan')">Loan<span>Student loan, car loan, or mortgage. Read only.</span></button>
           <button class="textlink" onclick="closeSheet()">Cancel</button>
         </div>
         <div class="sheet" id="sheet-send" style="display:none">
@@ -3541,6 +3588,14 @@
       Credit: [
         { name: "City Card", detail: "Business credit" },
         { name: "Harbor Visa", detail: "Business credit" }
+      ],
+      Savings: [
+        { name: "Harbor Savings", detail: "Business savings" },
+        { name: "First National Savings", detail: "Business savings" }
+      ],
+      Loan: [
+        { name: "Harbor Mortgage", detail: "Business loan" },
+        { name: "City Auto Loan", detail: "Business loan" }
       ]
     },
     personal: {
@@ -3551,9 +3606,18 @@
       Credit: [
         { name: "Everyday Card", detail: "Personal credit" },
         { name: "Northline Visa", detail: "Personal credit" }
+      ],
+      Savings: [
+        { name: "Northline Saver", detail: "Personal savings" },
+        { name: "Everyday Savings", detail: "Personal savings" }
+      ],
+      Loan: [
+        { name: "Northline Student Loan", detail: "Personal loan" },
+        { name: "Northline Auto Loan", detail: "Personal loan" }
       ]
     }
   };
+  let heldKind = "Savings";
   let actor = { id: "field-owner", name: "Field & Co.", role: "owner" };
   let docType = "all";
   let regionName = "United States";
@@ -4382,6 +4446,18 @@
     const personalLinked = document.getElementById("personal-linked");
     if (personalSpent) personalSpent.textContent = SA.formatMoney(month.outMinor, businessCurrency);
     if (personalLinked) personalLinked.textContent = String(links.length);
+    const personalBills = document.getElementById("personal-bills");
+    if (personalBills) {
+      const mine = (desk.bills || []).filter((bill) => bill.holder === "personal");
+      personalBills.textContent = SA.formatMoney(SA.billsSummary(mine, SA.LEDGER_TODAY, businessCurrency).owedMinor, businessCurrency);
+    }
+    const personalYear = document.getElementById("personal-year");
+    if (personalYear) {
+      const packet = SA.personalYearPacket(transactions, String(SA.LEDGER_TODAY).slice(0, 4), businessCurrency);
+      personalYear.textContent = SA.formatMoney(packet.ok ? packet.spentMinor : 0, businessCurrency);
+    }
+    const sweep = document.getElementById("transfer-sweep");
+    if (sweep) sweep.hidden = !SA.suggestOwnTransfers(transactions).length;
     // With a real bank linked, these cards show its balance instead of a count.
     if (LIVE && bankState.items && bankState.items.length) {
       ["business", "personal"].forEach((kind) => {
@@ -4468,10 +4544,25 @@
       name.setAttribute("data-no-i18n", "");
       const sign = tx.kind === "out" || tx.kind === "refund" ? "\u2212" : (tx.kind === "transfer" ? "" : "+");
       line.querySelector(".amt").textContent = sign + SA.formatMoney(tx.amountMinor, tx.currency);
-      const detail = tx.kind === "out" ? (tx.category || "Expense") : (tx.kind === "refund" ? "Refunds" : (tx.kind === "transfer" ? "Payouts" : (tx.invoiceId ? "Matched deposit" : "Deposit")));
+      const detail = tx.kind === "out" ? (tx.category || "Expense") : (tx.kind === "refund" ? "Refunds" : (tx.kind === "transfer" ? (tx.transferFrom === "own" ? "Transfer" : "Payouts") : (tx.invoiceId ? "Matched deposit" : "Deposit")));
       line.querySelector(".sub").textContent = shortDate(tx.date) + " \u00b7 " + detail;
       line.onclick = () => openBankLine(tx);
       txns.appendChild(line);
+      if ((tx.kind === "in" || tx.kind === "out") && !tx.invoiceId && !tx.mileage) {
+        const move = document.createElement("button");
+        move.type = "button";
+        move.className = "textlink";
+        move.textContent = "This moved between my accounts";
+        move.onclick = () => markThisTransfer(tx.id);
+        txns.appendChild(move);
+      } else if (tx.kind === "transfer" && tx.transferFrom === "own") {
+        const back = document.createElement("button");
+        back.type = "button";
+        back.className = "textlink";
+        back.textContent = "Count this as spending";
+        back.onclick = () => restoreThisTransfer(tx.id);
+        txns.appendChild(back);
+      }
     });
     if (account.id === "chk") {
       const askLink = document.createElement("button");
@@ -4510,9 +4601,22 @@
     show("link-done");
   }
 
+  function openHeldLink(kind) {
+    heldKind = kind === "Loan" ? "Loan" : "Savings";
+    document.getElementById("link-held-title").textContent = heldKind;
+    document.getElementById("link-held-note").textContent = heldKind === "Loan"
+      ? "A student loan, car loan, or mortgage. You sign in at the lender. The password stays there. Nothing is paid from here."
+      : "A savings account. You sign in at the bank. The password stays there. Nothing is moved.";
+    document.getElementById("savings-choices").hidden = heldKind !== "Savings";
+    document.getElementById("loan-choices").hidden = heldKind !== "Loan";
+    renderInstitutions();
+    show("link-held");
+  }
+
   function renderInstitutions() {
-    ["Checking", "Credit"].forEach((kind) => {
-      const box = document.getElementById(kind === "Checking" ? "bank-choices" : "card-choices");
+    const boxes = { Checking: "bank-choices", Credit: "card-choices", Savings: "savings-choices", Loan: "loan-choices" };
+    ["Checking", "Credit", "Savings", "Loan"].forEach((kind) => {
+      const box = document.getElementById(boxes[kind]);
       if (!box) return;
       box.innerHTML = "";
       if (LIVE) return;
@@ -4537,7 +4641,7 @@
     document.getElementById("account-blurb-title").textContent = businessPick ? "Business" : "Personal";
     document.getElementById("account-blurb").textContent = businessPick
       ? "Invoices, estimates, clients, tax packet, get paid, business checking, and business credit."
-      : "Spending, receipt photos, personal checking, and a personal card.";
+      : "Spending, receipt photos, bills you pay yourself, and accounts you link. Nothing is moved.";
     document.getElementById("account-kind-label").textContent = businessPick ? "Business" : "Personal";
   }
 
@@ -4574,6 +4678,9 @@
     document.querySelectorAll(".biz-only").forEach((node) => {
       node.hidden = !business;
     });
+    document.querySelectorAll(".personal-only").forEach((node) => {
+      node.hidden = business;
+    });
     // Receivables and payables are a business's books; a personal account has neither switch nor bill list here.
     if (!business && docSide === "out") setDocSide("in");
     const homeBusiness = document.getElementById("home-business");
@@ -4588,7 +4695,7 @@
     document.getElementById("banks-sub").textContent = business ? "Business checking and credit" : "Personal checking and credit";
     document.getElementById("banks-note").textContent = business
       ? "Link business checking and business credit. You sign in at the bank. Simple Accountz stores the connection, the balance, and transactions. It never stores your password, and it cannot move money out."
-      : "Link personal checking and a personal card. Business checking and business credit stay on a business account. Nothing is moved, and the password stays at the bank.";
+      : "Link personal checking, savings, a card, or a loan. You sign in at the bank. Nothing is moved, and the password stays at the bank.";
     document.getElementById("books-note").textContent = business
       ? ""
       : "These totals are the personal account. Business invoices are not included.";
@@ -5745,6 +5852,14 @@
   function nwSetStrategy(name) { nwStrategy = name; renderPayoff(); }
   function nwExtraTyped() { const v = moneyIn(document.getElementById("nw-extra").value) || 0; const sl = document.getElementById("nw-extra-slide"); if (v > Number(sl.max)) sl.max = String(v); sl.value = String(v); renderPayoff(); }
   function nwExtraSlid() { const v = Number(document.getElementById("nw-extra-slide").value) || 0; document.getElementById("nw-extra").value = v ? (v / Math.pow(10, curExponent())).toFixed(curExponent()) : ""; renderPayoff(); }
+  function useOwnedPreset(id) {
+    const preset = SA.ownedPreset(id);
+    if (!preset) return;
+    document.getElementById("nw-name").value = preset.name;
+    document.getElementById("nw-kind").value = preset.kind;
+    nwKindChanged();
+    document.getElementById("nw-balance").focus();
+  }
   function nwKindChanged() {
     const debt = document.getElementById("nw-kind").value === "debt";
     document.getElementById("nw-apr-row").hidden = !debt;
@@ -9919,7 +10034,8 @@
     const list = document.getElementById("bl-list");
     if (!list) return;
     const m = (v, c) => SA.formatMoney(v, c || businessCurrency);
-    const sum = SA.billsSummary(desk.bills, SA.LEDGER_TODAY, businessCurrency);
+    const mine = (desk.bills || []).filter((bill) => accountKind === "personal" ? bill.holder === "personal" : bill.holder !== "personal");
+    const sum = SA.billsSummary(mine, SA.LEDGER_TODAY, businessCurrency);
     document.getElementById("bl-head").textContent = sum.owedMinor ? m(sum.owedMinor) + " to pay" : "Nothing to pay";
     document.getElementById("bl-sub").textContent = [
       sum.overdue.n ? sum.overdue.n + " overdue (" + m(sum.overdue.minor) + ")" : "",
@@ -9927,7 +10043,7 @@
       sum.scheduled.n ? sum.scheduled.n + " scheduled" : ""
     ].filter(Boolean).join(" \u00b7 ") || "Add the bills you pay yourself, and see what is coming up.";
     const order = { overdue: 0, due_soon: 1, scheduled: 2, paid: 3 };
-    const rows = (desk.bills || []).map((b) => ({ b, state: SA.billState(b, SA.LEDGER_TODAY) }))
+    const rows = mine.map((b) => ({ b, state: SA.billState(b, SA.LEDGER_TODAY) }))
       .sort((x, y) => (order[x.state] - order[y.state]) || (x.b.next < y.b.next ? -1 : (x.b.next > y.b.next ? 1 : 0)));
     list.innerHTML = "";
     if (!rows.length) emptyNote(list, "No bills yet. Add one below.");
@@ -9962,7 +10078,7 @@
     const msg = document.getElementById("bl-msg");
     const amount = moneyFromBox("bl-amount");
     const read = (id) => document.getElementById(id).value;
-    const got = SA.newBill({ name: read("bl-name"), amountMinor: amount.ok && !amount.empty ? amount.value : 0, every: read("bl-every"), next: read("bl-due"), category: read("bl-category"), note: read("bl-note") }, businessCurrency, SA.LEDGER_TODAY);
+    const got = SA.newBill({ name: read("bl-name"), amountMinor: amount.ok && !amount.empty ? amount.value : 0, every: read("bl-every"), next: read("bl-due"), category: read("bl-category"), note: read("bl-note"), holder: accountKind }, businessCurrency, SA.LEDGER_TODAY);
     if (!got.ok) { msg.textContent = got.error === "name" ? "Add who you pay." : "Add the amount, as a number above zero."; return; }
     desk = SA.cleanDesk(desk);
     if (!deskRoom(desk.bills, "bl-msg", "bills")) return;
@@ -10176,6 +10292,52 @@
       if (dso) document.getElementById("dso-line").textContent = dso.days + (dso.days === 1 ? " day" : " days") + " on average, over the last " + dso.count + (dso.count === 1 ? " invoice" : " invoices") + " paid.";
     }
     renderClasses();
+    paintPractice();
+    paintPersonalYear();
+  }
+
+  function paintPersonalYear() {
+    const host = document.getElementById("personal-year-list");
+    const line = document.getElementById("personal-year-line");
+    if (!host || !line) return;
+    const packet = SA.personalYearPacket(transactions, String(SA.LEDGER_TODAY).slice(0, 4), businessCurrency);
+    host.innerHTML = "";
+    if (!packet.ok) { line.textContent = ""; return; }
+    line.textContent = SA.formatMoney(packet.spentMinor, packet.currency) + " spent · " + SA.formatMoney(packet.incomeMinor, packet.currency) + " in";
+    packet.categories.forEach((row) => {
+      const node = document.createElement("p");
+      node.textContent = row.category + " · " + SA.formatMoney(row.spentMinor, packet.currency);
+      host.appendChild(node);
+    });
+  }
+
+  function openPersonalYear() {
+    paintPersonalYear();
+    show("reports");
+  }
+
+  function sweepTransfers() {
+    const step = SA.applyOwnTransfers(transactions);
+    if (!step.marked) { showPull("Nothing new to leave out."); return; }
+    transactions = step.transactions;
+    renderAll();
+    showPull("Transfers between your accounts were left out of spending.");
+  }
+
+  function markThisTransfer(id) {
+    const step = SA.markOwnTransfer(transactions, id);
+    if (!step.marked) return;
+    transactions = step.transactions;
+    renderAll();
+    showPull("That line is a transfer between your accounts. It is not spending or income.");
+  }
+
+  function restoreThisTransfer(id) {
+    const step = SA.unmarkOwnTransfer(transactions, id);
+    if (!step.unmarked) return;
+    transactions = step.transactions;
+    renderAll();
+    showPull("That line counts in spending again.");
   }
 
   function saveDeskRow(kind) {
@@ -10219,6 +10381,128 @@
     saveBooks();
     renderReports();
     showPull(filed + " expenses filed from your rules.");
+  }
+
+  function paintPractice() {
+    const view = SA.cleanDesk(desk);
+    const aging = SA.invoiceAging(docs, SA.LEDGER_TODAY, businessCurrency);
+    const ap = SA.billAging(view.bills, SA.LEDGER_TODAY, businessCurrency);
+    const yearStart = String(SA.LEDGER_TODAY).slice(0, 4) + "-01-01";
+    const flow = SA.cashFlowStatement(transactions, yearStart, SA.LEDGER_TODAY, businessCurrency);
+    const profits = SA.profitByClient(docs, transactions, businessCurrency).sort((a, b) => b.profitMinor - a.profitMinor);
+    const tax = SA.salesTaxByPlace(docs, businessCurrency);
+    const short = SA.stockShort(view.stock);
+    const contractors = SA.contractorPay(transactions, String(SA.LEDGER_TODAY).slice(0, 4), 60000);
+    const rates = {};
+    view.rates.forEach((row) => { rates[row.code] = { num: row.num, den: row.den }; });
+    const fx = SA.fxOpen(docs, rates, businessCurrency);
+    const ar = aging.current + aging.d30 + aging.d60 + aging.d90 + aging.over;
+    const owed = ap.current + ap.d30 + ap.d60 + ap.d90 + ap.over;
+    const line = document.getElementById("practice-line");
+    if (line) {
+      const best = profits[0] ? " · " + profits[0].name + " profit " + SA.formatMoney(profits[0].profitMinor, businessCurrency) : "";
+      line.textContent = "Owed to you " + SA.formatMoney(ar, businessCurrency) + " · you still pay " + SA.formatMoney(owed, businessCurrency) + " · cash " + SA.formatMoney(flow.netMinor, businessCurrency) + best + " · open in " + SA.formatMoney(fx.totalMinor, businessCurrency);
+    }
+    const note = document.getElementById("practice-note");
+    if (note && !note.dataset.hold) note.textContent = tax.length + " tax places · " + short.length + " items to reorder · " + contractors.rows.length + " contractors · " + view.seats.length + " bookkeeper seats · " + view.plans.length + " repeating invoices · " + view.pos.length + " purchase orders";
+  }
+
+  function rememberPractice(what) {
+    activityLog = SA.bookEdit(activityLog, "Owner", what, SA.LEDGER_TODAY + "T12:00:00.000Z");
+  }
+
+  function savePractice(kind) {
+    const held = document.getElementById("practice-note");
+    if (held) delete held.dataset.hold;
+    const name = ((document.getElementById("practice-name") || {}).value || "").trim();
+    const extra = ((document.getElementById("practice-extra") || {}).value || "").trim();
+    const typedAmount = typedNumber(((document.getElementById("practice-amt") || {}).value || "").trim(), curExponent());
+    const amount = typedAmount.ok ? typedAmount.value : 0;
+    desk = SA.cleanDesk(desk);
+    const id = "pr-" + Date.now().toString(36);
+    if (kind === "credit") {
+      const invoice = docs.find((doc) => doc && doc.type === "invoice" && SA.clientKey(doc.name) === SA.clientKey(name) && SA.balanceOf(doc) > 0);
+      if (!invoice || !(amount > 0)) { showPull("Type the client and an amount that is still owed."); return; }
+      const made = SA.issueCreditNote(docs, invoice.id, amount, SA.LEDGER_TODAY, extra);
+      if (!made.ok) { showPull("That credit note was refused."); return; }
+      docs = made.docs;
+      rememberPractice("Credit note for " + name);
+      showPull("Credit note saved. No refund was sent.");
+    } else if (kind === "po") {
+      if (!name || !(amount > 0)) { showPull("Type the vendor and the amount."); return; }
+      desk.pos.push({ id, vendor: name, amountMinor: amount, currency: businessCurrency, status: "draft", needed: SA.LEDGER_TODAY, note: extra });
+      rememberPractice("Purchase order for " + name);
+      showPull("Purchase order saved. You still pay the vendor yourself.");
+    } else if (kind === "seat") {
+      const made = SA.bookkeeperSeat({ id, name, email: extra });
+      if (!made.ok) { showPull("Type the bookkeeper's name and email."); return; }
+      desk.seats.push(made.seat);
+      rememberPractice("Bookkeeper seat for " + name);
+      showPull("Bookkeeper seat saved. It is read-only and is not platform admin.");
+    } else if (kind === "plan") {
+      if (!name || !(amount > 0)) { showPull("Type the client and the amount."); return; }
+      const every = extra === "week" || extra === "year" ? extra : "month";
+      desk.plans.push({ id, name, amountMinor: amount, currency: businessCurrency, every, anchor: SA.LEDGER_TODAY, active: true });
+      const source = docs.find((doc) => doc && doc.type === "invoice" && SA.clientKey(doc.name) === SA.clientKey(name) && doc.lines && doc.lines.length);
+      const next = source ? SA.recurEvery(source, every, SA.LEDGER_TODAY, docs) : { ok: false };
+      if (next.ok) docs = docs.concat([next.doc]);
+      rememberPractice("Repeating invoice for " + name);
+      showPull(next.ok ? "The next draft is ready. Nothing was sent." : "Schedule saved. Nothing was sent.");
+    } else if (kind === "proposal") {
+      const estimate = docs.find((doc) => doc && doc.type === "estimate" && SA.clientKey(doc.name) === SA.clientKey(name));
+      if (!estimate) { showPull("No estimate for that client."); return; }
+      const marked = SA.proposalMark(estimate, "accepted", SA.LEDGER_TODAY);
+      if (!marked.ok) { showPull("That estimate could not be accepted."); return; }
+      docs = docs.map((doc) => (doc.id === estimate.id ? marked.doc : doc));
+      rememberPractice("Estimate accepted for " + name);
+      showPull("Estimate marked accepted. No charge was made.");
+    } else if (kind === "contractor") {
+      if (!name || !(amount > 0)) { showPull("Type the contractor and the amount."); return; }
+      transactions = transactions.concat([{ id, date: SA.LEDGER_TODAY, amountMinor: amount, currency: businessCurrency, kind: "out", name, category: "Contractors", contractor: true, accountId: "chk" }]);
+      rememberPractice("Contractor payment for " + name);
+      showPull("Contractor payment recorded. No 1099 was filed.");
+    } else if (kind === "rate") {
+      const parts = extra.split("/");
+      const num = parseInt(parts[0], 10);
+      const den = parseInt(parts[1], 10);
+      const code = name.toUpperCase();
+      if (!/^[A-Z]{3}$/.test(code) || !Number.isSafeInteger(num) || !Number.isSafeInteger(den) || den <= 0) { showPull("Type a currency and a rate like 110/100."); return; }
+      desk.rates.push({ id, code, num, den });
+      rememberPractice("Currency rate for " + code);
+      showPull("Rate saved. Open balances are revalued only for the report.");
+    } else {
+      showPull("That action is not available.");
+      return;
+    }
+    desk.updated = Date.now();
+    desk = SA.cleanDesk(desk);
+    saveBooks();
+    renderReports();
+    paintPractice();
+  }
+
+  function copyHandoff(kind) {
+    const packet = SA.handoffPacket(kind, transactions.slice(0, 40));
+    const note = document.getElementById("practice-note");
+    if (!packet.ok) { showPull("That hand-off is not available."); return; }
+    if (note) {
+      note.dataset.hold = "1";
+      note.textContent = packet.text.slice(0, 280);
+    }
+    const emailDraft = SA.emailInvoiceDraft(packet.text);
+    showPull(emailDraft.sent ? "Sent." : "Copied as text. Nothing was sent, and Simple Accountz does not sign in to other apps.");
+  }
+
+  function openPractice(which) {
+    const note = document.getElementById("practice-note");
+    if (note) delete note.dataset.hold;
+    paintPractice();
+    if (which !== "portal") return;
+    const name = ((document.getElementById("practice-name") || {}).value || "").trim();
+    const view = SA.clientPortal(docs, name, SA.LEDGER_TODAY);
+    const line = document.getElementById("practice-line");
+    const owed = Object.keys(view.owed).map((code) => SA.formatMoney(view.owed[code], code)).join(" · ") || SA.formatMoney(0, businessCurrency);
+    if (line) line.textContent = (view.name || "Client") + ": " + view.invoices.length + " invoices, " + view.estimates.length + " estimates, " + view.credits.length + " credit notes. Still owed " + owed + ". Read only.";
   }
 
   function renderTaxes() {

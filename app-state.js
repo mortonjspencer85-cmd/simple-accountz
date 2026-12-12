@@ -263,15 +263,29 @@ function calculateDocument(doc) {
   };
 }
 
+function creditMinorOf(doc) {
+  if (!doc || !Array.isArray(doc.credits)) return 0;
+  let sum = 0;
+  doc.credits.forEach((row) => {
+    if (!row || row.voided === true) return;
+    if (!Number.isSafeInteger(row.amountMinor) || row.amountMinor <= 0) return;
+    sum += row.amountMinor;
+  });
+  return sum;
+}
+
 function balanceOf(doc) {
   if (!doc) return 0;
   // A voided invoice is cancelled and a written-off one is given up on: neither is owed any more.
   if (doc.stored === "void" || doc.stored === "written_off") return 0;
+  let base = doc.balanceMinor || 0;
   if (doc.lines && doc.lines.length) {
     const calc = calculateDocument(doc);
-    if (calc.ok) return calc.balanceMinor;
+    if (calc.ok) base = calc.balanceMinor;
   }
-  return doc.balanceMinor || 0;
+  const credit = creditMinorOf(doc);
+  if (!credit) return base;
+  return Math.max(0, base - credit);
 }
 
 function isOpenInvoice(doc) {
@@ -449,6 +463,321 @@ function booksKpi(docs, transactions, today, currency) {
 
 function booksDoesNot() {
   return { paysBills: false, movesMoney: false, lends: false, filesReturn: false, directDeposit: false, thirdPartySignIn: false };
+}
+
+// A credit note lowers what the customer owes. It does not send a refund or move money.
+function issueCreditNote(docs, invoiceId, amountMinor, date, reason) {
+  const list = Array.isArray(docs) ? docs : [];
+  const invoice = list.find((doc) => doc && doc.id === invoiceId && doc.type === "invoice");
+  if (!invoice) return { ok: false, error: "invoice" };
+  if (invoice.stored === "void" || invoice.stored === "written_off") return { ok: false, error: "closed" };
+  if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) return { ok: false, error: "amount" };
+  if (amountMinor > balanceOf(invoice)) return { ok: false, error: "toomuch" };
+  const day = isIso(date) ? date : LEDGER_TODAY;
+  const note = {
+    id: "cr-" + String(invoiceId).slice(0, 24) + "-" + day + "-" + amountMinor,
+    amountMinor,
+    date: day,
+    reason: deskText(reason, 80)
+  };
+  const credits = (Array.isArray(invoice.credits) ? invoice.credits.slice() : []).concat([note]);
+  const next = Object.assign({}, invoice, { credits });
+  return { ok: true, note, docs: list.map((doc) => (doc && doc.id === invoiceId ? next : doc)), movesMoney: false };
+}
+
+// What one customer can see: invoices, estimates, and credit notes. Read only.
+function clientPortal(docs, name, today) {
+  const key = clientKey(name);
+  const day = isIso(today) ? today : todayIso();
+  const mine = (Array.isArray(docs) ? docs : []).filter((doc) => doc && clientKey(doc.name) === key);
+  const invoices = mine.filter((doc) => doc.type === "invoice").map((doc) => ({
+    id: doc.id, number: doc.number || "", status: doc.display || doc.stored || "",
+    balanceMinor: balanceOf(doc), currency: doc.currency || "", due: doc.due || ""
+  }));
+  const estimates = mine.filter((doc) => doc.type === "estimate").map((doc) => ({
+    id: doc.id, number: doc.number || "", proposal: doc.proposal || "draft", proposalOn: doc.proposalOn || ""
+  }));
+  const credits = [];
+  mine.forEach((doc) => {
+    (Array.isArray(doc.credits) ? doc.credits : []).forEach((row) => {
+      if (row && Number.isSafeInteger(row.amountMinor)) credits.push({ id: row.id, amountMinor: row.amountMinor, date: row.date || "", reason: row.reason || "", currency: doc.currency || "" });
+    });
+  });
+  const owed = {};
+  invoices.forEach((row) => {
+    if (row.balanceMinor > 0) owed[row.currency] = (owed[row.currency] || 0) + row.balanceMinor;
+  });
+  return { name: String(name || "").trim(), invoices, estimates, credits, owed, statement: clientStatement(docs, name, day, ""), readOnly: true };
+}
+
+const PROPOSAL_STATES = ["sent", "viewed", "accepted", "declined"];
+
+// Marks an estimate sent, viewed, accepted, or declined. Acceptance does not create a charge.
+function proposalMark(doc, status, date) {
+  if (!doc || doc.type !== "estimate") return { ok: false, error: "not_estimate" };
+  if (PROPOSAL_STATES.indexOf(status) === -1) return { ok: false, error: "status" };
+  const day = isIso(date) ? date : LEDGER_TODAY;
+  return { ok: true, doc: Object.assign({}, doc, { proposal: status, proposalOn: day }), movesMoney: false };
+}
+
+// Sales tax already on issued invoices, grouped by the place stored on each one.
+function salesTaxByPlace(docs, currency) {
+  const out = {};
+  (Array.isArray(docs) ? docs : []).forEach((doc) => {
+    if (!doc || doc.type !== "invoice" || doc.stored === "draft" || doc.stored === "void" || doc.stored === "written_off") return;
+    if (currency && doc.currency !== currency) return;
+    const calc = calculateDocument(doc);
+    if (!calc.ok) return;
+    const place = deskText(doc.taxPlace || doc.region || "Unassigned", 40) || "Unassigned";
+    if (!out[place]) out[place] = { place, taxMinor: 0, netMinor: 0 };
+    out[place].taxMinor += calc.taxMinor;
+    out[place].netMinor += Math.max(0, calc.totalMinor - calc.taxMinor);
+  });
+  return Object.keys(out).map((key) => out[key]);
+}
+
+// Unpaid bills you still pay yourself, by how late they are. Nothing is paid here.
+function billAging(bills, today, currency) {
+  const day = isIso(today) ? today : todayIso();
+  const buckets = { current: 0, d30: 0, d60: 0, d90: 0, over: 0 };
+  (Array.isArray(bills) ? bills : []).forEach((bill) => {
+    if (!bill || !Number.isSafeInteger(bill.amountMinor) || bill.amountMinor <= 0) return;
+    if (bill.paidOn && !bill.every) return;
+    if (currency && bill.currency && bill.currency !== currency) return;
+    const due = isIso(bill.next) ? bill.next : day;
+    const late = Math.round((Date.parse(day + "T00:00:00Z") - Date.parse(due + "T00:00:00Z")) / 86400000);
+    const owed = bill.amountMinor;
+    if (late <= 0) buckets.current += owed;
+    else if (late <= 30) buckets.d30 += owed;
+    else if (late <= 60) buckets.d60 += owed;
+    else if (late <= 90) buckets.d90 += owed;
+    else buckets.over += owed;
+  });
+  return buckets;
+}
+
+// Money recorded between two dates. This is the cash-flow statement for the books, not a filing.
+function cashFlowStatement(transactions, start, end, currency) {
+  const from = isIso(start) ? start : "0000-01-01";
+  const to = isIso(end) ? end : "9999-12-31";
+  let inMinor = 0;
+  let outMinor = 0;
+  let refundMinor = 0;
+  (Array.isArray(transactions) ? transactions : []).forEach((tx) => {
+    if (!tx || (currency && tx.currency !== currency) || !isIso(tx.date)) return;
+    if (tx.date < from || tx.date > to || !Number.isSafeInteger(tx.amountMinor)) return;
+    if (tx.kind === "in") inMinor += tx.amountMinor;
+    else if (tx.kind === "out") outMinor += tx.amountMinor;
+    else if (tx.kind === "refund") refundMinor += tx.amountMinor;
+  });
+  return { start: from, end: to, currency: currency || "", inMinor, outMinor, refundMinor, netMinor: inMinor - outMinor - refundMinor, filesReturn: false };
+}
+
+// One calendar year of a personal account, grouped by category. Transfers between the person's
+// own accounts stay out of spending and income. This does not file a return.
+function personalYearPacket(transactions, year, currency) {
+  const y = String(year || "");
+  if (!/^\d{4}$/.test(y)) return { ok: false, error: "year", filesReturn: false };
+  const cur = /^[A-Z]{3}$/.test(String(currency || "")) ? currency : "USD";
+  const buckets = {};
+  let incomeMinor = 0;
+  let spentMinor = 0;
+  let transferMinor = 0;
+  (Array.isArray(transactions) ? transactions : []).forEach((tx) => {
+    if (!tx || tx.currency !== cur || String(tx.date || "").slice(0, 4) !== y) return;
+    if (!Number.isSafeInteger(tx.amountMinor) || tx.amountMinor <= 0) return;
+    if (tx.kind === "transfer") { transferMinor += tx.amountMinor; return; }
+    if (tx.kind === "in") incomeMinor += tx.amountMinor;
+    else if (tx.kind === "refund") incomeMinor -= tx.amountMinor;
+    else if (tx.kind === "out") {
+      const category = String(tx.category || "Other").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 40) || "Other";
+      spentMinor += tx.amountMinor;
+      buckets[category] = (buckets[category] || 0) + tx.amountMinor;
+    }
+  });
+  const categories = Object.keys(buckets).sort().map((category) => ({ category, spentMinor: buckets[category] }));
+  return { ok: true, year: y, currency: cur, incomeMinor, spentMinor, transferMinor, categories, filesReturn: false };
+}
+
+// Profit by customer: invoices before tax, minus expenses tagged with that customer.
+function profitByClient(docs, transactions, currency) {
+  const map = {};
+  const touch = (name) => {
+    const key = clientKey(name);
+    if (!key) return null;
+    if (!map[key]) map[key] = { name: String(name).trim(), billedMinor: 0, costMinor: 0 };
+    return map[key];
+  };
+  (Array.isArray(docs) ? docs : []).forEach((doc) => {
+    if (!doc || doc.type !== "invoice" || doc.stored === "draft" || doc.stored === "void") return;
+    if (currency && doc.currency !== currency) return;
+    const row = touch(doc.name);
+    if (!row) return;
+    const calc = calculateDocument(doc);
+    if (!calc.ok) return;
+    row.billedMinor += Math.max(0, calc.totalMinor - calc.taxMinor - (calc.shippingTaxMinor || 0));
+  });
+  (Array.isArray(transactions) ? transactions : []).forEach((tx) => {
+    if (!tx || tx.kind !== "out" || !Number.isSafeInteger(tx.amountMinor)) return;
+    if (currency && tx.currency !== currency) return;
+    const row = touch(tx.client || tx.forClient);
+    if (!row) return;
+    row.costMinor += tx.amountMinor;
+  });
+  return Object.keys(map).map((key) => {
+    const row = map[key];
+    return { name: row.name, billedMinor: row.billedMinor, costMinor: row.costMinor, profitMinor: row.billedMinor - row.costMinor };
+  });
+}
+
+// Integer rate: home minor units = amount * num / den, rounded half up. No rate is invented.
+function convertMinor(amountMinor, num, den) {
+  if (!Number.isSafeInteger(amountMinor) || !Number.isSafeInteger(num) || !Number.isSafeInteger(den) || den <= 0 || num < 0) return null;
+  try {
+    return divRoundHalfUp(BigInt(amountMinor) * BigInt(num), BigInt(den));
+  } catch (error) {
+    return null;
+  }
+}
+
+function fxOpen(docs, rates, home) {
+  const code = String(home || "").slice(0, 8);
+  const owed = outstandingByCurrency(docs);
+  const rows = [];
+  let totalMinor = 0;
+  Object.keys(owed).forEach((cur) => {
+    if (cur === code) {
+      rows.push({ currency: cur, amountMinor: owed[cur], homeMinor: owed[cur] });
+      totalMinor += owed[cur];
+      return;
+    }
+    const rate = rates && rates[cur];
+    const homeMinor = convertMinor(owed[cur], rate && rate.num, rate && rate.den);
+    if (homeMinor == null) return;
+    rows.push({ currency: cur, amountMinor: owed[cur], homeMinor });
+    totalMinor += homeMinor;
+  });
+  return { home: code, rows, totalMinor, posted: false };
+}
+
+// Payments to freelancers this year. Crossing the threshold is a reminder, not a filed 1099.
+function contractorPay(transactions, year, thresholdMinor) {
+  const y = /^\d{4}$/.test(String(year || "")) ? String(year) : "";
+  const threshold = Number.isSafeInteger(thresholdMinor) && thresholdMinor > 0 ? thresholdMinor : 60000;
+  const map = {};
+  (Array.isArray(transactions) ? transactions : []).forEach((tx) => {
+    if (!tx || tx.kind !== "out" || !Number.isSafeInteger(tx.amountMinor)) return;
+    if (tx.contractor !== true && String(tx.category || "") !== "Contractors") return;
+    if (y && String(tx.date || "").slice(0, 4) !== y) return;
+    const name = deskText(tx.name, 80);
+    if (!name) return;
+    const key = name.toLowerCase();
+    if (!map[key]) map[key] = { name, amountMinor: 0 };
+    map[key].amountMinor += tx.amountMinor;
+  });
+  return {
+    year: y, thresholdMinor: threshold, filesReturn: false,
+    rows: Object.keys(map).map((key) => ({ name: map[key].name, amountMinor: map[key].amountMinor, needsForm: map[key].amountMinor >= threshold }))
+  };
+}
+
+// The next draft of a repeating invoice. Monthly stays on recurInvoice. Nothing is sent.
+function recurEvery(doc, every, today, existingDocs) {
+  if (every === "month" || !every) return recurInvoice(doc, today, existingDocs);
+  if (every !== "week" && every !== "year") return { ok: false, error: "every" };
+  if (!doc || doc.type !== "invoice") return { ok: false, error: "not_invoice" };
+  const sourceLines = (doc.lines || []).filter((line) => line.kind !== "late_fee" && !line.header && line.rateMinor != null);
+  if (!sourceLines.length) return { ok: false, error: "no_lines" };
+  const lines = sourceLines.map((line) => Object.assign({}, line, {
+    taxes: line.taxes ? line.taxes.map((tax) => Object.assign({}, tax)) : undefined
+  }));
+  const start = doc.due || today || LEDGER_TODAY;
+  const floor = today || LEDGER_TODAY;
+  let due = every === "week" ? shiftDate(start, 7) : addMonths(start, 12);
+  let guard = 0;
+  while (due <= floor && guard < 600) {
+    due = every === "week" ? shiftDate(due, 7) : addMonths(due, 12);
+    guard += 1;
+  }
+  const id = "recur-" + every + "-" + doc.id + "-" + due;
+  const already = Array.isArray(existingDocs) ? existingDocs.find((item) => item && item.id === id) : null;
+  if (already) return { ok: false, error: "already_drafted", doc: already };
+  const draft = {
+    id, type: "invoice", name: doc.name, subtitle: every === "week" ? "Weekly" : "Yearly",
+    number: "", stored: "draft", display: "Draft", chip: "draft", currency: doc.currency || "USD",
+    closed: false, due, paidMinor: 0, payments: null, depositPercent: null, lines, go: "editor-draft"
+  };
+  const calc = calculateDocument(draft);
+  if (!calc.ok) return { ok: false, error: calc.error };
+  draft.totalMinor = calc.totalMinor;
+  draft.balanceMinor = calc.balanceMinor;
+  draft.taxMinor = calc.taxMinor;
+  return { ok: true, doc: draft };
+}
+
+function stockShort(items) {
+  return (Array.isArray(items) ? items : []).filter((item) => item && Number.isSafeInteger(item.qty) && Number.isSafeInteger(item.reorderAt) && item.reorderAt > 0 && item.qty <= item.reorderAt);
+}
+
+function productOnHand(catalog, stock) {
+  const qty = {};
+  (Array.isArray(stock) ? stock : []).forEach((item) => {
+    const sku = String(item && item.sku || "").trim();
+    if (!sku || !Number.isSafeInteger(item.qty)) return;
+    qty[sku] = (qty[sku] || 0) + item.qty;
+  });
+  return (Array.isArray(catalog) ? catalog : []).filter((item) => item && item.kind === "goods" && item.sku).map((item) => ({
+    sku: item.sku, name: item.name || item.sku, qty: qty[item.sku] || 0
+  }));
+}
+
+// A text packet the owner copies into Zapier or Slack, or keeps as an email draft. No sign-in.
+function handoffPacket(kind, rows) {
+  const list = (Array.isArray(rows) ? rows : []).slice(0, 200).map((row) => ({
+    date: isIso(row && row.date) ? row.date : "",
+    name: deskText(row && row.name, 80),
+    amountMinor: Number.isSafeInteger(row && row.amountMinor) ? row.amountMinor : 0,
+    currency: String(row && row.currency || "").slice(0, 8),
+    category: deskText(row && row.category, 40)
+  }));
+  if (kind === "slack") return { ok: true, kind, signsIn: false, text: list.map((row) => [row.date, row.name, row.amountMinor, row.currency].filter(Boolean).join(" ")).join("\n") };
+  if (kind === "email") return { ok: true, kind, signsIn: false, text: "Draft only. Nothing was sent.\n" + list.map((row) => row.name + " " + row.amountMinor).join("\n") };
+  if (kind !== "zapier") return { ok: false, error: "kind" };
+  return { ok: true, kind, signsIn: false, text: JSON.stringify(list) };
+}
+
+function emailInvoiceDraft(text) {
+  let parsed = null;
+  try { parsed = parseInvoiceText(String(text || ""), LEDGER_TODAY, false); } catch (error) { parsed = null; }
+  return { ok: true, sent: false, merchant: parsed && parsed.merchant ? parsed.merchant : "", totalMinor: parsed && parsed.totalMinor ? parsed.totalMinor : 0 };
+}
+
+function bookEdit(activity, who, what, at) {
+  const name = deskText(who, 60) || "Owner";
+  const change = deskText(what, 140);
+  if (!change) return cleanActivity(activity);
+  const when = typeof at === "string" && at ? at.slice(0, 25) : (LEDGER_TODAY + "T12:00:00.000Z");
+  return addActivity(activity, [activityEntry("edited", name + ": " + change, when)]);
+}
+
+// A bookkeeper can be named on these books. The seat is not platform admin and cannot grant it.
+function bookkeeperSeat(fields) {
+  const f = fields || {};
+  const name = deskText(f.name, 80);
+  const email = deskText(f.email, 200).toLowerCase();
+  if (!name) return { ok: false, error: "name" };
+  if (!/^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]{2,}$/.test(email)) return { ok: false, error: "email" };
+  return { ok: true, platformAdmin: false, seat: { id: String(f.id || "seat").slice(0, 40), name, email, role: "bookkeeper" } };
+}
+
+function bookkeeperPacket(input, today, currency) {
+  const src = input || {};
+  const day = isIso(today) ? today : todayIso();
+  const aging = invoiceAging(src.docs || [], day, currency);
+  const ap = billAging(src.bills || [], day, currency);
+  const arMinor = aging.current + aging.d30 + aging.d60 + aging.d90 + aging.over;
+  const apMinor = ap.current + ap.d30 + ap.d60 + ap.d90 + ap.over;
+  return { readOnly: true, role: "bookkeeper", arMinor, apMinor, currency: currency || "", signsIn: false, movesMoney: false };
 }
 
 function formatOutstanding(docs) {
@@ -764,10 +1093,12 @@ function shippedLanguage(locale) {
   return "";
 }
 
+const LINK_KINDS = ["Checking", "Credit", "Savings", "Loan"];
+
 function linkFinancialAccount(links, request, accountKind) {
   const current = Array.isArray(links) ? links : [];
   if (ACCOUNT_KINDS.indexOf(accountKind) === -1) return { links: current.slice(), added: false, reason: "bad_account" };
-  if (!request || !request.name || (request.kind !== "Checking" && request.kind !== "Credit")) {
+  if (!request || !request.name || LINK_KINDS.indexOf(request.kind) === -1) {
     return { links: current.slice(), added: false, reason: "bad_account" };
   }
   const holder = request.holder || "";
@@ -2958,6 +3289,28 @@ function cleanDeskRow(row, kind) {
       artistPaid: row.artistPaid === true, ref: deskText(row.ref, 40), notes: deskText(row.notes, 300)
     };
   }
+  if (kind === "po") {
+    const vendor = deskText(row.vendor || row.name, 80);
+    if (!vendor || !Number.isSafeInteger(row.amountMinor) || row.amountMinor <= 0) return null;
+    const status = row.status === "sent" || row.status === "received" ? row.status : "draft";
+    return { id, vendor, amountMinor: row.amountMinor, currency: String(row.currency || "").slice(0, 8), status, needed: isIso(row.needed) ? row.needed : "", note: deskText(row.note, 120) };
+  }
+  if (kind === "seat") {
+    const made = bookkeeperSeat(Object.assign({}, row, { id }));
+    if (!made.ok) return null;
+    return { id, name: made.seat.name, email: made.seat.email, role: "bookkeeper" };
+  }
+  if (kind === "plan") {
+    const planName = deskText(row.name, 80);
+    if (!planName || !Number.isSafeInteger(row.amountMinor) || row.amountMinor <= 0 || !isIso(row.anchor)) return null;
+    const every = row.every === "week" || row.every === "year" ? row.every : "month";
+    return { id, name: planName, amountMinor: row.amountMinor, currency: String(row.currency || "").slice(0, 8), every, anchor: row.anchor, active: row.active !== false };
+  }
+  if (kind === "rate") {
+    const code = String(row.code || "").trim().slice(0, 8).toUpperCase();
+    if (!/^[A-Z]{3}$/.test(code) || !Number.isSafeInteger(row.num) || !Number.isSafeInteger(row.den) || row.num < 0 || row.den <= 0) return null;
+    return { id, code, num: row.num, den: row.den };
+  }
   const name = String(row.name || "").trim().slice(0, 80);
   if (!name || !Number.isSafeInteger(row.amountMinor) || row.amountMinor <= 0) return null;
   // A bill repeats weekly, monthly, or yearly, or is due once ("").
@@ -2969,6 +3322,7 @@ function cleanDeskRow(row, kind) {
   if (row.every === "" && isIso(row.paidOn)) bill.paidOn = row.paidOn;
   const note = deskText(row.note, 120);
   if (note) bill.note = note;
+  if (row.holder === "personal" || row.holder === "business") bill.holder = row.holder;
   return bill;
 }
 
@@ -2993,6 +3347,10 @@ function cleanDesk(raw) {
     bills: cleanDeskList(src.bills, "bill"),
     items: cleanDeskList(src.items, "item"),
     gigs: cleanDeskList(src.gigs, "gig"),
+    pos: cleanDeskList(src.pos, "po"),
+    seats: cleanDeskList(src.seats, "seat"),
+    plans: cleanDeskList(src.plans, "plan"),
+    rates: cleanDeskList(src.rates, "rate"),
     updated: Number.isSafeInteger(src.updated) ? src.updated : 0
   };
 }
@@ -3021,12 +3379,16 @@ function mergeDesk(a, b) {
     bills: pick(left.bills, right.bills),
     items: pick(left.items, right.items),
     gigs: pick(left.gigs, right.gigs),
+    pos: pick(left.pos, right.pos),
+    seats: pick(left.seats, right.seats),
+    plans: pick(left.plans, right.plans),
+    rates: pick(left.rates, right.rates),
     updated: Math.max(left.updated, right.updated)
   });
 }
 
 // ---- Desk lists ----
-const DESK_LISTS = ["rules", "stock", "bills", "items", "gigs"];
+const DESK_LISTS = ["rules", "stock", "bills", "items", "gigs", "pos", "seats", "plans", "rates"];
 const BILL_REPEATS = ["", "week", "month", "year"];
 
 // A whole amount as the plain number a money box takes ("1250.00"), in the currency's own decimals.
@@ -3140,7 +3502,7 @@ function newBill(fields, currency, today) {
   if (!Number.isSafeInteger(f.amountMinor) || f.amountMinor <= 0) return { ok: false, error: "amount" };
   const every = BILL_REPEATS.indexOf(f.every) !== -1 ? f.every : "";
   const due = isIso(f.next) ? f.next : (isIso(today) ? today : todayIso());
-  const bill = cleanDeskRow({ id: f.id || uniqueId("bill"), name: f.name, amountMinor: f.amountMinor, currency: currency || f.currency, every, next: due, category: f.category, note: f.note }, "bill");
+  const bill = cleanDeskRow({ id: f.id || uniqueId("bill"), name: f.name, amountMinor: f.amountMinor, currency: currency || f.currency, every, next: due, category: f.category, note: f.note, holder: f.holder }, "bill");
   return bill ? { ok: true, bill } : { ok: false, error: "amount" };
 }
 
@@ -3445,6 +3807,74 @@ function markPayouts(transactions, payouts) {
     return Object.assign({}, tx, { kind: "transfer", payoutId: p.id, transferFrom: "Stripe" });
   });
   return { transactions: changed ? next : list, changed };
+}
+
+// A payment from checking onto the person's own card, or a move into savings, is not spending
+// and not income. A fee or a charge keeps its name and is not treated as that move.
+function looksLikeOwnMove(name) {
+  const text = String(name || "");
+  if (/\b(fee|charge|interest)\b/i.test(text)) return false;
+  return /\b(payment thank you|credit card payment|card payment|autopay|online transfer|transfer to|transfer from|to savings|from savings|savings transfer)\b/i.test(text);
+}
+
+function suggestOwnTransfers(transactions) {
+  const ids = [];
+  (Array.isArray(transactions) ? transactions : []).forEach((tx) => {
+    if (!tx || typeof tx.id !== "string" || tx.invoiceId || tx.mileage) return;
+    if (tx.kind !== "in" && tx.kind !== "out") return;
+    if (looksLikeOwnMove(tx.name)) ids.push(tx.id);
+  });
+  return ids;
+}
+
+// Marks one line as a transfer, and the matching opposite line when that one is a move too.
+// Nothing is sent to a bank.
+function markOwnTransfer(transactions, id) {
+  const list = (Array.isArray(transactions) ? transactions : []).map((tx) => Object.assign({}, tx));
+  const at = list.findIndex((tx) => tx && tx.id === id);
+  if (at === -1) return { transactions: list, marked: 0, movesMoney: false, reason: "missing" };
+  const tx = list[at];
+  if ((tx.kind !== "in" && tx.kind !== "out") || tx.invoiceId || tx.mileage) {
+    return { transactions: list, marked: 0, movesMoney: false, reason: "not_move" };
+  }
+  const side = tx.kind;
+  list[at] = Object.assign({}, tx, { kind: "transfer", transferSide: side, transferFrom: "own" });
+  let marked = 1;
+  const pair = list.findIndex((other, index) => index !== at && other && other.kind === (side === "out" ? "in" : "out")
+    && other.amountMinor === tx.amountMinor && other.currency === tx.currency && !other.invoiceId && !other.mileage
+    && looksLikeOwnMove(other.name) && daysApart(other.date, tx.date) <= 3);
+  if (pair !== -1) {
+    const other = list[pair];
+    list[pair] = Object.assign({}, other, { kind: "transfer", transferSide: other.kind, transferFrom: "own" });
+    marked = 2;
+  }
+  return { transactions: list, marked, movesMoney: false };
+}
+
+function applyOwnTransfers(transactions) {
+  let next = Array.isArray(transactions) ? transactions.slice() : [];
+  const ids = suggestOwnTransfers(next);
+  let marked = 0;
+  ids.forEach((id) => {
+    const step = markOwnTransfer(next, id);
+    if (step.marked) { next = step.transactions; marked += step.marked; }
+  });
+  return { transactions: next, marked, movesMoney: false };
+}
+
+function unmarkOwnTransfer(transactions, id) {
+  const list = (Array.isArray(transactions) ? transactions : []).map((tx) => Object.assign({}, tx));
+  const at = list.findIndex((tx) => tx && tx.id === id);
+  if (at === -1) return { transactions: list, unmarked: 0, movesMoney: false, reason: "missing" };
+  const tx = list[at];
+  if (tx.kind !== "transfer" || tx.transferFrom !== "own") {
+    return { transactions: list, unmarked: 0, movesMoney: false, reason: "not_own" };
+  }
+  const copy = Object.assign({}, tx, { kind: tx.transferSide === "in" ? "in" : "out" });
+  delete copy.transferSide;
+  delete copy.transferFrom;
+  list[at] = copy;
+  return { transactions: list, unmarked: 1, movesMoney: false };
 }
 
 // What the Stripe screen adds up. Money is integer minor units.
@@ -4784,7 +5214,7 @@ function readInvoiceText(text, today, dayFirst) {
 // announced twice.
 const ACTIVITY_MAX = 60;
 const ACTIVITY_KINDS = [
-  "sent", "paid", "overdue", "match", "sort", "recur", "late_fee", "reminded", "collections",
+  "sent", "paid", "overdue", "match", "sort", "recur", "late_fee", "reminded", "collections", "edited",
   // Bank feed. Nothing produces these yet: they arrive once a bank provider is
   // connected and its events are handed to applyBankEvents.
   "check_cleared", "deposit", "bill_paid", "payment_cleared"
@@ -5007,7 +5437,8 @@ function reconcileStatement(transactions, statementMinor, openingMinor, clearedI
   (Array.isArray(transactions) ? transactions : []).forEach((tx) => {
     if (!tx || typeof tx.id !== "string") return;
     if (currency && tx.currency && tx.currency !== currency) return;
-    const sign = tx.kind === "in" ? 1 : (tx.kind === "out" || tx.kind === "refund") ? -1 : 0;
+    const side = tx.kind === "transfer" && tx.transferFrom === "own" ? tx.transferSide : tx.kind;
+    const sign = side === "in" ? 1 : (side === "out" || tx.kind === "refund") ? -1 : 0;
     if (!sign || !Number.isSafeInteger(tx.amountMinor)) return;
     if (tx.reconciled) return;
     const cleared = !!want[tx.id];
@@ -8990,6 +9421,18 @@ function smartMoney(transactions, today, currency, kind, budget) {
 
 // ---- Net worth, debt payoff, and the emergency fund: what you own and owe, kept by hand with the
 // budget (so it syncs and merges the same way), and worked out on the device. ----
+const OWNED_PRESETS = [
+  { id: "home", name: "Home", kind: "asset" },
+  { id: "vehicle", name: "Vehicle", kind: "asset" },
+  { id: "retirement", name: "Retirement", kind: "asset" },
+  { id: "savings", name: "Savings", kind: "cash" },
+  { id: "student", name: "Student loan", kind: "debt" }
+];
+function ownedPreset(id) {
+  const found = OWNED_PRESETS.find((row) => row.id === id);
+  return found ? { id: found.id, name: found.name, kind: found.kind } : null;
+}
+
 const NET_KINDS = ["cash", "asset", "debt"];
 function cleanNetItems(raw) {
   const out = [];
@@ -9969,6 +10412,8 @@ const SA = {
   isOpenInvoice,
   outstandingByCurrency, invoiceAging,
   balanceSheet, firstBankRule, applyBankRules, sumByTag, minorText, newItem, GIG_KINDS, GIG_STATE_WORDS, newGig, gigState, artistShare, gigInvoice, gigSummary, BILL_STATE_WORDS, BILL_REPEATS, newBill, billState, payBill, billsSummary, fundingSummary, DESK_LISTS, stockMove, nextBillDate, batchExpenses, booksKpi, booksDoesNot,
+  creditMinorOf, issueCreditNote, clientPortal, PROPOSAL_STATES, proposalMark, salesTaxByPlace, billAging, cashFlowStatement, personalYearPacket, profitByClient, convertMinor, fxOpen, contractorPay, recurEvery, stockShort, productOnHand, handoffPacket, emailInvoiceDraft, bookEdit, bookkeeperSeat, bookkeeperPacket,
+  LINK_KINDS, looksLikeOwnMove, suggestOwnTransfers, markOwnTransfer, unmarkOwnTransfer, applyOwnTransfers, OWNED_PRESETS, ownedPreset,
   cleanDesk, mergeDesk,
   formatOutstanding,
   expenseTotal,
