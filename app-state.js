@@ -7876,9 +7876,27 @@ function payrollYearEnd(people, runs, year, country) {
 // when at the top; earnings with rate, hours, this period, and year to date; statutory and other
 // deductions; net pay; a side panel for time off, employer cost, and notes; and a non-negotiable pay
 // advice at the foot of the page.
+// The written amount on the pay advice, the way a sample stub writes the dollars.
+function stubAmountWords(minor) {
+  const small = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+  const tens = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+  const chunk = (n) => n < 20 ? small[n] : n < 100 ? tens[Math.floor(n / 10)] + (n % 10 ? "-" + small[n % 10] : "") : small[Math.floor(n / 100)] + " hundred" + (n % 100 ? " " + chunk(n % 100) : "");
+  const dollars = Math.max(0, Math.floor(Math.abs(Number(minor) || 0) / 100));
+  const cents = String(Math.abs(Number(minor) || 0) % 100).padStart(2, "0");
+  const millions = Math.floor(dollars / 1000000);
+  const thousands = Math.floor((dollars % 1000000) / 1000);
+  const rest = dollars % 1000;
+  let said = "";
+  if (millions) said += chunk(millions) + " million ";
+  if (thousands) said += chunk(thousands) + " thousand ";
+  said += (rest || !said) ? chunk(rest) : "";
+  said = said.trim();
+  return said.charAt(0).toUpperCase() + said.slice(1) + " and " + cents + "/100";
+}
+
 function payStubPdf(view, givenPen) {
   const v = view || {};
-  const W = 612, H = 792, M = 36;
+  const W = 612, H = 792, M = 32;
   const pen = givenPen || pdfTextPen(W, H);
   const w = Object.assign({}, DOC_WORDS.en, v.words || {});
   const cur = CURRENCIES[v.currency] ? v.currency : "USD";
@@ -7886,125 +7904,142 @@ function payStubPdf(view, givenPen) {
   const date = (iso) => docDate(iso, v.locale) || "";
   const money = (minor) => formatMoney(minor || 0, cur);
   const minus = (minor) => (minor ? "-" + money(minor) : money(0));
-  // An hourly rate to a tenth of a cent when it needs it (time and a half of $25.25 is $37.875).
   const rateText = (tenths) => {
     if (!tenths) return "";
     if (tenths % 10 === 0) return money(tenths / 10);
     return new Intl.NumberFormat("en", { style: "currency", currency: cur, currencyDisplay: "narrowSymbol", minimumFractionDigits: exp + 1, maximumFractionDigits: exp + 1 }).format(tenths / 10 / 10 ** exp);
   };
-  const ink = [14, 15, 12];
+  const forest = [22, 51, 0];
+  const lime = [196, 232, 154];
+  const ink = [20, 24, 18];
   const slate = [90, 98, 92];
-  const panel = [244, 246, 241];
+  const band = [236, 238, 232];
+  const line = [206, 210, 202];
+  const white = [255, 255, 255];
   const text = (x, y, value, size, bold, c, align) => pen.text(x, y, value, size, bold, c || ink, align);
   const clip = (t, size, bold, width) => penClip(pen, t, size, bold, width);
-  const strong = (x1, y, x2) => pen.rect(x1, y, x2 - x1, 0.9, ink);
   const wrap = (t, size, width) => {
     const out = [];
-    let line = "";
+    let row = "";
     String(t || "").split(/\s+/).filter(Boolean).forEach((word) => {
-      let rest = word;
-      while (pen.measure(rest, size, false) > width && rest.length > 1) {
-        let n = rest.length - 1;
-        while (n > 1 && pen.measure(rest.slice(0, n), size, false) > width) n--;
-        if (line) { out.push(line); line = ""; }
-        out.push(rest.slice(0, n));
-        rest = rest.slice(n);
-      }
-      const next = line ? line + " " + rest : rest;
-      if (line && pen.measure(next, size, false) > width) { out.push(line); line = rest; } else line = next;
+      const next = row ? row + " " + word : word;
+      if (row && pen.measure(next, size, false) > width) { out.push(row); row = word; } else row = next;
     });
-    if (line) out.push(line);
+    if (row) out.push(row);
     return out;
   };
   const contractor = v.kind === "contractor";
+  const hoursText = (n) => n ? Number(n).toFixed(2) : "";
 
-  // Who and when.
-  text(M, H - 48, clip(v.business || w.stub, 15, true, 300), 15, true);
-  text(W - M, H - 48, contractor ? w.paymentStatement : w.earningsStatement, 16, true, null, "right");
-  strong(M, H - 60, W - M);
-  let ly = H - 80;
-  if (v.filing && w["filing" + v.filing]) { text(M, ly, clip(w.filingStatus + ": " + w["filing" + v.filing], 9, false, 300), 9, false); ly -= 13; }
-  if (v.adviceNo) { text(M, ly, w.adviceNo + ": " + v.adviceNo, 9, false, slate); ly -= 13; }
-  if (v.title) text(M, ly, clip(v.title, 9, false, 300), 9, false, slate);
-  const RX = 372;
-  [[w.periodBegin, date(v.periodStart)], [w.periodEnd, date(v.periodEnd)], [w.payDate, date(v.payDate)]].forEach(([label, value], i) => {
-    text(RX, H - 80 - i * 13, label + ":", 9, false, slate);
-    text(W - M, H - 80 - i * 13, value, 9, true, null, "right");
+  // A dark band, company on the left, the statement name on the right.
+  pen.rect(0, H - 52, W, 52, forest);
+  text(M, H - 32, clip(v.business || w.stub, 15, true, 340), 15, true, white);
+  text(W - M, H - 32, contractor ? w.paymentStatement : w.earningsStatement, 12, true, white, "right");
+
+  // Employee on the left. Period, pay date, and filing status on the right.
+  text(M, H - 74, clip(v.name || "", 13, true, 300), 13, true);
+  if (v.title) text(M, H - 88, clip(v.title, 9, false, 300), 9, false, slate);
+  wrap(v.address, 8.5, 300).slice(0, 2).forEach((row, i) => text(M, H - 102 - i * 11, row, 8.5, false, slate));
+  const facts = [[w.periodBegin, date(v.periodStart)], [w.periodEnd, date(v.periodEnd)], [w.payDate, date(v.payDate)]];
+  if (v.adviceNo) facts.push([w.adviceNo, v.adviceNo]);
+  facts.forEach((pair, i) => {
+    text(372, H - 74 - i * 13, pair[0] + ":", 8, false, slate);
+    text(W - M, H - 74 - i * 13, String(pair[1] || ""), 8, true, null, "right");
   });
-  text(RX, H - 132, clip(v.name || "", 12, true, W - M - RX), 12, true);
-  wrap(v.address, 9, W - M - RX).slice(0, 3).forEach((line, i) => text(RX, H - 146 - i * 12, line, 9, false));
+  if (v.filing && w["filing" + v.filing]) text(372, H - 74 - facts.length * 13, w.filingStatus + ": " + w["filing" + v.filing], 8, false, slate);
 
-  // Earnings and deductions, on the left.
-  const L2 = 360;
-  const C = { rate: M + 160, hours: M + 205, now: M + 268, ytd: L2 };
-  let y = H - 200;
-  const head = (label, withRate) => {
-    text(M, y, label, 10, true);
-    if (withRate) { text(C.rate, y, w.stubRate, 8, true, slate, "right"); text(C.hours, y, w.stubHours, 8, true, slate, "right"); }
-    text(C.now, y, w.thisPeriod, 8, true, slate, "right");
-    text(C.ytd, y, w.ytd, 8, true, slate, "right");
-    y -= 5; strong(M, y, L2); y -= 13;
+  // One table: earnings with rate and hours, then deductions, each with this period and the year.
+  const C = { rate: 292, hours: 352, now: 468, ytd: W - M };
+  let y = H - 156;
+  pen.rect(M, y - 4, W - M * 2, 16, band);
+  text(M + 6, y, w.earnings, 8, true);
+  if (!contractor) { text(C.rate, y, w.stubRate, 8, true, slate, "right"); text(C.hours, y, w.stubHours, 8, true, slate, "right"); }
+  text(C.now, y, w.thisPeriod, 8, true, slate, "right");
+  text(C.ytd, y, w.ytd, 8, true, slate, "right");
+  y -= 18;
+  const row = (label, cells, bold, fill) => {
+    if (fill) pen.rect(M, y - 3, W - M * 2, 14, fill);
+    text(M + 6, y, clip(label, 9, !!bold, 210), 9, !!bold);
+    if (cells.rate) text(C.rate, y, cells.rate, 8.5, false, null, "right");
+    if (cells.hours) text(C.hours, y, cells.hours, 8.5, false, null, "right");
+    text(C.now, y, cells.now, 9, !!bold, null, "right");
+    text(C.ytd, y, cells.ytd == null ? "" : cells.ytd, 9, false, slate, "right");
+    y -= 15;
   };
-  const row = (label, cells, bold) => {
-    text(M, y, clip(label, 9, bold, cells.rate || cells.hours ? 120 : 175), 9, bold);
-    if (cells.rate) text(C.rate, y, cells.rate, 9, false, null, "right");
-    if (cells.hours) text(C.hours, y, cells.hours, 9, false, null, "right");
-    text(C.now, y, cells.now, 9, bold, null, "right");
-    text(C.ytd, y, cells.ytd == null ? "" : cells.ytd, 9, bold, slate, "right");
-    y -= 13;
-  };
-  head(w.earnings, !contractor);
-  (v.earnings || []).forEach((e) => row(e.label, { rate: rateText(e.rateTenths), hours: e.hours ? String(e.hours) : "", now: money(e.minor), ytd: e.ytdMinor == null ? null : money(e.ytdMinor) }));
-  y += 4; strong(M, y, L2); y -= 12;
-  row(w.gross, { now: money(v.grossMinor), ytd: v.ytd ? money(v.ytd.grossMinor) : null }, true);
-  y -= 10;
-  if ((v.statutory || []).length) {
-    head(w.statutory, false);
-    v.statutory.forEach((d) => row(d.label, { now: minus(d.minor), ytd: minus(d.ytdMinor) }));
-    y -= 8;
-  }
+  (v.earnings || []).forEach((e) => row(e.label, { rate: rateText(e.rateTenths), hours: hoursText(e.hours), now: money(e.minor), ytd: e.ytdMinor == null ? null : money(e.ytdMinor) }));
+  row(w.gross, { now: money(v.grossMinor), ytd: v.ytd ? money(v.ytd.grossMinor) : null }, true, band);
+  y -= 8;
+  pen.rect(M, y - 4, W - M * 2, 16, band);
+  text(M + 6, y, w.statutory, 8, true);
+  text(C.now, y, w.thisPeriod, 8, true, slate, "right");
+  text(C.ytd, y, w.ytd, 8, true, slate, "right");
+  y -= 18;
+  (v.statutory || []).forEach((d) => row(d.label, { now: minus(d.minor), ytd: minus(d.ytdMinor) }));
   const other = (v.other || []).map((d) => ({ label: d.label, now: minus(d.minor), ytd: minus(d.ytdMinor) }));
   if (v.reimburseMinor) other.push({ label: w.reimb, now: money(v.reimburseMinor), ytd: v.ytd ? money(v.ytd.reimburseMinor) : null });
   if (other.length) {
-    head(w.otherDed, false);
+    y -= 2;
+    text(M + 6, y, w.otherDed, 8, true, slate);
+    y -= 14;
     other.forEach((d) => row(d.label, { now: d.now, ytd: d.ytd }));
-    y -= 8;
   }
-  y += 4; strong(M, y, L2); strong(M, y - 2.5, L2); y -= 16;
-  text(M, y, w.net, 11, true);
-  text(C.now, y, money(v.netMinor), 11, true, null, "right");
-  if (v.ytd) text(C.ytd, y, money(v.ytd.netMinor), 9, true, slate, "right");
+  row(w.net, { now: money(v.netMinor), ytd: v.ytd ? money(v.ytd.netMinor) : null }, true, lime);
 
-  // Time off, employer cost, and notes, on the right.
-  const PX = 380, PW = W - M - PX;
-  const top = H - 186, bottom = 292;
-  pen.rect(PX, bottom, PW, top - bottom, panel);
-  let py = top - 16;
-  const px = PX + 9, pw = PW - 18;
-  text(px, py, clip(w.benefitsInfo, 9, true, pw), 9, true); py -= 16;
-  if (v.ptoBalance != null) { wrap(fill(w.ptoLeft, v.ptoBalance), 8.5, pw).forEach((line) => { text(px, py, line, 8.5, false); py -= 11; }); py -= 6; }
+  // The four totals a sample stub prints under the table. Net pay is the dark one.
+  y -= 10;
+  const taxNow = (v.statutory || []).reduce((sum, d) => sum + (Number(d.minor) || 0), 0);
+  const boxes = [[w.gross, money(v.grossMinor)], [w.statutory, minus(taxNow)], [w.net, money(v.netMinor)], [w.ytd, v.ytd ? money(v.ytd.netMinor) : ""]];
+  const gap = 6;
+  const bw = (W - M * 2 - gap * 3) / 4;
+  boxes.forEach((box, i) => {
+    const x = M + i * (bw + gap);
+    const dark = i === 2;
+    pen.rect(x, y - 30, bw, 38, dark ? forest : band);
+    text(x + 8, y + 1, box[0], 7, false, dark ? lime : slate);
+    text(x + 8, y - 16, box[1], 11, true, dark ? white : ink);
+  });
+
+  // Benefits stay on the statement. The employer cost is named so it is not mistaken for a deduction.
+  y -= 48;
+  text(M, y, w.benefitsInfo, 8, true);
+  y -= 12;
+  if (v.ptoBalance != null) { text(M, y, clip(fill(w.ptoLeft, v.ptoBalance), 8, false, W - M * 2), 8, false, slate); y -= 11; }
   if ((v.employer || []).length) {
-    text(px, py, clip(w.employerCost, 8, true, pw), 8, true); py -= 12;
-    v.employer.forEach((item) => { text(px, py, clip(item.label, 8, false, pw - 62), 8, false, slate); text(px + pw, py, money(item.minor), 8, false, null, "right"); py -= 11; });
-    py -= 6;
+    text(M, y, w.employerCost, 8, true);
+    y -= 12;
+    (v.employer || []).slice(0, 4).forEach((item) => {
+      text(M + 8, y, clip(item.label, 8, false, 360), 8, false, slate);
+      text(W - M, y, money(item.minor), 8, false, null, "right");
+      y -= 11;
+    });
   }
-  text(px, py, clip(w.notes, 9, true, pw), 9, true); py -= 13;
-  wrap(contractor ? w.contractorNote : w.estimateNote, 8, pw).forEach((line) => { if (py > bottom + 8) { text(px, py, line, 8, false, slate); py -= 10.5; } });
+  if (y > 268) {
+    text(M, y, w.notes, 8, true);
+    y -= 11;
+    wrap(contractor ? w.contractorNote : w.estimateNote, 8, W - M * 2).slice(0, 2).forEach((row) => { text(M, y, row, 8, false, slate); y -= 10; });
+  }
 
-  // The pay advice: a record of the payment, never a check.
-  for (let x = M; x < W - M; x += 8) pen.rect(x, 262, 4, 0.7, slate);
-  text(M, 236, clip(v.business || "", 11, true, 300), 11, true);
-  text(W - M, 236, w.advice, 11, true, null, "right");
-  if (v.adviceNo) text(W - M, 222, w.adviceNo + ": " + v.adviceNo, 8, false, slate, "right");
-  text(W - M, 210, w.payDate + ": " + date(v.payDate), 8, false, slate, "right");
-  text(M, 188, w.payTo, 8, false, slate);
-  text(M, 174, clip(v.name || "", 11, true, 300), 11, true);
-  pen.rect(W - M - 190, 160, 190, 36, panel);
-  text(W - M - 180, 183, w.net, 8, false, slate);
-  text(W - M - 10, 168, money(v.netMinor), 15, true, null, "right");
-  text(M, 140, clip(w.nonNegotiable, 10, true, W - M * 2), 10, true, slate);
-  text(M, 74, clip(w.confidential, 8, false, W - M * 2 - 120), 8, false, slate);
-  text(W - M, 58, w.made, 8, false, slate, "right");
+  // The pay advice under a perforated line. It records the amount. It is not a check.
+  const top = 236;
+  for (let x = M; x < W - M; x += 8) pen.rect(x, top + 10, 4, 0.7, slate);
+  pen.rect(M, top, W - M * 2, 1.4, forest);
+  pen.rect(M, 44, W - M * 2, 1.2, forest);
+  pen.rect(M, 44, 1.2, top - 44, forest);
+  pen.rect(W - M - 1.2, 44, 1.2, top - 44, forest);
+  text(M + 12, top - 20, clip(v.business || "", 11, true, 280), 11, true);
+  text(W - M - 12, top - 20, w.advice, 11, true, null, "right");
+  if (v.adviceNo) text(W - M - 12, top - 34, w.adviceNo + ": " + v.adviceNo, 8, false, slate, "right");
+  text(W - M - 12, top - 46, w.payDate + ": " + date(v.payDate), 8, false, slate, "right");
+  text(M + 12, top - 62, w.payTo, 8, false, slate);
+  text(M + 12, top - 78, clip(v.name || "", 12, true, 300), 12, true);
+  pen.rect(W - M - 156, top - 92, 144, 30, band);
+  text(W - M - 148, top - 72, w.net, 7, false, slate);
+  text(W - M - 20, top - 86, money(v.netMinor), 13, true, null, "right");
+  const written = cur === "USD" && w.earningsStatement === DOC_WORDS.en.earningsStatement ? stubAmountWords(v.netMinor || 0) : money(v.netMinor);
+  text(M + 12, top - 108, clip(written, 9, true, W - M * 2 - 28), 9, true);
+  text(M + 12, top - 132, w.nonNegotiable, 12, true, forest);
+  text(M + 12, 58, clip(w.confidential, 8, false, 380), 8, false, slate);
+  text(W - M - 12, 58, w.made, 8, false, slate, "right");
   return pen.finish();
 }
 
