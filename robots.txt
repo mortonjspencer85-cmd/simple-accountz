@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /print.html
+Disallow: /demo.html
+
+Sitemap: https://simpleaccountz.com/sitemap.xml
