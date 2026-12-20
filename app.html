@@ -16154,7 +16154,7 @@
       (doc.collectionNotes || []).slice().reverse().forEach((n) => {
         const row = document.createElement("p");
         row.className = "note";
-        row.textContent = shortDate(new Date(n.at).toISOString().slice(0, 10)) + " — " + n.text;
+        row.textContent = shortDate(SA.todayIso(new Date(n.at))) + " — " + n.text;
         host.appendChild(row);
       });
     }
