@@ -1943,7 +1943,10 @@ null,
 "企业储蓄",
 "企业贷款",
 "个人储蓄",
-"个人贷款"
+"个人贷款",
+"无限发票和报价单。每月 40 张自动填写的收据。可导出。",
+"Plus · 每月 200 张自动填写的收据",
+"自动填写的收据、目标和工作任务均不受限制。"
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

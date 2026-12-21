@@ -1943,7 +1943,10 @@ null,
 "Poupança da empresa",
 "Empréstimo da empresa",
 "Poupança pessoal",
-"Empréstimo pessoal"
+"Empréstimo pessoal",
+"Faturas e orçamentos ilimitados. 40 recibos preenchidos automaticamente por mês. Exportações.",
+"Plus · 200 recibos preenchidos automaticamente por mês",
+"Recibos preenchidos automaticamente, metas e trabalhos ilimitados."
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

@@ -1943,7 +1943,10 @@ null,
 "Épargne de l'entreprise",
 "Prêt de l'entreprise",
 "Épargne personnelle",
-"Prêt personnel"
+"Prêt personnel",
+"Factures et devis illimités. 40 reçus remplis automatiquement par mois. Exports.",
+"Plus · 200 reçus remplis automatiquement par mois",
+"Reçus remplis automatiquement, objectifs et chantiers illimités."
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

@@ -1943,7 +1943,10 @@ null,
 "Ahorros del negocio",
 "Préstamo del negocio",
 "Ahorros personales",
-"Préstamo personal"
+"Préstamo personal",
+"Facturas y presupuestos ilimitados. 40 recibos rellenados automáticamente al mes. Exportaciones.",
+"Plus · 200 recibos rellenados automáticamente al mes",
+"Recibos rellenados automáticamente, metas y trabajos ilimitados."
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

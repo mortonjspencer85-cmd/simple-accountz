@@ -1945,7 +1945,10 @@ null,
 "Business savings",
 "Business loan",
 "Personal savings",
-"Personal loan"
+"Personal loan",
+"Unlimited invoices and estimates. 40 auto-filled receipts a month. Exports.",
+"Plus · 200 auto-filled receipts a month",
+"Unlimited auto-filled receipts, goals, and jobs."
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

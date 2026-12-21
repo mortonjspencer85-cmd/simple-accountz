@@ -2282,7 +2282,7 @@
         <button class="set-row" onclick="show('banks')"><span class="name">Banks and cards</span><span class="sub" id="banks-sub">Business checking and credit</span></button>
         <button class="set-row live-only" id="stripe-row" onclick="openStripe()"><span class="name">Get paid by card (Stripe)</span><span class="sub" id="stripe-sub">Not connected · tap to connect your Stripe</span></button>
         <button class="preview-only set-row biz-only" onclick="show('payments')"><span class="name">Get paid</span><span class="sub">Stripe connected · PayPal off</span></button>
-        <button class="preview-only set-row biz-only" onclick="show('paywall')"><span class="name">Plan</span><span class="sub">Plus · 10 invoices a month</span></button>
+        <button class="preview-only set-row biz-only" onclick="show('paywall')"><span class="name">Plan</span><span class="sub">Plus · 200 auto-filled receipts a month</span></button>
         <button class="set-row biz-only" onclick="show('taxes')"><span class="name">Tax packet</span><span class="sub">Export for your preparer</span></button>
         <button class="set-row biz-only" onclick="show('clients')"><span class="name">Clients</span><span class="sub" id="clients-sub">Balances and statements</span></button>
         <button class="preview-only set-row biz-only" onclick="showPull('Templates stay on each invoice. There is no separate list.')"><span class="name">Templates</span><span class="sub">Ledger · 64 original layouts</span></button>
@@ -2343,9 +2343,9 @@
           <button data-cadence="annual">Annual</button>
         </div>
         <div class="plans" id="plans">
-          <button class="plan" data-plan="essentials"><b>Essentials <em>$6.99</em></b><span class="note">3 invoices a month. Unlimited estimates. Payments and expenses.</span></button>
-          <button class="plan on" data-plan="plus"><b>Plus <em>$14.99</em></b><span class="note">10 invoices. Photos, your signature, reports, due reminders.</span></button>
-          <button class="plan" data-plan="premium"><b>Premium <em>$21.99</em></b><span class="note">Unlimited invoices. Client signatures, deposits, version restore.</span></button>
+          <button class="plan" data-plan="essentials"><b>Essentials <em>$6.99</em></b><span class="note">Unlimited invoices and estimates. 40 auto-filled receipts a month. Exports.</span></button>
+          <button class="plan on" data-plan="plus"><b>Plus <em>$14.99</em></b><span class="note">200 auto-filled receipts. Full budget coach. Job cost billing.</span></button>
+          <button class="plan" data-plan="premium"><b>Premium <em>$21.99</em></b><span class="note">Unlimited auto-filled receipts, goals, and jobs.</span></button>
         </div>
         <div class="section-label">What each plan includes</div>
         <div class="plan-table" id="plan-table"></div>

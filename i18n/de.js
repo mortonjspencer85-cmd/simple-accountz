@@ -1943,7 +1943,10 @@ null,
 "Geschäftliches Sparen",
 "Geschäftliches Darlehen",
 "Privates Sparen",
-"Privates Darlehen"
+"Privates Darlehen",
+"Unbegrenzte Rechnungen und Kostenvoranschläge. 40 automatisch ausgefüllte Belege im Monat. Exporte.",
+"Plus · 200 automatisch ausgefüllte Belege im Monat",
+"Unbegrenzte automatisch ausgefüllte Belege, Ziele und Aufträge."
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

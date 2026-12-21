@@ -18,3 +18,4 @@ a { color: var(--spruce); }
 .card b { display: block; margin-bottom: 4px; }
 footer { border-top: 1px solid #e6e9e3; padding: 24px 0 40px; font-size: 14px; color: var(--slate); }
 footer a { margin-right: 16px; }
+footer .copy { margin-top: 10px; }
