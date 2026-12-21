@@ -1950,7 +1950,10 @@ null,
 "Plus · 200 auto-filled receipts a month",
 "Unlimited auto-filled receipts, goals, and jobs.",
 "Finish payment in your browser, then come back to the app. Your plan unlocks here as soon as it is paid.",
-"Opening secure checkout in your browser…"
+"Opening secure checkout in your browser…",
+"Purchase complete. Your plan unlocks here in a moment.",
+"Purchase did not complete. You were not charged.",
+"This plan is not set up for purchase yet. Try again later."
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

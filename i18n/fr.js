@@ -1948,7 +1948,10 @@ null,
 "Plus · 200 reçus remplis automatiquement par mois",
 "Reçus remplis automatiquement, objectifs et chantiers illimités.",
 "Terminez le paiement dans votre navigateur, puis revenez dans l’application. Votre forfait se débloque ici dès qu’il est payé.",
-"Ouverture du paiement sécurisé dans votre navigateur…"
+"Ouverture du paiement sécurisé dans votre navigateur…",
+"Achat terminé. Votre forfait se débloque ici dans un instant.",
+"L’achat n’a pas abouti. Vous n’avez pas été débité.",
+"Ce forfait n’est pas encore configuré pour l’achat. Réessayez plus tard."
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

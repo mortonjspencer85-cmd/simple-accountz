@@ -1948,7 +1948,10 @@ null,
 "Plus · 每月 200 张自动填写的收据",
 "自动填写的收据、目标和工作任务均不受限制。",
 "请在浏览器中完成付款,然后返回应用。付款完成后,您的方案会立即在此解锁。",
-"正在浏览器中打开安全结账…"
+"正在浏览器中打开安全结账…",
+"购买完成。您的方案即将在此解锁。",
+"购买未完成。未向您收费。",
+"该方案尚未开通购买功能,请稍后再试。"
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

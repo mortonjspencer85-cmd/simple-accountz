@@ -1948,7 +1948,10 @@ null,
 "Plus · 200 recibos rellenados automáticamente al mes",
 "Recibos rellenados automáticamente, metas y trabajos ilimitados.",
 "Termina el pago en tu navegador y luego vuelve a la aplicación. Tu plan se activa aquí en cuanto se pague.",
-"Abriendo el pago seguro en tu navegador…"
+"Abriendo el pago seguro en tu navegador…",
+"Compra completa. Tu plan se activa aquí en un momento.",
+"La compra no se completó. No se te cobró.",
+"Este plan aún no está configurado para la compra. Inténtalo más tarde."
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

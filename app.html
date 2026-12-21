@@ -5490,6 +5490,46 @@
     showPull("Could not start the trial just now. Try again in a minute.");
   }
 
+  // Google Play Billing and Apple StoreKit, through RevenueCat. Each store's own product ids are
+  // sa_<tier>_monthly / sa_<tier>_annual, created in Play Console and App Store Connect once each,
+  // with an entitlement named for the tier (essentials, plus, premium) attached to both. Until a
+  // real key is set below, this stays off and buyPlan() keeps using the browser checkout.
+  const REVENUECAT_KEY_ANDROID = "";
+  const REVENUECAT_KEY_IOS = "";
+  let purchasesReady = false;
+  function purchasesPlugin() {
+    const plugins = window.Capacitor && window.Capacitor.Plugins;
+    return plugins && plugins.Purchases;
+  }
+  function logInPurchases() {
+    const Purchases = purchasesPlugin();
+    if (purchasesReady && Purchases && sync.email) Purchases.logIn({ appUserID: sync.email }).catch(() => {});
+  }
+  function initPurchases() {
+    if (!window.SA_NATIVE) return;
+    const Purchases = purchasesPlugin();
+    if (!Purchases) return;
+    const platform = window.Capacitor.getPlatform && window.Capacitor.getPlatform();
+    const apiKey = platform === "ios" ? REVENUECAT_KEY_IOS : REVENUECAT_KEY_ANDROID;
+    if (!apiKey) return;
+    Purchases.configure({ apiKey }).then(() => {
+      purchasesReady = true;
+      window.SA_PURCHASE = buyPlanNative;
+      logInPurchases();
+    }).catch(() => {});
+  }
+  async function buyPlanNative(tier, cadenceChoice) {
+    const Purchases = purchasesPlugin();
+    const productId = "sa_" + tier + "_" + (cadenceChoice === "annual" ? "annual" : "monthly");
+    const got = await Purchases.getProducts({ productIdentifiers: [productId] });
+    const product = got && got.products && got.products[0];
+    if (!product) { showPull("This plan is not set up for purchase yet. Try again later."); return; }
+    const bought = await Purchases.purchaseStoreProduct({ product });
+    const active = bought && bought.customerInfo && bought.customerInfo.entitlements && bought.customerInfo.entitlements.active;
+    if (active && active[tier]) { showPull("Purchase complete. Your plan unlocks here in a moment."); setTimeout(() => syncNow(false), 2000); }
+    else showPull("Purchase did not complete. You were not charged.");
+  }
+
   // A store's own in-app purchase plugs in here (window.SA_PURCHASE), if one is ever wired up.
   // Until then, every platform, including the phone apps, buys the same way: a secure Stripe
   // checkout page. On the website it opens in this tab; in the phone apps it opens in the
@@ -12986,6 +13026,7 @@
     }
     offerInstall();
     startAutoRefresh();
+    initPurchases();
     if (employeeMode) empBoot();
     countSession();
     setTimeout(() => helloStats(false), 4000);
@@ -14271,6 +14312,7 @@
       rights: Array.isArray(profile.rights) ? profile.rights.slice() : []
     };
     sync.email = profile.email || sync.email;
+    logInPurchases();
     sync.emailVerified = !!profile.emailVerified;
     sync.totpEnabled = !!profile.totpEnabled;
     sync.mailEnabled = !!profile.mailEnabled;
