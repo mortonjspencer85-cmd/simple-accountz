@@ -5493,8 +5493,10 @@
   // Google Play Billing and Apple StoreKit, through RevenueCat. Each store's own product ids are
   // sa_<tier>_monthly / sa_<tier>_annual, created in Play Console and App Store Connect once each,
   // with an entitlement named for the tier (essentials, plus, premium) attached to both. Until a
-  // real key is set below, this stays off and buyPlan() keeps using the browser checkout.
-  const REVENUECAT_KEY_ANDROID = "test_WGbzgSWLPVpyNNAzvoYTqtbSeQx";
+  // real key is set below, this stays off and buyPlan() keeps using the browser checkout. Only a
+  // store key (goog_ for Google Play, appl_ for the App Store) turns it on: a RevenueCat Test Store
+  // key (test_) simulates purchases for free, so it is refused even if one is pasted here.
+  const REVENUECAT_KEY_ANDROID = "";
   const REVENUECAT_KEY_IOS = "";
   let purchasesReady = false;
   function purchasesPlugin() {
@@ -5511,7 +5513,7 @@
     if (!Purchases) return;
     const platform = window.Capacitor.getPlatform && window.Capacitor.getPlatform();
     const apiKey = platform === "ios" ? REVENUECAT_KEY_IOS : REVENUECAT_KEY_ANDROID;
-    if (!apiKey) return;
+    if (!/^(goog|appl)_/.test(apiKey)) return;
     Purchases.configure({ apiKey }).then(() => {
       purchasesReady = true;
       window.SA_PURCHASE = buyPlanNative;
@@ -5595,13 +5597,19 @@
     setTimeout(check, 1500);
   }
 
-  // Where to manage or cancel: Stripe's own customer page. On the phone apps it opens in the
-  // device's own browser, same as checkout, so this is never an in-app purchase screen.
+  // Where to manage or cancel: Stripe's own customer page, or, for a plan bought through Google
+  // Play or the App Store, that store's own subscriptions page (Stripe holds no such plan). On the
+  // phone apps it opens in the device's own browser or store, never an in-app purchase screen.
+  function storeSubscriptionsUrl() {
+    const platform = window.Capacitor && window.Capacitor.getPlatform && window.Capacitor.getPlatform();
+    return platform === "ios" ? "https://apps.apple.com/account/subscriptions" : "https://play.google.com/store/account/subscriptions";
+  }
   let payConfig = null;
   function loadPayConfig() {
     const place = () => {
       const box = document.getElementById("pw-manage"), link = document.getElementById("pw-manage-link");
       if (!box || !link) return;
+      if (plan.source === "revenuecat") { box.hidden = false; link.href = storeSubscriptionsUrl(); return; }
       const url = String((payConfig && payConfig.portal) || "");
       box.hidden = !/^https:\/\/billing\.stripe\.com\//.test(url);
       if (!box.hidden) link.href = url;
@@ -14672,8 +14680,9 @@
       "totp-off": ["Turn off 2-step sign-in", "Enter your password and a code from your app.", "Turn off"],
       delete: ["Delete your account", "This removes your account and its cloud copy. It cannot be undone. Books on this device stay until you erase them.", "Delete account"]
     }[action];
-    // Deleting the account does not stop a plan bought through Stripe, so say so before it happens.
+    // Deleting the account does not stop a paid plan (Stripe's or a store's), so say so before it happens.
     if (action === "delete" && plan.source === "stripe" && plan.tier !== "free") copy[1] += " Your paid plan is not cancelled by this. Cancel it first with \u201cManage or cancel your subscription\u201d on the Plan screen at simpleaccountz.com.";
+    if (action === "delete" && plan.source === "revenuecat" && plan.tier !== "free") copy[1] += " Your paid plan is not cancelled by this. Cancel it first in your Google Play or App Store subscriptions.";
     el("cf-title").textContent = copy[0];
     el("cf-sub").textContent = copy[1];
     el("cf-go").querySelector(".btn-label").textContent = copy[2];
