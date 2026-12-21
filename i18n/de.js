@@ -1946,7 +1946,9 @@ null,
 "Privates Darlehen",
 "Unbegrenzte Rechnungen und Kostenvoranschläge. 40 automatisch ausgefüllte Belege im Monat. Exporte.",
 "Plus · 200 automatisch ausgefüllte Belege im Monat",
-"Unbegrenzte automatisch ausgefüllte Belege, Ziele und Aufträge."
+"Unbegrenzte automatisch ausgefüllte Belege, Ziele und Aufträge.",
+"Schließe die Zahlung in deinem Browser ab und komme dann zurück zur App. Dein Plan wird hier freigeschaltet, sobald er bezahlt ist.",
+"Sichere Kasse wird im Browser geöffnet …"
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

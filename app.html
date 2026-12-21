@@ -2352,7 +2352,7 @@
         <div class="section-label">Add-ons</div>
         <div id="addon-list"></div>
         <p class="note" id="pw-note"></p>
-        <p class="note" id="pw-manage" hidden><a id="pw-manage-link" target="_blank" rel="noopener">Manage or cancel your subscription</a></p>
+        <p class="note" id="pw-manage" hidden><a id="pw-manage-link" target="_blank" rel="noopener" onclick="return openManageLink(event)">Manage or cancel your subscription</a></p>
         <p class="note" id="pw-terms">Plans renew automatically until you cancel. By choosing a plan you agree to the <a href="https://simpleaccountz.com/terms.html" target="_blank" rel="noopener">Terms</a> and the <a href="https://simpleaccountz.com/privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.</p>
         <div style="height:88px"></div>
         <div class="sticky">
@@ -5490,12 +5490,14 @@
     showPull("Could not start the trial just now. Try again in a minute.");
   }
 
-  // Store purchases plug in here (window.SA_PURCHASE) once the store listings sell plans. Until
-  // then, we say so plainly and note the interest, rather than pretend a purchase happened.
+  // A store's own in-app purchase plugs in here (window.SA_PURCHASE), if one is ever wired up.
+  // Until then, every platform, including the phone apps, buys the same way: a secure Stripe
+  // checkout page. On the website it opens in this tab; in the phone apps it opens in the
+  // device's own browser (never inside the app's webview, so this is never an in-app purchase
+  // under store rules), and the plan unlocks here the moment Stripe tells the server, the same
+  // way it does for a web purchase.
   async function buyPlan(tier, cadenceChoice) {
     if (typeof window.SA_PURCHASE === "function") { try { return await window.SA_PURCHASE(tier, cadenceChoice); } catch (error) { showPull("The purchase did not go through. You were not charged."); return; } }
-    // The phone apps do not sell plans: a plan bought on the website unlocks them too.
-    if (window.SA_NATIVE) { showPull("Plans are not sold in this app." + (plan.trialAvailable ? " Your free trial works right now." : "")); return; }
     if (!LIVE) { showPull("This is the design preview. The live app opens a secure Stripe checkout."); return; }
     if (!sync.signedIn || !sync.email) {
       showPull("Create your free account first. Your plan stays with it on every device.");
@@ -5503,7 +5505,7 @@
       setAcctView("signup");
       return;
     }
-    showPull("Opening secure checkout\u2026");
+    showPull(window.SA_NATIVE ? "Opening secure checkout in your browser\u2026" : "Opening secure checkout\u2026");
     try {
       const res = await fetch(HELPERS_URL + "pay/checkout", {
         method: "POST",
@@ -5512,7 +5514,16 @@
         signal: AbortSignal.timeout(20000)
       });
       const got = await res.json().catch(() => null);
-      if (res.ok && got && /^https:\/\/checkout\.stripe\.com\//.test(String(got.url || ""))) { window.location.href = got.url; return; }
+      if (res.ok && got && /^https:\/\/checkout\.stripe\.com\//.test(String(got.url || ""))) {
+        const plugins = window.Capacitor && window.Capacitor.Plugins;
+        if (window.SA_NATIVE && plugins && plugins.Browser) {
+          plugins.Browser.open({ url: got.url }).catch(() => { window.location.href = got.url; });
+          showPull("Finish payment in your browser, then come back to the app. Your plan unlocks here as soon as it is paid.");
+        } else {
+          window.location.href = got.url;
+        }
+        return;
+      }
       if (res.status === 503) {
         call("POST", "/api/plan/interest", { tier });
         showPull("Paid plans open soon. We noted that you want " + SA.PLAN_NAMES[tier] + (plan.trialAvailable ? ". Your free trial works right now." : "."));
@@ -5544,19 +5555,29 @@
     setTimeout(check, 1500);
   }
 
-  // Where to manage or cancel: Stripe's own customer page, shown on the website only.
+  // Where to manage or cancel: Stripe's own customer page. On the phone apps it opens in the
+  // device's own browser, same as checkout, so this is never an in-app purchase screen.
   let payConfig = null;
   function loadPayConfig() {
     const place = () => {
       const box = document.getElementById("pw-manage"), link = document.getElementById("pw-manage-link");
       if (!box || !link) return;
       const url = String((payConfig && payConfig.portal) || "");
-      box.hidden = window.SA_NATIVE || !/^https:\/\/billing\.stripe\.com\//.test(url);
+      box.hidden = !/^https:\/\/billing\.stripe\.com\//.test(url);
       if (!box.hidden) link.href = url;
     };
-    if (payConfig || window.SA_NATIVE || !LIVE) { place(); return; }
+    if (payConfig || !LIVE) { place(); return; }
     payConfig = {};
     fetch(HELPERS_URL + "pay/config", { signal: AbortSignal.timeout(8000) }).then((r) => r.json()).then((c) => { payConfig = c || {}; place(); }).catch(() => {});
+  }
+
+  function openManageLink(event) {
+    const plugins = window.Capacitor && window.Capacitor.Plugins;
+    if (!window.SA_NATIVE || !plugins || !plugins.Browser) return true;
+    event.preventDefault();
+    const url = document.getElementById("pw-manage-link").href;
+    plugins.Browser.open({ url }).catch(() => { window.location.href = url; });
+    return false;
   }
 
   function selectedPlan() {

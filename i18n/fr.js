@@ -1946,7 +1946,9 @@ null,
 "Prêt personnel",
 "Factures et devis illimités. 40 reçus remplis automatiquement par mois. Exports.",
 "Plus · 200 reçus remplis automatiquement par mois",
-"Reçus remplis automatiquement, objectifs et chantiers illimités."
+"Reçus remplis automatiquement, objectifs et chantiers illimités.",
+"Terminez le paiement dans votre navigateur, puis revenez dans l’application. Votre forfait se débloque ici dès qu’il est payé.",
+"Ouverture du paiement sécurisé dans votre navigateur…"
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

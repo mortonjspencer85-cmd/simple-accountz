@@ -1948,7 +1948,9 @@ null,
 "Personal loan",
 "Unlimited invoices and estimates. 40 auto-filled receipts a month. Exports.",
 "Plus · 200 auto-filled receipts a month",
-"Unlimited auto-filled receipts, goals, and jobs."
+"Unlimited auto-filled receipts, goals, and jobs.",
+"Finish payment in your browser, then come back to the app. Your plan unlocks here as soon as it is paid.",
+"Opening secure checkout in your browser…"
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

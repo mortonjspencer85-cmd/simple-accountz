@@ -1946,7 +1946,9 @@ null,
 "Préstamo personal",
 "Facturas y presupuestos ilimitados. 40 recibos rellenados automáticamente al mes. Exportaciones.",
 "Plus · 200 recibos rellenados automáticamente al mes",
-"Recibos rellenados automáticamente, metas y trabajos ilimitados."
+"Recibos rellenados automáticamente, metas y trabajos ilimitados.",
+"Termina el pago en tu navegador y luego vuelve a la aplicación. Tu plan se activa aquí en cuanto se pague.",
+"Abriendo el pago seguro en tu navegador…"
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.

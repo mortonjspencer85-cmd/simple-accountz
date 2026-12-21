@@ -1946,7 +1946,9 @@ null,
 "个人贷款",
 "无限发票和报价单。每月 40 张自动填写的收据。可导出。",
 "Plus · 每月 200 张自动填写的收据",
-"自动填写的收据、目标和工作任务均不受限制。"
+"自动填写的收据、目标和工作任务均不受限制。",
+"请在浏览器中完成付款,然后返回应用。付款完成后,您的方案会立即在此解锁。",
+"正在浏览器中打开安全结账…"
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
