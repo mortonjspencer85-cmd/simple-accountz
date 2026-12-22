@@ -5503,9 +5503,14 @@
     const plugins = window.Capacitor && window.Capacitor.Plugins;
     return plugins && plugins.Purchases;
   }
+  // The server matches a store purchase to the account by its email, in lower case, so the store
+  // always knows the buyer by exactly that.
+  function purchaseUserId() {
+    return String(sync.email || "").trim().toLowerCase();
+  }
   function logInPurchases() {
     const Purchases = purchasesPlugin();
-    if (purchasesReady && Purchases && sync.email) Purchases.logIn({ appUserID: sync.email }).catch(() => {});
+    if (purchasesReady && Purchases && purchaseUserId()) Purchases.logIn({ appUserID: purchaseUserId() }).catch(() => {});
   }
   function initPurchases() {
     if (!window.SA_NATIVE) return;
@@ -5522,24 +5527,57 @@
   }
   async function buyPlanNative(tier, cadenceChoice) {
     const Purchases = purchasesPlugin();
+    // Signing in reaches the store in the background; doing it again here, and waiting, makes
+    // sure this purchase lands on this account and not on an anonymous store customer.
+    await Purchases.logIn({ appUserID: purchaseUserId() });
     const productId = "sa_" + tier + "_" + (cadenceChoice === "annual" ? "annual" : "monthly");
     const got = await Purchases.getProducts({ productIdentifiers: [productId] });
     const product = got && got.products && got.products[0];
     if (!product) { showPull("This plan is not set up for purchase yet. Try again later."); return; }
-    const bought = await Purchases.purchaseStoreProduct({ product });
+    // A plan already bought through this store is switched over, never bought a second time, so
+    // nobody pays for two subscriptions at once.
+    const info = await Purchases.getCustomerInfo().catch(() => null);
+    const owned = ((info && info.customerInfo && info.customerInfo.activeSubscriptions) || []).map((id) => String(id).split(":")[0]).filter((id) => /^sa_/.test(id));
+    if (owned.indexOf(productId) !== -1) { showPull("You already have this plan."); return; }
+    const options = { product };
+    if (owned.length && window.Capacitor.getPlatform() === "android") options.storeProductChangeInfo = { oldProductIdentifier: owned[0] };
+    const bought = await Purchases.purchaseStoreProduct(options);
     const active = bought && bought.customerInfo && bought.customerInfo.entitlements && bought.customerInfo.entitlements.active;
-    if (active && active[tier]) { showPull("Purchase complete. Your plan unlocks here in a moment."); setTimeout(() => syncNow(false), 2000); }
-    else showPull("Purchase did not complete. You were not charged.");
+    if (active && active[tier]) showPull("Purchase complete. Your plan unlocks here in a moment.");
+    else showPull("The store has not confirmed this plan yet. It unlocks here once it does; if not within a few minutes, write to support@simpleaccountz.com.");
+    waitForPlan("revenuecat");
   }
 
-  // A store's own in-app purchase plugs in here (window.SA_PURCHASE), if one is ever wired up.
-  // Until then, every platform, including the phone apps, buys the same way: a secure Stripe
-  // checkout page. On the website it opens in this tab; in the phone apps it opens in the
-  // device's own browser (never inside the app's webview, so this is never an in-app purchase
-  // under store rules), and the plan unlocks here the moment Stripe tells the server, the same
-  // way it does for a web purchase.
+  // The store's own billing (window.SA_PURCHASE, set once RevenueCat is ready) is used only when
+  // the server can hear from the store that a plan was paid (/pay/config says store: true), so a
+  // store purchase can never be charged without unlocking. Otherwise, and on the website, plans
+  // are bought on a secure Stripe checkout page: in this tab on the website, and in the device's
+  // own browser in the phone apps (never inside the app's webview). Either way the plan unlocks
+  // here the moment the server hears it was paid.
+  let payConfigLoad = null;
+  function fetchPayConfig() {
+    if (!payConfigLoad) {
+      payConfigLoad = fetch(HELPERS_URL + "pay/config", { signal: AbortSignal.timeout(8000) }).then((r) => r.json()).then((c) => { payConfig = c || {}; return payConfig; })
+        .catch(() => { payConfigLoad = null; return payConfig || {}; });
+    }
+    return payConfigLoad;
+  }
+  function storeReady() {
+    return purchasesReady && typeof window.SA_PURCHASE === "function" && !!payConfig && payConfig.store === true;
+  }
+  async function storeSells() {
+    if (!purchasesReady || typeof window.SA_PURCHASE !== "function") return false;
+    await fetchPayConfig();
+    return storeReady();
+  }
+  // One paid plan, billed in one place: a plan paid by card is managed in Stripe's own page, and
+  // one paid through Google Play or the App Store in that store, so nobody pays twice.
+  function billedElsewhere(viaStore) {
+    if (plan.source === "stripe") return "You already have a plan paid by card. Change or cancel it with \u201cManage or cancel your subscription\u201d on this screen.";
+    if (plan.source === "revenuecat" && !viaStore) return "Your plan is paid through Google Play or the App Store. Change or cancel it with \u201cManage or cancel your subscription\u201d on this screen.";
+    return "";
+  }
   async function buyPlan(tier, cadenceChoice) {
-    if (typeof window.SA_PURCHASE === "function") { try { return await window.SA_PURCHASE(tier, cadenceChoice); } catch (error) { showPull("The purchase did not go through. You were not charged."); return; } }
     if (!LIVE) { showPull("This is the design preview. The live app opens a secure Stripe checkout."); return; }
     if (!sync.signedIn || !sync.email) {
       showPull("Create your free account first. Your plan stays with it on every device.");
@@ -5547,6 +5585,10 @@
       setAcctView("signup");
       return;
     }
+    const viaStore = await storeSells();
+    const elsewhere = billedElsewhere(viaStore);
+    if (elsewhere) { showPull(elsewhere); return; }
+    if (viaStore) { try { return await window.SA_PURCHASE(tier, cadenceChoice); } catch (error) { showPull("The purchase did not go through. You were not charged."); return; } }
     showPull(window.SA_NATIVE ? "Opening secure checkout in your browser\u2026" : "Opening secure checkout\u2026");
     try {
       const res = await fetch(HELPERS_URL + "pay/checkout", {
@@ -5564,6 +5606,12 @@
         } else {
           window.location.href = got.url;
         }
+        return;
+      }
+      if (res.status === 409) {
+        await refreshProfile();
+        renderAll();
+        showPull(billedElsewhere(false) || "You already have a paid plan. Change or cancel it with \u201cManage or cancel your subscription\u201d on this screen.");
         return;
       }
       if (res.status === 503) {
@@ -5586,12 +5634,19 @@
       history.replaceState(null, "", here.pathname + here.search + here.hash);
     } catch (error) { return; }
     if (answer !== "1") { setTimeout(() => showPull("Checkout was cancelled. You were not charged."), 800); return; }
+    waitForPlan("stripe");
+  }
+
+  // After paying, Stripe or the store tells the server within seconds, so read the plan again a
+  // few times. It counts only once the plan comes from that payment, so a running free trial is
+  // never mistaken for the purchase.
+  function waitForPlan(source) {
     let tries = 0;
     const check = async () => {
       tries += 1;
       if (LIVE && sync.signedIn) { await refreshProfile(); renderAll(); }
-      if (plan.tier && plan.tier !== "free") { showPull("Thank you. " + SA.PLAN_NAMES[plan.tier] + " is active on all your devices."); return; }
-      if (tries < 8) setTimeout(check, 3000);
+      if (plan.source === source && plan.tier && plan.tier !== "free") { showPull("Thank you. " + SA.PLAN_NAMES[plan.tier] + " is active on all your devices."); return; }
+      if (tries < 12) setTimeout(check, 3000);
       else showPull("Payment received. Your plan unlocks within a minute.");
     };
     setTimeout(check, 1500);
@@ -5609,14 +5664,14 @@
     const place = () => {
       const box = document.getElementById("pw-manage"), link = document.getElementById("pw-manage-link");
       if (!box || !link) return;
+      payNote();
       if (plan.source === "revenuecat") { box.hidden = false; link.href = storeSubscriptionsUrl(); return; }
       const url = String((payConfig && payConfig.portal) || "");
       box.hidden = !/^https:\/\/billing\.stripe\.com\//.test(url);
       if (!box.hidden) link.href = url;
     };
     if (payConfig || !LIVE) { place(); return; }
-    payConfig = {};
-    fetch(HELPERS_URL + "pay/config", { signal: AbortSignal.timeout(8000) }).then((r) => r.json()).then((c) => { payConfig = c || {}; place(); }).catch(() => {});
+    fetchPayConfig().then(place);
   }
 
   function openManageLink(event) {
@@ -5667,14 +5722,24 @@
     SA.ADDONS.forEach((item) => {
       const row = document.createElement("div");
       row.className = "addon-row";
-      row.innerHTML = '<b class="n"></b><span class="p"></span><small class="d"></small><button class="pill-outline small">Notify me</button>';
+      row.innerHTML = '<b class="n"></b><span class="p"></span><small class="d"></small><button class="pill-outline small">Coming soon</button>';
       row.querySelector(".n").textContent = item.name;
       row.querySelector(".p").textContent = SA.formatMoney(item.minor, "USD");
       row.querySelector(".d").textContent = item.detail;
-      row.querySelector("button").onclick = () => showPull(item.name + " opens when store purchases do. Your free trial unlocks all of this now.");
+      row.querySelector("button").onclick = () => showPull(item.name + " is not on sale yet." + (plan.trialAvailable ? " Your free trial unlocks all of this now." : ""));
       addons.appendChild(row);
     });
-    document.getElementById("pw-note").textContent = "Plans are billed through the app store you installed from. Add-ons are one-time purchases.";
+    payNote();
+  }
+
+  // Says how plans are really billed on this device right now: through the store only when the
+  // store's billing is on (see storeSells), otherwise a Stripe checkout.
+  function payNote() {
+    const note = document.getElementById("pw-note");
+    if (!note) return;
+    const ios = window.Capacitor && window.Capacitor.getPlatform && window.Capacitor.getPlatform() === "ios";
+    if (storeReady()) note.textContent = ios ? "Plans are billed through the App Store and renew until you cancel in its subscriptions. Add-ons are not on sale yet." : "Plans are billed through Google Play and renew until you cancel in its subscriptions. Add-ons are not on sale yet.";
+    else note.textContent = window.SA_NATIVE ? "Plans are billed by card on a secure Stripe checkout page that opens in your browser. Add-ons are not on sale yet." : "Plans are billed by card on a secure Stripe checkout page. Add-ons are not on sale yet.";
   }
 
   function renderPlanRow() {

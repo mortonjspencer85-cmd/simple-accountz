@@ -1951,7 +1951,16 @@ null,
 "Ouverture du paiement sécurisé dans votre navigateur…",
 "Achat terminé. Votre forfait se débloque ici dans un instant.",
 "L’achat n’a pas abouti. Vous n’avez pas été débité.",
-"Ce forfait n’est pas encore configuré pour l’achat. Réessayez plus tard."
+"Ce forfait n’est pas encore configuré pour l’achat. Réessayez plus tard.",
+"Les forfaits sont facturés via Google Play et se renouvellent jusqu’à ce que vous les annuliez dans vos abonnements Google Play. Les options ne sont pas encore en vente.",
+"Les forfaits sont facturés via l’App Store et se renouvellent jusqu’à ce que vous les annuliez dans vos abonnements App Store. Les options ne sont pas encore en vente.",
+"Les forfaits sont facturés par carte sur une page de paiement Stripe sécurisée qui s’ouvre dans votre navigateur. Les options ne sont pas encore en vente.",
+"Les forfaits sont facturés par carte sur une page de paiement Stripe sécurisée. Les options ne sont pas encore en vente.",
+"Vous avez déjà ce forfait.",
+"La boutique n’a pas encore confirmé ce forfait. Il se débloquera ici dès que ce sera fait ; si ce n’est pas le cas d’ici quelques minutes, écrivez à support@simpleaccountz.com.",
+"Vous avez déjà un forfait payé par carte. Modifiez-le ou résiliez-le avec « Gérer ou résilier votre abonnement » sur cet écran.",
+"Votre forfait est payé via Google Play ou l’App Store. Modifiez-le ou résiliez-le avec « Gérer ou résilier votre abonnement » sur cet écran.",
+"Vous avez déjà un forfait payant. Modifiez-le ou résiliez-le avec « Gérer ou résilier votre abonnement » sur cet écran."
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
@@ -2076,5 +2085,7 @@ window.SA_I18N.fr_p = [
 "mis à jour {1}",
 "Signé par {1} le {2}. Les conditions sont verrouillées. Convertir crée une nouvelle facture.",
 "{1}. Vérifiez le total, puis enregistrez.",
-"{1} propose {2} moyens de paiement. Un moyen qui ne fonctionne pas ici n’est pas affiché."
+"{1} propose {2} moyens de paiement. Un moyen qui ne fonctionne pas ici n’est pas affiché.",
+"{1} n’est pas encore en vente.",
+"{1} n’est pas encore en vente. Votre essai gratuit débloque tout cela dès maintenant."
 ];

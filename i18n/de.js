@@ -1951,7 +1951,16 @@ null,
 "Sichere Kasse wird im Browser geöffnet …",
 "Kauf abgeschlossen. Dein Plan wird hier gleich freigeschaltet.",
 "Der Kauf wurde nicht abgeschlossen. Du wurdest nicht belastet.",
-"Dieser Plan ist noch nicht für den Kauf eingerichtet. Versuche es später erneut."
+"Dieser Plan ist noch nicht für den Kauf eingerichtet. Versuche es später erneut.",
+"Tarife werden über Google Play abgerechnet und verlängern sich, bis du sie in deinen Google-Play-Abos kündigst. Zusatzpakete sind noch nicht erhältlich.",
+"Tarife werden über den App Store abgerechnet und verlängern sich, bis du sie in deinen App-Store-Abos kündigst. Zusatzpakete sind noch nicht erhältlich.",
+"Tarife werden per Karte auf einer sicheren Stripe-Bezahlseite abgerechnet, die sich in deinem Browser öffnet. Zusatzpakete sind noch nicht erhältlich.",
+"Tarife werden per Karte auf einer sicheren Stripe-Bezahlseite abgerechnet. Zusatzpakete sind noch nicht erhältlich.",
+"Du hast diesen Tarif bereits.",
+"Der Store hat diesen Tarif noch nicht bestätigt. Er wird hier freigeschaltet, sobald das geschieht; falls nicht innerhalb weniger Minuten, schreib an support@simpleaccountz.com.",
+"Du hast bereits einen per Karte bezahlten Tarif. Ändere oder kündige ihn auf diesem Bildschirm über „Abo verwalten oder kündigen“.",
+"Dein Tarif wird über Google Play oder den App Store bezahlt. Ändere oder kündige ihn auf diesem Bildschirm über „Abo verwalten oder kündigen“.",
+"Du hast bereits einen bezahlten Tarif. Ändere oder kündige ihn auf diesem Bildschirm über „Abo verwalten oder kündigen“."
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
@@ -2076,5 +2085,7 @@ window.SA_I18N.de_p = [
 "aktualisiert {1}",
 "Unterschrieben von {1} am {2}. Die Bedingungen sind fest. Umwandeln erstellt eine neue Rechnung.",
 "{1}. Prüfe die Summe und speichere dann.",
-"{1} bietet {2} Zahlungsarten. Eine Zahlungsart, die hier nicht funktioniert, wird nicht angezeigt."
+"{1} bietet {2} Zahlungsarten. Eine Zahlungsart, die hier nicht funktioniert, wird nicht angezeigt.",
+"{1} ist noch nicht erhältlich.",
+"{1} ist noch nicht erhältlich. Deine kostenlose Testphase schaltet all das jetzt frei."
 ];

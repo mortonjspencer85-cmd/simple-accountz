@@ -1951,7 +1951,16 @@ null,
 "Abrindo o pagamento seguro no seu navegador…",
 "Compra concluída. Seu plano é liberado aqui em instantes.",
 "A compra não foi concluída. Você não foi cobrado.",
-"Este plano ainda não está configurado para compra. Tente novamente mais tarde."
+"Este plano ainda não está configurado para compra. Tente novamente mais tarde.",
+"Os planos são cobrados pelo Google Play e renovam até você cancelar nas suas assinaturas do Google Play. Os complementos ainda não estão à venda.",
+"Os planos são cobrados pela App Store e renovam até você cancelar nas suas assinaturas da App Store. Os complementos ainda não estão à venda.",
+"Os planos são cobrados no cartão em uma página de pagamento segura da Stripe que abre no seu navegador. Os complementos ainda não estão à venda.",
+"Os planos são cobrados no cartão em uma página de pagamento segura da Stripe. Os complementos ainda não estão à venda.",
+"Você já tem este plano.",
+"A loja ainda não confirmou este plano. Ele será liberado aqui assim que isso acontecer; se não for em alguns minutos, escreva para support@simpleaccountz.com.",
+"Você já tem um plano pago com cartão. Altere ou cancele em “Gerenciar ou cancelar sua assinatura” nesta tela.",
+"Seu plano é pago pelo Google Play ou pela App Store. Altere ou cancele em “Gerenciar ou cancelar sua assinatura” nesta tela.",
+"Você já tem um plano pago. Altere ou cancele em “Gerenciar ou cancelar sua assinatura” nesta tela."
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
@@ -2076,5 +2085,7 @@ window.SA_I18N.pt_p = [
 "atualizado {1}",
 "Assinado por {1} em {2}. Os termos estão travados. Converter cria uma nova fatura.",
 "{1}. Confira o total e salve.",
-"{1} oferece {2} formas de pagamento. Uma forma que não funciona aqui não é mostrada."
+"{1} oferece {2} formas de pagamento. Uma forma que não funciona aqui não é mostrada.",
+"{1} ainda não está à venda.",
+"{1} ainda não está à venda. Seu teste grátis libera tudo isso agora."
 ];

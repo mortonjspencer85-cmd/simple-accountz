@@ -1953,7 +1953,16 @@ null,
 "Opening secure checkout in your browser…",
 "Purchase complete. Your plan unlocks here in a moment.",
 "Purchase did not complete. You were not charged.",
-"This plan is not set up for purchase yet. Try again later."
+"This plan is not set up for purchase yet. Try again later.",
+"Plans are billed through Google Play and renew until you cancel in its subscriptions. Add-ons are not on sale yet.",
+"Plans are billed through the App Store and renew until you cancel in its subscriptions. Add-ons are not on sale yet.",
+"Plans are billed by card on a secure Stripe checkout page that opens in your browser. Add-ons are not on sale yet.",
+"Plans are billed by card on a secure Stripe checkout page. Add-ons are not on sale yet.",
+"You already have this plan.",
+"The store has not confirmed this plan yet. It unlocks here once it does; if not within a few minutes, write to support@simpleaccountz.com.",
+"You already have a plan paid by card. Change or cancel it with “Manage or cancel your subscription” on this screen.",
+"Your plan is paid through Google Play or the App Store. Change or cancel it with “Manage or cancel your subscription” on this screen.",
+"You already have a paid plan. Change or cancel it with “Manage or cancel your subscription” on this screen."
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
@@ -2078,5 +2087,7 @@ window.SA_I18N.en_p = [
 "updated {1}",
 "Signed by {1} on {2}. Terms are locked. Convert starts a new invoice.",
 "{1}. Check the total, then save.",
-"{1} offers {2} ways to pay. A method that does not work here is not shown."
+"{1} offers {2} ways to pay. A method that does not work here is not shown.",
+"{1} is not on sale yet.",
+"{1} is not on sale yet. Your free trial unlocks all of this now."
 ];

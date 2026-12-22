@@ -1951,7 +1951,16 @@ null,
 "Abriendo el pago seguro en tu navegador…",
 "Compra completa. Tu plan se activa aquí en un momento.",
 "La compra no se completó. No se te cobró.",
-"Este plan aún no está configurado para la compra. Inténtalo más tarde."
+"Este plan aún no está configurado para la compra. Inténtalo más tarde.",
+"Los planes se cobran a través de Google Play y se renuevan hasta que los canceles en tus suscripciones de Google Play. Los complementos aún no están a la venta.",
+"Los planes se cobran a través de la App Store y se renuevan hasta que los canceles en tus suscripciones de la App Store. Los complementos aún no están a la venta.",
+"Los planes se cobran con tarjeta en una página de pago segura de Stripe que se abre en tu navegador. Los complementos aún no están a la venta.",
+"Los planes se cobran con tarjeta en una página de pago segura de Stripe. Los complementos aún no están a la venta.",
+"Ya tienes este plan.",
+"La tienda aún no ha confirmado este plan. Se activará aquí en cuanto lo haga; si no ocurre en unos minutos, escribe a support@simpleaccountz.com.",
+"Ya tienes un plan pagado con tarjeta. Cámbialo o cancélalo con “Gestionar o cancelar tu suscripción” en esta pantalla.",
+"Tu plan se paga a través de Google Play o la App Store. Cámbialo o cancélalo con “Gestionar o cancelar tu suscripción” en esta pantalla.",
+"Ya tienes un plan de pago. Cámbialo o cancélalo con “Gestionar o cancelar tu suscripción” en esta pantalla."
 ];
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
 // Sentences the app builds from your data: {1}, {2}, ... are filled in from the English.
@@ -2076,5 +2085,7 @@ window.SA_I18N.es_p = [
 "actualizado {1}",
 "Firmado por {1} el {2}. Las condiciones quedan fijas. Convertir crea una factura nueva.",
 "{1}. Revisa el total y guarda.",
-"{1} ofrece {2} formas de pago. No se muestra un método que no funciona aquí."
+"{1} ofrece {2} formas de pago. No se muestra un método que no funciona aquí.",
+"{1} aún no está a la venta.",
+"{1} aún no está a la venta. Tu prueba gratuita desbloquea todo esto ahora."
 ];
