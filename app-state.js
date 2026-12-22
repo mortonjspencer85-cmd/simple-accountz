@@ -9,6 +9,15 @@ const CURRENCIES = {
   BRL: { exponent: 2 }
 };
 
+// How many decimals each currency's saved amounts carry. Written down here on purpose: every browser
+// has its own table and changes it between versions (the Serbian dinar went from 2 to 0), which would
+// make one saved amount read 100 times bigger or smaller after an update or on another device.
+// server/helpers.ts and server/digest.ts hold the same two lists (the tests compare them).
+const NO_DECIMAL_CURRENCIES = "AFN ALL BIF CLP COP DJF GNF HUF IDR IQD IRR ISK JPY KMF KRW LAK LBP MGA MMK PKR PYG RSD RWF SOS SYP UGX VND VUV XAF XOF XPF YER".split(" ");
+const THREE_DECIMAL_CURRENCIES = "BHD JOD KWD LYD OMR TND".split(" ");
+// A date and number locale: language, sometimes its script (zh-Hant), sometimes a region (TW, 419).
+const LOCALE_SHAPE = /^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|\d{3}))?$/;
+
 const PLAN_MINOR = {
   essentials: { monthly: 699, annual: 6999 },
   plus: { monthly: 1499, annual: 14999 },
@@ -2957,7 +2966,8 @@ function invoiceView(doc, businessName, taxLabel, lang, locale) {
 }
 
 // ---- PDF (written by hand: no library, works offline) ----
-// Standard Helvetica with WinAnsi encoding. Characters it cannot show become "?".
+// Standard Helvetica with WinAnsi encoding. The app draws any page these fonts cannot show as a
+// picture instead (docPdf in app.html), so "?" is only ever the last resort.
 const WIN_ANSI = { "€": 128, "‚": 130, "ƒ": 131, "„": 132, "…": 133, "†": 134, "‡": 135, "ˆ": 136, "‰": 137, "Š": 138, "‹": 139, "Œ": 140, "Ž": 142, "‘": 145, "’": 146, "“": 147, "”": 148, "•": 149, "–": 150, "—": 151, "˜": 152, "™": 153, "š": 154, "›": 155, "œ": 156, "ž": 158, "Ÿ": 159 };
 
 // True when the built-in PDF fonts can show every character, so the PDF can be plain, searchable
@@ -3232,6 +3242,11 @@ const DIGEST_WORDS = {
   "balances": "Balances",
   "overdue": "{n} overdue invoices: {amt} owed to you.",
   "overdue1": "1 overdue invoice: {amt} owed to you.",
+  "approve": "{n} timecards are waiting on your approval.",
+  "approve1": "1 timecard is waiting on your approval.",
+  "confirm": "{n} finished shifts have not been confirmed by the employee yet.",
+  "confirm1": "1 finished shift has not been confirmed by the employee yet.",
+  "pending": "pending",
   "did": "What your assistant did",
   "open": "Open Simple Accountz: https://simpleaccountz.com/app.html",
   "why": "You chose these updates in Simple Accountz. Change or stop them under Settings, Updates from your assistant."
@@ -3244,6 +3259,11 @@ const DIGEST_WORDS = {
   "balances": "Saldos",
   "overdue": "{n} facturas vencidas: te deben {amt}.",
   "overdue1": "1 factura vencida: te deben {amt}.",
+  "approve": "{n} registros de horas esperan tu aprobación.",
+  "approve1": "1 registro de horas espera tu aprobación.",
+  "confirm": "{n} turnos terminados aún no fueron confirmados por el empleado.",
+  "confirm1": "1 turno terminado aún no fue confirmado por el empleado.",
+  "pending": "pendiente",
   "did": "Lo que hizo tu asistente",
   "open": "Abre Simple Accountz: https://simpleaccountz.com/app.html",
   "why": "Elegiste estos avisos en Simple Accountz. Cámbialos o desactívalos en Ajustes, Avisos de tu asistente."
@@ -3256,6 +3276,11 @@ const DIGEST_WORDS = {
   "balances": "Soldes",
   "overdue": "{n} factures en retard : {amt} vous est dû.",
   "overdue1": "1 facture en retard : {amt} vous est dû.",
+  "approve": "{n} feuilles de temps attendent votre approbation.",
+  "approve1": "1 feuille de temps attend votre approbation.",
+  "confirm": "{n} services terminés n'ont pas encore été confirmés par l'employé.",
+  "confirm1": "1 service terminé n'a pas encore été confirmé par l'employé.",
+  "pending": "en attente",
   "did": "Ce qu’a fait votre assistant",
   "open": "Ouvrez Simple Accountz : https://simpleaccountz.com/app.html",
   "why": "Vous avez choisi ces nouvelles dans Simple Accountz. Modifiez-les ou arrêtez-les dans Réglages, Nouvelles de votre assistant."
@@ -3268,6 +3293,11 @@ const DIGEST_WORDS = {
   "balances": "Saldos",
   "overdue": "{n} faturas vencidas: devem {amt} a você.",
   "overdue1": "1 fatura vencida: devem {amt} a você.",
+  "approve": "{n} registros de ponto aguardam sua aprovação.",
+  "approve1": "1 registro de ponto aguarda sua aprovação.",
+  "confirm": "{n} turnos encerrados ainda não foram confirmados pelo funcionário.",
+  "confirm1": "1 turno encerrado ainda não foi confirmado pelo funcionário.",
+  "pending": "pendente",
   "did": "O que seu assistente fez",
   "open": "Abra a Simple Accountz: https://simpleaccountz.com/app.html",
   "why": "Você escolheu estes avisos na Simple Accountz. Altere ou desligue em Ajustes, Avisos do seu assistente."
@@ -3280,6 +3310,11 @@ const DIGEST_WORDS = {
   "balances": "Kontostände",
   "overdue": "{n} überfällige Rechnungen: dir werden {amt} geschuldet.",
   "overdue1": "1 überfällige Rechnung: dir werden {amt} geschuldet.",
+  "approve": "{n} Zeitkarten warten auf deine Freigabe.",
+  "approve1": "1 Zeitkarte wartet auf deine Freigabe.",
+  "confirm": "{n} beendete Schichten wurden vom Mitarbeiter noch nicht bestätigt.",
+  "confirm1": "1 beendete Schicht wurde vom Mitarbeiter noch nicht bestätigt.",
+  "pending": "ausstehend",
   "did": "Was dein Assistent erledigt hat",
   "open": "Simple Accountz öffnen: https://simpleaccountz.com/app.html",
   "why": "Du hast diese Nachrichten in Simple Accountz gewählt. Ändere oder beende sie unter Einstellungen, Nachrichten von deinem Assistenten."
@@ -3292,6 +3327,11 @@ const DIGEST_WORDS = {
   "balances": "余额",
   "overdue": "{n} 张逾期发票：别人欠你 {amt}。",
   "overdue1": "1 张逾期发票：别人欠你 {amt}。",
+  "approve": "{n} 张工时卡等待你批准。",
+  "approve1": "1 张工时卡等待你批准。",
+  "confirm": "{n} 个已结束的班次员工尚未确认。",
+  "confirm1": "1 个已结束的班次员工尚未确认。",
+  "pending": "待入账",
   "did": "助手为你做了什么",
   "open": "打开 Simple Accountz：https://simpleaccountz.com/app.html",
   "why": "这些通知是你在 Simple Accountz 中选择的。可在“设置 > 助手通知”中更改或关闭。"
@@ -3304,6 +3344,11 @@ const DIGEST_WORDS = {
   "balances": "残高",
   "overdue": "期限超過の請求書 {n} 件：未収金 {amt}。",
   "overdue1": "期限超過の請求書 1 件：未収金 {amt}。",
+  "approve": "承認待ちのタイムカードが {n} 件あります。",
+  "approve1": "承認待ちのタイムカードが 1 件あります。",
+  "confirm": "従業員がまだ確認していない終了済みシフトが {n} 件あります。",
+  "confirm1": "従業員がまだ確認していない終了済みシフトが 1 件あります。",
+  "pending": "保留中",
   "did": "アシスタントが行ったこと",
   "open": "Simple Accountz を開く：https://simpleaccountz.com/app.html",
   "why": "このお知らせは Simple Accountz で選択したものです。「設定」の「アシスタントからのお知らせ」で変更または停止できます。"
@@ -3316,6 +3361,11 @@ const DIGEST_WORDS = {
   "balances": "잔액",
   "overdue": "연체된 청구서 {n}건: 받을 돈 {amt}.",
   "overdue1": "연체된 청구서 1건: 받을 돈 {amt}.",
+  "approve": "승인을 기다리는 근무 기록이 {n}건 있어요.",
+  "approve1": "승인을 기다리는 근무 기록이 1건 있어요.",
+  "confirm": "직원이 아직 확인하지 않은 완료된 근무가 {n}건 있어요.",
+  "confirm1": "직원이 아직 확인하지 않은 완료된 근무가 1건 있어요.",
+  "pending": "대기 중",
   "did": "어시스턴트가 한 일",
   "open": "Simple Accountz 열기: https://simpleaccountz.com/app.html",
   "why": "Simple Accountz에서 이 소식을 선택하셨어요. 설정의 '어시스턴트 소식'에서 변경하거나 중지할 수 있어요."
@@ -3328,6 +3378,11 @@ const DIGEST_WORDS = {
   "balances": "餘額",
   "overdue": "{n} 張逾期發票：別人欠你 {amt}。",
   "overdue1": "1 張逾期發票：別人欠你 {amt}。",
+  "approve": "{n} 張工時卡等待你核准。",
+  "approve1": "1 張工時卡等待你核准。",
+  "confirm": "{n} 個已結束的班次員工尚未確認。",
+  "confirm1": "1 個已結束的班次員工尚未確認。",
+  "pending": "待入帳",
   "did": "助理為你做了什麼",
   "open": "開啟 Simple Accountz：https://simpleaccountz.com/app.html",
   "why": "這些通知是你在 Simple Accountz 中選擇的。可在「設定 > 助理的最新消息」中變更或關閉。"
@@ -3340,6 +3395,11 @@ const DIGEST_WORDS = {
   "balances": "Saldi",
   "overdue": "{n} fatture scadute: ti devono {amt}.",
   "overdue1": "1 fattura scaduta: ti devono {amt}.",
+  "approve": "{n} cartellini orari attendono la tua approvazione.",
+  "approve1": "1 cartellino orario attende la tua approvazione.",
+  "confirm": "{n} turni conclusi non sono ancora stati confermati dal dipendente.",
+  "confirm1": "1 turno concluso non è ancora stato confermato dal dipendente.",
+  "pending": "in sospeso",
   "did": "Cosa ha fatto il tuo assistente",
   "open": "Apri Simple Accountz: https://simpleaccountz.com/app.html",
   "why": "Hai scelto questi aggiornamenti in Simple Accountz. Modificali o disattivali in Impostazioni, Aggiornamenti dal tuo assistente."
@@ -3352,6 +3412,11 @@ const DIGEST_WORDS = {
   "balances": "Salda",
   "overdue": "Faktury po terminie: {n}, należne Tobie {amt}.",
   "overdue1": "1 faktura po terminie: należne Tobie {amt}.",
+  "approve": "Karty czasu pracy czekające na Twoje zatwierdzenie: {n}.",
+  "approve1": "1 karta czasu pracy czeka na Twoje zatwierdzenie.",
+  "confirm": "Zakończone zmiany niepotwierdzone jeszcze przez pracownika: {n}.",
+  "confirm1": "1 zakończona zmiana nie została jeszcze potwierdzona przez pracownika.",
+  "pending": "oczekuje",
   "did": "Co zrobił Twój asystent",
   "open": "Otwórz Simple Accountz: https://simpleaccountz.com/app.html",
   "why": "Te powiadomienia wybrano w Simple Accountz. Zmień je lub wyłącz w Ustawienia, Wiadomości od asystenta."
@@ -3364,6 +3429,11 @@ const DIGEST_WORDS = {
   "balances": "Bakiyeler",
   "overdue": "{n} gecikmiş fatura: size {amt} borçlu olunuyor.",
   "overdue1": "1 gecikmiş fatura: size {amt} borçlu olunuyor.",
+  "approve": "{n} puantaj onayını bekliyor.",
+  "approve1": "1 puantaj onayını bekliyor.",
+  "confirm": "{n} tamamlanmış vardiya çalışan tarafından henüz onaylanmadı.",
+  "confirm1": "1 tamamlanmış vardiya çalışan tarafından henüz onaylanmadı.",
+  "pending": "beklemede",
   "did": "Asistanınızın yaptıkları",
   "open": "Simple Accountz'u açın: https://simpleaccountz.com/app.html",
   "why": "Bu güncellemeleri Simple Accountz'da siz seçtiniz. Ayarlar, Asistanınızdan güncellemeler bölümünden değiştirin veya durdurun."
@@ -3376,6 +3446,11 @@ const DIGEST_WORDS = {
   "balances": "Saldo",
   "overdue": "{n} faktur terlambat: {amt} terutang kepada Anda.",
   "overdue1": "1 faktur terlambat: {amt} terutang kepada Anda.",
+  "approve": "{n} kartu waktu menunggu persetujuan Anda.",
+  "approve1": "1 kartu waktu menunggu persetujuan Anda.",
+  "confirm": "{n} giliran kerja yang selesai belum dikonfirmasi oleh karyawan.",
+  "confirm1": "1 giliran kerja yang selesai belum dikonfirmasi oleh karyawan.",
+  "pending": "tertunda",
   "did": "Yang dilakukan asisten Anda",
   "open": "Buka Simple Accountz: https://simpleaccountz.com/app.html",
   "why": "Anda memilih kabar ini di Simple Accountz. Ubah atau hentikan di Pengaturan, Kabar dari asisten Anda."
@@ -3388,6 +3463,11 @@ const DIGEST_WORDS = {
   "balances": "Số dư",
   "overdue": "{n} hóa đơn quá hạn: người khác nợ bạn {amt}.",
   "overdue1": "1 hóa đơn quá hạn: người khác nợ bạn {amt}.",
+  "approve": "{n} thẻ chấm công đang chờ bạn duyệt.",
+  "approve1": "1 thẻ chấm công đang chờ bạn duyệt.",
+  "confirm": "{n} ca đã kết thúc chưa được nhân viên xác nhận.",
+  "confirm1": "1 ca đã kết thúc chưa được nhân viên xác nhận.",
+  "pending": "đang chờ xử lý",
   "did": "Những gì trợ lý đã làm",
   "open": "Mở Simple Accountz: https://simpleaccountz.com/app.html",
   "why": "Bạn đã chọn nhận các cập nhật này trong Simple Accountz. Thay đổi hoặc dừng trong Cài đặt, Cập nhật từ trợ lý của bạn."
@@ -3400,12 +3480,22 @@ const DIGEST_WORDS = {
   "balances": "बैलेंस",
   "overdue": "{n} इनवॉइस की तारीख निकल गई: आपको {amt} मिलना है।",
   "overdue1": "1 इनवॉइस की तारीख निकल गई: आपको {amt} मिलना है।",
+  "approve": "{n} टाइमकार्ड आपकी मंज़ूरी का इंतज़ार कर रहे हैं।",
+  "approve1": "1 टाइमकार्ड आपकी मंज़ूरी का इंतज़ार कर रहा है।",
+  "confirm": "{n} पूरी हुई शिफ़्ट की कर्मचारी ने अभी पुष्टि नहीं की है।",
+  "confirm1": "1 पूरी हुई शिफ़्ट की कर्मचारी ने अभी पुष्टि नहीं की है।",
+  "pending": "लंबित",
   "did": "आपके असिस्टेंट ने क्या किया",
   "open": "Simple Accountz खोलें: https://simpleaccountz.com/app.html",
   "why": "आपने ये अपडेट Simple Accountz में चुने हैं। इन्हें सेटिंग्स, आपके असिस्टेंट से अपडेट में बदलें या बंद करें।"
  }
 };
 const NOTIFY_FREQUENCIES = ["instant", "daily", "weekly"];
+
+// Updates saved before a sentence existed would send that sentence in English.
+function digestWordsMissing(n) {
+  return !!n && (n.push || n.email) && Object.keys(DIGEST_WORDS.en).some((k) => !(n.words && n.words[k]));
+}
 
 function digestWords(lang) { return Object.assign({}, DIGEST_WORDS.en, DIGEST_WORDS[lang] || {}); }
 
@@ -3417,7 +3507,7 @@ function cleanNotifyPrefs(raw) {
     push: n.push === true, email: n.email === true,
     frequency: NOTIFY_FREQUENCIES.indexOf(n.frequency) !== -1 ? n.frequency : "daily",
     hour: Number.isInteger(n.hour) && n.hour >= 0 && n.hour <= 23 ? n.hour : 8,
-    tz: String(n.tz || "").slice(0, 64), locale: /^[a-z]{2}(-[A-Z]{2})?$/.test(String(n.locale || "")) ? n.locale : "en-US",
+    tz: String(n.tz || "").slice(0, 64), locale: LOCALE_SHAPE.test(String(n.locale || "")) ? n.locale : "en-US",
     words, updated: Number(n.updated) || 0
   };
 }
@@ -5660,7 +5750,7 @@ const AUTO_CATEGORY_RULES = [
 
 // Short dates inside sentences follow the person's language once the app sets it (English by default).
 let textLocale = "";
-function setTextLocale(locale) { textLocale = /^[a-z]{2}(-[A-Z]{2})?$/.test(String(locale || "")) && !/^en(-US)?$/.test(locale) ? locale : ""; }
+function setTextLocale(locale) { textLocale = LOCALE_SHAPE.test(String(locale || "")) && !/^en(-US)?$/.test(locale) ? locale : ""; }
 
 function prettyDate(iso) {
   const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -6284,11 +6374,7 @@ const NO_VAT_COUNTRIES = ["HK", "KW", "QA", "BN", "MO", "LY", "SO", "KI", "TV", 
   "BM", "KY", "VG", "TC", "GI", "AW", "AS", "GU", "MP", "VI", "UM", "BL", "MF", "PM", "WF", "GL", "SJ", "GF", "YT"];
 
 function currencyDigits(code) {
-  try {
-    return new Intl.NumberFormat("en", { style: "currency", currency: code }).resolvedOptions().maximumFractionDigits;
-  } catch (error) {
-    return 2;
-  }
+  return NO_DECIMAL_CURRENCIES.indexOf(code) !== -1 ? 0 : THREE_DECIMAL_CURRENCIES.indexOf(code) !== -1 ? 3 : 2;
 }
 
 Object.keys(COUNTRY_CURRENCY).forEach((country) => {
@@ -10722,6 +10808,8 @@ const SA = {
   countryName,
   defaultTaxName,
   currencyDigits,
+  prettyDate,
+  digestWordsMissing,
   ACCOUNTING_FORMATS,
   accountingExport,
   distanceUnit,

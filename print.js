@@ -84,7 +84,7 @@
 
   // Any screen of the app, printed as plain text blocks.
   if (view.kind === "page") {
-    if (view.lang) document.documentElement.lang = view.lang;
+    if (view.lang) document.documentElement.lang = String(view.lang).replace(/_/g, "-");
     document.title = (view.title || "Simple Accountz") + " \u00b7 " + (view.business || "Simple Accountz");
     const page = el("article", "sheet page");
     const head = el("header", "page-head");
@@ -107,7 +107,7 @@
   }
 
   const words = Object.assign({ thanks: "Thank you for your business.", invoice: "INVOICE", po: "PO", balanceDue: "Balance due", billTo: "BILL TO", issued: "ISSUED", due: "DUE", description: "DESCRIPTION", qty: "QTY", rate: "RATE", amount: "AMOUNT", subtotal: "Subtotal", tax: "Tax", total: "Total", paid: "Paid", made: "Made with Simple Accountz" }, view.words || {});
-  if (view.lang) document.documentElement.lang = view.lang;
+  if (view.lang) document.documentElement.lang = String(view.lang).replace(/_/g, "-");
   document.title = (view.number || "Invoice") + " · " + (view.business || "Simple Accountz");
   const sheet = el("article", "sheet");
   const header = el("header");

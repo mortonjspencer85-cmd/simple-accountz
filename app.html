@@ -4932,6 +4932,7 @@
     customerCountry = code;
     const languageByCountry = { US: "en", GB: "en", DE: "de", AU: "en", JP: "ja", BR: "pt", MX: "es" };
     customerLang = languageByCountry[code] || "en";
+    if (SA.setTextLocale) SA.setTextLocale(appLocale());
     syncCustomerControls();
     renderAll();
     renderInvoiceLocale();
@@ -8479,7 +8480,9 @@
   }
 
   function setAppLanguage(code) {
+    const before = appLanguage();
     try { if (code && APP_LANGS[code]) localStorage.setItem(LANG_KEY, code); else localStorage.removeItem(LANG_KEY); } catch (error) { /* a private window keeps nothing */ }
+    if (appLanguage() !== before) freshenUpdateWords();
     // Reloading puts every word back in place in the new language, including English.
     window.location.reload();
   }
@@ -8491,24 +8494,35 @@
     const exact = i18nMap.get(core);
     if (exact) return exact;
     if (depth > 2) return null;
+    // "A · B · C" is separate items: each is translated on its own before one sentence may span them,
+    // or "0 items to reorder · 0 contractors" would be read as "{1} to {2}".
+    if (core.indexOf(" \u00b7 ") === -1) return i18nSentence(core, depth, true);
+    const whole = i18nSentence(core, depth, false);
+    if (whole) return whole;
+    const parts = core.split(" \u00b7 ");
+    const done = parts.map((part) => i18nCore(part, depth + 1) || part);
+    if (done.some((part, i) => part !== parts[i])) return done.join(" \u00b7 ");
+    return i18nSentence(core, depth, true);
+  }
+
+  // An amount with an English word still hanging on it ("$20.00 due") is part of a sentence, not a blank.
+  const I18N_GLUE = /\b(and|about|due|for|from|open|out|overdue|still|the|to|you|your)\b/;
+  function i18nSentence(core, depth, maySpan) {
     for (let i = 0; i < i18nPatterns.length; i++) {
       const p = i18nPatterns[i];
       const m = p.re.exec(core);
       if (!m) continue;
+      if (!maySpan && m.slice(1).some((piece) => piece.indexOf(" \u00b7 ") !== -1)) continue;
       // A short, general pattern ("{1} to {2}") only fits when what it wraps is a number or a date,
-      // or is itself translated: it never half-translates an English sentence ("4 ways a pay").
-      if (p.weight < 6 && !p.names.every((n, k) => /\d/.test(m[k + 1]) || i18nCore(m[k + 1], depth + 1) !== null)) continue;
+      // or is itself translated: it never half-translates an English sentence ("4 ways a pay"). The same
+      // goes for a bare phrase with one blank ("{1} clients"), or "All clients" would come out half done.
+      if ((p.weight < 6 || p.bare) && !p.names.every((n, k) => (/\d/.test(m[k + 1]) && !I18N_GLUE.test(m[k + 1])) || i18nCore(m[k + 1], depth + 1) !== null)) continue;
       return p.out.replace(/\{(\d)\}/g, (all, n) => {
         const k = p.names.indexOf(n);
         if (k === -1) return all;
         const piece = m[k + 1];
         return i18nCore(piece, depth + 1) || piece;
       });
-    }
-    if (core.indexOf(" \u00b7 ") !== -1) {
-      const parts = core.split(" \u00b7 ");
-      const done = parts.map((part) => i18nCore(part, depth + 1) || part);
-      if (done.some((part, i) => part !== parts[i])) return done.join(" \u00b7 ");
     }
     return null;
   }
@@ -8567,7 +8581,9 @@
     const lang = appLanguage();
     document.documentElement.lang = langTag(lang);
     renderLanguagePicker();
-    if (lang === "en") return;
+    // Short dates follow the region in English too: "5 Dec" in London, "Dec 5" in New York.
+    if (SA.setTextLocale) SA.setTextLocale(appLocale());
+    if (lang === "en") { if (!/^en(-US)?$/.test(appLocale())) { try { renderAll(); } catch (error) { /* the dates stay as they were */ } } return; }
     try {
       await loadScriptOnce("i18n/en.js");
       await loadScriptOnce("i18n/" + lang + ".js");
@@ -8577,7 +8593,6 @@
     const map = new Map();
     en.forEach((text, i) => { if (text && tr[i] && typeof tr[i] === "string") map.set(text, tr[i]); });
     i18nMap = map;
-    if (SA.setTextLocale) SA.setTextLocale(appLocale());
     const enP = (window.SA_I18N && window.SA_I18N.en_p) || [];
     const trP = (window.SA_I18N && window.SA_I18N[lang + "_p"]) || [];
     i18nPatterns = [];
@@ -8585,9 +8600,11 @@
       if (typeof template !== "string" || typeof trP[i] !== "string") return;
       const names = [];
       const src = template.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{(\d)\}/g, (all, n) => { names.push(n); return "(.+?)"; });
-      try { i18nPatterns.push({ re: new RegExp("^" + src + "$"), names, out: trP[i], weight: template.replace(/\{\d\}/g, "").length }); } catch (error) { /* a broken pattern is skipped */ }
+      try { i18nPatterns.push({ re: new RegExp("^" + src + "$"), names, out: trP[i], weight: template.replace(/\{\d\}/g, "").length, bare: /^(\{1\} [A-Za-z ]+|[A-Za-z ]+ \{1\})$/.test(template) }); } catch (error) { /* a broken pattern is skipped */ }
     });
     i18nPatterns.sort((a, b) => b.weight - a.weight);
+    // Month names and short dates drawn before the language arrived are drawn again in it.
+    try { renderAll(); } catch (error) { /* the words below are still translated */ }
     i18nTree(document.body);
     i18nObserver = new MutationObserver((records) => {
       records.forEach((r) => {
@@ -8617,7 +8634,13 @@
       pages.push(c);
     };
     page();
-    const font = (size, bold) => (bold ? "700 " : "400 ") + (size * scale) + 'px -apple-system, "Helvetica Neue", Helvetica, Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans", sans-serif';
+    // Chinese, Japanese, and Korean share characters but draw them differently, so each asks for its own fonts first.
+    const scripts = {
+      ja: '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, "Noto Sans CJK JP", "Noto Sans JP", ',
+      ko: '"Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", "Noto Sans KR", ',
+      zh_Hant: '"PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", "Noto Sans TC", '
+    };
+    const font = (size, bold) => (bold ? "700 " : "400 ") + (size * scale) + 'px -apple-system, "Helvetica Neue", Helvetica, Arial, ' + (scripts[docLang()] || "") + '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans", sans-serif';
     const rgb = (c) => "rgb(" + (c || [14, 15, 12]).join(",") + ")";
     return {
       measure(t, size, bold) { ctx.font = font(size, bold); return ctx.measureText(String(t)).width / scale; },
@@ -9670,6 +9693,13 @@
     if (box) box.focus();
     showPull(text || "Voice is not available here. Type your question instead.");
   }
+  // The microphone listens in the language picked in Settings; otherwise in the phone's own.
+  const SPEECH_TAGS = { en: "en-US", es: "es-MX", fr: "fr-FR", pt: "pt-BR", de: "de-DE", it: "it-IT", pl: "pl-PL", tr: "tr-TR", id: "id-ID", vi: "vi-VN", hi: "hi-IN", ja: "ja-JP", ko: "ko-KR", zh: "zh-CN", zh_Hant: "zh-TW" };
+  function speechLanguage() {
+    const phone = navigator.language || "en-US";
+    const chosen = savedLanguage();
+    return chosen && SA.shippedLanguage(phone) !== chosen ? SPEECH_TAGS[chosen] || phone : phone;
+  }
   // The recognizer has to be started in the tap itself. Waiting for a promise first drops the
   // tap on Safari, and the speech service then hangs and closes the page. The object is kept in
   // voiceRec so the browser cannot throw it away while it is listening.
@@ -9685,7 +9715,7 @@
   }
   function startVoice() {
     if (listening) return;
-    const lang = navigator.language || "en-US";
+    const lang = speechLanguage();
     const C = window.Capacitor;
     const plug = window.SA_NATIVE && C && C.isPluginAvailable && C.isPluginAvailable("SpeechRecognition") && C.Plugins && C.Plugins.SpeechRecognition;
     try {
@@ -13597,9 +13627,17 @@
     showPull("Updates are on. Your assistant will keep you posted.");
   }
 
+  // The server writes push and email updates with the words saved here, so they follow the app's language.
+  function freshenUpdateWords() {
+    if (!notifyPrefs || (!notifyPrefs.push && !notifyPrefs.email)) return;
+    notifyPrefs = SA.cleanNotifyPrefs(Object.assign({}, notifyPrefs, { locale: appLocale(), words: SA.digestWords(appLanguage()), updated: Date.now() }));
+    saveBooks();
+  }
+
   // Asked once, a few seconds after signing in, and never again whatever the answer.
   function maybeAskUpdates() {
     if (!LIVE || DEMO || !sync.signedIn) return;
+    if (SA.digestWordsMissing(notifyPrefs)) freshenUpdateWords();
     let asked = false;
     try { asked = localStorage.getItem(NOTIFY_ASK_KEY) === "1"; } catch (error) { asked = false; }
     if (asked || (notifyPrefs && (notifyPrefs.push || notifyPrefs.email))) return;
