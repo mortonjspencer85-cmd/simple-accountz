@@ -3641,6 +3641,20 @@
       countryCode = savedRegion.code;
       customerCountry = savedRegion.code;
     }
+    // A first start on this device, with no books yet, begins in the person's own country (its
+    // currency, tax name, and date style), read from the device's time zone and language. Someone
+    // who already has books keeps the country they had, so nothing changes under them.
+    if (!savedRegion && window.SA_LIVE && !window.SA_DEMO && !localStorage.getItem(SA.BOOKS_KEY) && !localStorage.getItem("simpleaccountz.sync.v2")) {
+      let zone = "";
+      try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (error) { /* older browsers */ }
+      const code = SA.regionFromDevice(navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language], zone);
+      if (SA.COUNTRY_CURRENCY[code]) {
+        countryCode = customerCountry = code;
+        businessCurrency = SA.COUNTRY_CURRENCY[code];
+        regionName = SA.countryName(code);
+        localStorage.setItem("simpleaccountz.region.v1", JSON.stringify({ name: regionName, currency: businessCurrency, code }));
+      }
+    }
   } catch (error) {}
   let online = true;
   let outbox = [];
@@ -4905,7 +4919,7 @@
     if (lang === "en" || !/^[A-Z]{2}$/.test(String(code || ""))) return fallback;
     const key = lang + ":" + code;
     if (!(key in placeNames)) {
-      try { placeNames[key] = new Intl.DisplayNames([appLocale(), lang], { type: "region" }).of(code) || fallback; } catch (error) { placeNames[key] = fallback; }
+      try { placeNames[key] = new Intl.DisplayNames([appLocale(), langTag(lang)], { type: "region" }).of(code) || fallback; } catch (error) { placeNames[key] = fallback; }
     }
     return placeNames[key];
   }
@@ -5166,8 +5180,9 @@
     if (localeCache.key === key) return localeCache.value;
     let value = langs[0] || "en-US";
     const chosen = savedLanguage();
-    if (chosen && String(value).split("-")[0] !== chosen) value = chosen;
-    const lang = String(value).split("-")[0];
+    if (chosen && SA.shippedLanguage(value) !== chosen) value = langTag(chosen);
+    // The language (with its script, as in zh-Hant) and the business's country.
+    const lang = String(value).replace(/-([A-Z]{2}|\d{3})(-.*)?$/, "");
     const region = /^[A-Z]{2}$/.test(countryCode || "") ? countryCode : "";
     if (region) {
       const mixed = lang + "-" + region;
@@ -8424,7 +8439,13 @@
   // put on screen, by exact match, so names, amounts, and anything the person typed are never changed.
   const LANG_KEY = "simpleaccountz.lang.v1";
   // A language is offered only once its file is complete (checked by the regression tests).
-  const APP_LANGS = { en: "English", es: "Espa\u00f1ol", fr: "Fran\u00e7ais", pt: "Portugu\u00eas", de: "Deutsch", zh: "\u4e2d\u6587" };
+  const APP_LANGS = {
+    en: "English", es: "Espa\u00f1ol", fr: "Fran\u00e7ais", pt: "Portugu\u00eas", de: "Deutsch", it: "Italiano", pl: "Polski", tr: "T\u00fcrk\u00e7e",
+    id: "Bahasa Indonesia", vi: "Ti\u1ebfng Vi\u1ec7t", hi: "\u0939\u093f\u0928\u094d\u0926\u0940", ja: "\u65e5\u672c\u8a9e", ko: "\ud55c\uad6d\uc5b4",
+    zh: "\u7b80\u4f53\u4e2d\u6587", zh_Hant: "\u7e41\u9ad4\u4e2d\u6587"
+  };
+  // A language code as the browser's date and number formats know it (zh_Hant is zh-Hant).
+  function langTag(code) { return String(code || "en").replace(/_/g, "-"); }
   let i18nMap = null;
   let i18nObserver = null;
 
@@ -8440,8 +8461,9 @@
       if (code && APP_LANGS[code]) return code;
     }
     // A phone language we have not translated yet follows the country's language when that one is shipped.
+    // India shares English across its many languages, so a Tamil or Bengali phone stays in English.
     const fromCountry = SA.shippedLanguage(SA.languageForCountry(countryCode));
-    if (fromCountry && APP_LANGS[fromCountry]) return fromCountry;
+    if (fromCountry && APP_LANGS[fromCountry] && countryCode !== "IN") return fromCountry;
     return "en";
   }
 
@@ -8543,7 +8565,7 @@
 
   async function startLanguage() {
     const lang = appLanguage();
-    document.documentElement.lang = lang;
+    document.documentElement.lang = langTag(lang);
     renderLanguagePicker();
     if (lang === "en") return;
     try {

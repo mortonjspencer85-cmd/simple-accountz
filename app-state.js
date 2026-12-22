@@ -1035,7 +1035,8 @@ const COUNTRY_LANGUAGE = {
   pt: "PT BR AO MZ GW CV ST TL",
   fr: "FR MC SN CI CM MG CD CG GA BJ BF ML NE TD CF KM HT GN RW BI TG GF GP MQ RE YT PF NC BL MF PM WF LU",
   de: "DE AT LI CH",
-  zh: "CN TW HK MO",
+  zh: "CN",
+  zh_Hant: "TW HK MO",
   ar: "SA AE EG DZ MA IQ SD YE SY TN JO LY LB OM KW MR BH QA PS SO DJ",
   hi: "IN",
   id: "ID",
@@ -1087,11 +1088,55 @@ function languageForCountry(country) {
 
 // The full in-app translation, when this phone language has one. Other languages stay English
 // until that translation exists; dates and currency still follow the country.
+// Chinese comes in Traditional characters (zh_Hant) for Taiwan, Hong Kong, Macau, and Cantonese,
+// and Simplified (zh) elsewhere. Older Android phones name Indonesian "in".
+const SHIPPED_LANGUAGES = ["en", "es", "fr", "pt", "de", "zh", "zh_Hant", "ja", "ko", "it", "id", "tr", "vi", "pl", "hi"];
 function shippedLanguage(locale) {
-  const base = String(locale || "").toLowerCase().replace(/_/g, "-").split("-")[0];
-  if (base === "zh" || base === "yue") return "zh";
-  if (base === "en" || base === "es" || base === "fr" || base === "pt" || base === "de") return base;
-  return "";
+  const tag = String(locale || "").toLowerCase().replace(/_/g, "-");
+  const base = tag.split("-")[0];
+  if (base === "zh" || base === "yue") return base === "yue" || /-(hant|tw|hk|mo)(-|$)/.test(tag) ? "zh_Hant" : "zh";
+  if (base === "in") return "id";
+  return SHIPPED_LANGUAGES.indexOf(base) !== -1 ? base : "";
+}
+
+// Where the person most likely is, so a first start already shows their currency, tax, and date
+// style: the device's time zone when it names one country, else the region in its language
+// setting (en-GB, pt-BR), else the usual region for that language (ja is Japan). It is only a
+// starting point; the country chosen in Settings always wins.
+const ZONE_COUNTRY = ("America/New_York:US America/Chicago:US America/Denver:US America/Los_Angeles:US America/Phoenix:US America/Anchorage:US "
+  + "Pacific/Honolulu:US America/Detroit:US America/Boise:US America/Indiana/Indianapolis:US America/Kentucky/Louisville:US "
+  + "America/Toronto:CA America/Vancouver:CA America/Edmonton:CA America/Winnipeg:CA America/Halifax:CA America/St_Johns:CA America/Regina:CA "
+  + "America/Mexico_City:MX America/Monterrey:MX America/Cancun:MX America/Tijuana:MX America/Merida:MX America/Chihuahua:MX America/Hermosillo:MX America/Mazatlan:MX "
+  + "America/Sao_Paulo:BR America/Fortaleza:BR America/Recife:BR America/Bahia:BR America/Manaus:BR America/Belem:BR America/Cuiaba:BR America/Campo_Grande:BR America/Porto_Velho:BR "
+  + "America/Argentina/Buenos_Aires:AR America/Buenos_Aires:AR America/Bogota:CO America/Lima:PE America/Santiago:CL America/Caracas:VE America/Guayaquil:EC "
+  + "America/Guatemala:GT America/El_Salvador:SV America/Tegucigalpa:HN America/Managua:NI America/Costa_Rica:CR America/Panama:PA America/Santo_Domingo:DO "
+  + "America/Puerto_Rico:PR America/Havana:CU America/La_Paz:BO America/Asuncion:PY America/Montevideo:UY America/Jamaica:JM America/Port_of_Spain:TT "
+  + "Europe/London:GB Europe/Dublin:IE Europe/Lisbon:PT Europe/Madrid:ES Europe/Paris:FR Europe/Brussels:BE Europe/Amsterdam:NL Europe/Luxembourg:LU "
+  + "Europe/Berlin:DE Europe/Vienna:AT Europe/Zurich:CH Europe/Rome:IT Europe/Malta:MT Europe/Copenhagen:DK Europe/Oslo:NO Europe/Stockholm:SE "
+  + "Europe/Helsinki:FI Europe/Warsaw:PL Europe/Prague:CZ Europe/Bratislava:SK Europe/Budapest:HU Europe/Ljubljana:SI Europe/Zagreb:HR Europe/Belgrade:RS "
+  + "Europe/Bucharest:RO Europe/Sofia:BG Europe/Athens:GR Europe/Istanbul:TR Europe/Kiev:UA Europe/Kyiv:UA Europe/Vilnius:LT Europe/Riga:LV Europe/Tallinn:EE "
+  + "Europe/Moscow:RU Europe/Minsk:BY Asia/Tokyo:JP Asia/Seoul:KR Asia/Taipei:TW Asia/Hong_Kong:HK Asia/Macau:MO Asia/Shanghai:CN Asia/Singapore:SG "
+  + "Asia/Kuala_Lumpur:MY Asia/Jakarta:ID Asia/Makassar:ID Asia/Jayapura:ID Asia/Pontianak:ID Asia/Bangkok:TH Asia/Ho_Chi_Minh:VN Asia/Saigon:VN "
+  + "Asia/Manila:PH Asia/Kolkata:IN Asia/Calcutta:IN Asia/Karachi:PK Asia/Dhaka:BD Asia/Colombo:LK Asia/Kathmandu:NP Asia/Dubai:AE Asia/Riyadh:SA "
+  + "Asia/Qatar:QA Asia/Kuwait:KW Asia/Bahrain:BH Asia/Muscat:OM Asia/Jerusalem:IL Asia/Tel_Aviv:IL Asia/Amman:JO Asia/Beirut:LB Asia/Baghdad:IQ Asia/Tehran:IR "
+  + "Asia/Almaty:KZ Asia/Tashkent:UZ Africa/Cairo:EG Africa/Casablanca:MA Africa/Algiers:DZ Africa/Tunis:TN Africa/Lagos:NG Africa/Accra:GH Africa/Abidjan:CI "
+  + "Africa/Dakar:SN Africa/Nairobi:KE Africa/Addis_Ababa:ET Africa/Dar_es_Salaam:TZ Africa/Kampala:UG Africa/Kigali:RW Africa/Johannesburg:ZA "
+  + "Australia/Sydney:AU Australia/Melbourne:AU Australia/Brisbane:AU Australia/Perth:AU Australia/Adelaide:AU Australia/Hobart:AU Australia/Darwin:AU "
+  + "Pacific/Auckland:NZ Pacific/Fiji:FJ").split(" ").reduce((all, pair) => { const i = pair.lastIndexOf(":"); all[pair.slice(0, i)] = pair.slice(i + 1); return all; }, {});
+function regionFromDevice(languages, timeZone) {
+  const zone = ZONE_COUNTRY[String(timeZone || "")];
+  if (zone && COUNTRY_CURRENCY[zone]) return zone;
+  const tags = (Array.isArray(languages) ? languages : [languages]).filter(Boolean);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < tags.length; i++) {
+      try {
+        const loc = new Intl.Locale(String(tags[i]).replace(/_/g, "-"));
+        const region = pass === 0 ? loc.region : loc.maximize().region;
+        if (region && COUNTRY_CURRENCY[region]) return region;
+      } catch (error) { /* an unreadable language tag is skipped */ }
+    }
+  }
+  return "US";
 }
 
 const LINK_KINDS = ["Checking", "Credit", "Savings", "Loan"];
@@ -2805,7 +2850,16 @@ const DOC_WORDS = {
   fr: { invoice: "FACTURE", po: "BC", balanceDue: "Solde dû", billTo: "FACTURER À", issued: "ÉMISE", due: "ÉCHÉANCE", description: "DESCRIPTION", qty: "QTÉ", rate: "PRIX", amount: "MONTANT", continued: "Suite à la page suivante", subtotal: "Sous-total", tax: "Taxe", salesTax: "Taxe de vente", vat: "TVA", gst: "TPS", total: "Total", paid: "Payé", thanks: "Merci de votre confiance.", made: "Réalisé avec Simple Accountz", printPreview: "Aperçu avant impression", previewHint: "Voici le rendu sur papier. Touchez Imprimer, ou choisissez « Enregistrer au format PDF » dans la fenêtre d’impression.", print: "Imprimer", close: "Fermer", paper: "Papier", letter: "Lettre US", a4: "A4", stub: "Bulletin de paie", earningsStatement: "Bulletin de salaire", paymentStatement: "Relevé de paiement", paidOn: "Payé le", period: "Période", to: "au", thisPeriod: "Cette période", ytd: "Cumul annuel", earnings: "Gains", payment: "Paiement", salary: "Salaire", regular: "Heures normales ({1} heures)", overtime: "Heures supplémentaires ({1} heures à 1,5x)", pto: "Congés payés ({1} heures)", bonus: "Prime", gross: "Salaire brut", deductions: "Impôts et retenues", fit: "Impôt fédéral sur le revenu", ss: "Sécurité sociale (États-Unis)", social: "Cotisations sociales", medicare: "Medicare", stateTax: "Impôt sur le revenu de l’État", incomeTax: "Impôt sur le revenu", retirement: "Retraite (avant impôt)", health: "Avantages santé (avant impôt)", reimb: "Remboursements (non imposés)", net: "Salaire net", ptoLeft: "Congés payés restants : {1} heures", contractorNote: "Aucun impôt retenu. Les prestataires paient leurs propres impôts.", estimateNote: "Les montants d’impôt sont des estimations d’après les informations enregistrées. Vérifiez-les avec votre conseiller en paie.", dueOnReceipt: "Payable à réception", netDays: "Net {1} jours", discount: "Remise", shipping: "Livraison", payBy: "Payer par carte", employerCost: "Coût employeur (non déduit du salaire)", employerShare: "part employeur", confidential: "Confidentiel. Ce bulletin n’est pas un formulaire fiscal.", stubRate: "Taux", stubHours: "Heures", statutory: "Retenues obligatoires", otherDed: "Autres retenues", filingStatus: "Situation fiscale", benefitsInfo: "Autres avantages et informations", notes: "Remarques importantes", advice: "Avis de paie", adviceNo: "Numéro d’avis", nonNegotiable: "NON NÉGOCIABLE. CECI N’EST PAS UN CHÈQUE.", payDate: "Date de paie", periodBegin: "Début de période", periodEnd: "Fin de période", filingsingle: "Célibataire", filingmarried: "Marié, déclaration commune", filinghead: "Chef de famille", regularPlain: "Heures normales", overtimePlain: "Heures supplémentaires (1,5x)", ptoPlain: "Congés payés", payTo: "Payé à" },
   pt: { invoice: "FATURA", po: "PC", balanceDue: "Saldo devedor", billTo: "COBRAR DE", issued: "EMITIDA", due: "VENCIMENTO", description: "DESCRIÇÃO", qty: "QTD.", rate: "VALOR UNIT.", amount: "VALOR", continued: "Continua na próxima página", subtotal: "Subtotal", tax: "Imposto", salesTax: "Imposto sobre vendas", vat: "IVA", gst: "GST", total: "Total", paid: "Pago", thanks: "Obrigado pela preferência.", made: "Feito com Simple Accountz", printPreview: "Visualizar impressão", previewHint: "É assim que vai ficar no papel. Toque em Imprimir ou escolha “Salvar como PDF” na janela de impressão.", print: "Imprimir", close: "Fechar", paper: "Papel", letter: "Carta", a4: "A4", stub: "Holerite", earningsStatement: "Demonstrativo de pagamento", paymentStatement: "Comprovante de pagamento", paidOn: "Pago em", period: "Período", to: "a", thisPeriod: "Este período", ytd: "No ano", earnings: "Proventos", payment: "Pagamento", salary: "Salário", regular: "Normal ({1} horas)", overtime: "Horas extras ({1} horas a 1,5x)", pto: "Folga remunerada ({1} horas)", bonus: "Bônus", gross: "Salário bruto", deductions: "Impostos e descontos", fit: "Imposto de renda federal", ss: "Seguro Social", social: "Contribuições sociais", medicare: "Medicare", stateTax: "Imposto de renda estadual", incomeTax: "Imposto de renda", retirement: "Aposentadoria (antes dos impostos)", health: "Benefícios de saúde (antes dos impostos)", reimb: "Reembolsos (não tributados)", net: "Salário líquido", ptoLeft: "Folga remunerada restante: {1} horas", contractorNote: "Nenhum imposto foi retido. Prestadores pagam seus próprios impostos.", estimateNote: "Os valores de impostos são estimativas com base nas informações cadastradas. Confira com seu consultor de folha.", dueOnReceipt: "Vence no recebimento", netDays: "Líquido {1} dias", discount: "Desconto", shipping: "Frete", payBy: "Pagar com cartão", employerCost: "Custo do empregador (não sai do pagamento)", employerShare: "parte do empregador", confidential: "Confidencial. Este holerite não é um formulário fiscal.", stubRate: "Taxa", stubHours: "Horas", statutory: "Descontos obrigatórios", otherDed: "Outros descontos", filingStatus: "Situação fiscal", benefitsInfo: "Outros benefícios e informações", notes: "Observações importantes", advice: "Aviso de pagamento", adviceNo: "Número do aviso", nonNegotiable: "NÃO NEGOCIÁVEL. ISTO NÃO É UM CHEQUE.", payDate: "Data de pagamento", periodBegin: "Início do período", periodEnd: "Fim do período", filingsingle: "Solteiro", filingmarried: "Casado, declaração conjunta", filinghead: "Chefe de família", regularPlain: "Normal", overtimePlain: "Horas extras (1,5x)", ptoPlain: "Folga remunerada", payTo: "Pago a" },
   de: { invoice: "RECHNUNG", po: "Bestellnr.", balanceDue: "Offener Betrag", billTo: "RECHNUNG AN", issued: "AUSGESTELLT", due: "FÄLLIG", description: "BESCHREIBUNG", qty: "MENGE", rate: "PREIS", amount: "BETRAG", continued: "Fortsetzung auf der nächsten Seite", subtotal: "Zwischensumme", tax: "Steuer", salesTax: "Umsatzsteuer", vat: "MwSt.", gst: "GST", total: "Summe", paid: "Bezahlt", thanks: "Vielen Dank für Ihren Auftrag.", made: "Erstellt mit Simple Accountz", printPreview: "Druckvorschau", previewHint: "So sieht es auf Papier aus. Tippe auf Drucken oder wähle im Druckdialog „Als PDF speichern“.", print: "Drucken", close: "Schließen", paper: "Papier", letter: "US Letter", a4: "A4", stub: "Gehaltsabrechnung", earningsStatement: "Verdienstabrechnung", paymentStatement: "Zahlungsnachweis", paidOn: "Bezahlt am", period: "Zeitraum", to: "bis", thisPeriod: "Dieser Zeitraum", ytd: "Seit Jahresbeginn", earnings: "Bezüge", payment: "Zahlung", salary: "Gehalt", regular: "Regulär ({1} Stunden)", overtime: "Überstunden ({1} Stunden zu 1,5x)", pto: "Bezahlter Urlaub ({1} Stunden)", bonus: "Bonus", gross: "Bruttolohn", deductions: "Steuern und Abzüge", fit: "Bundeseinkommensteuer", ss: "Sozialversicherung (USA)", social: "Sozialabgaben", medicare: "Medicare", stateTax: "Einkommensteuer des Bundesstaats", incomeTax: "Einkommensteuer", retirement: "Altersvorsorge (vor Steuern)", health: "Gesundheitsleistungen (vor Steuern)", reimb: "Erstattungen (steuerfrei)", net: "Nettolohn", ptoLeft: "Verbleibender bezahlter Urlaub: {1} Stunden", contractorNote: "Es wurden keine Steuern einbehalten. Auftragnehmer zahlen ihre Steuern selbst.", estimateNote: "Steuerbeträge sind Schätzungen anhand der hinterlegten Angaben. Prüfe sie mit deinem Lohnberater.", dueOnReceipt: "Zahlbar bei Erhalt", netDays: "Netto {1} Tage", discount: "Rabatt", shipping: "Versand", payBy: "Mit Karte zahlen", employerCost: "Arbeitgeberkosten (nicht vom Lohn abgezogen)", employerShare: "Arbeitgeberanteil", confidential: "Vertraulich. Diese Abrechnung ist kein Steuerformular.", stubRate: "Satz", stubHours: "Stunden", statutory: "Gesetzliche Abzüge", otherDed: "Sonstige Abzüge", filingStatus: "Steuerstatus", benefitsInfo: "Weitere Leistungen und Informationen", notes: "Wichtige Hinweise", advice: "Zahlungsavis", adviceNo: "Avis-Nummer", nonNegotiable: "NICHT ÜBERTRAGBAR. DIES IST KEIN SCHECK.", payDate: "Zahltag", periodBegin: "Periodenbeginn", periodEnd: "Periodenende", filingsingle: "Ledig", filingmarried: "Verheiratet, gemeinsame Erklärung", filinghead: "Haushaltsvorstand", regularPlain: "Regulär", overtimePlain: "Überstunden (1,5x)", ptoPlain: "Bezahlter Urlaub", payTo: "Gezahlt an" },
-  zh: { invoice: "发票", po: "采购单号", balanceDue: "应付余额", billTo: "开票给", issued: "开具日期", due: "到期日", description: "描述", qty: "数量", rate: "单价", amount: "金额", continued: "续下页", subtotal: "小计", tax: "税", salesTax: "销售税", vat: "增值税", gst: "商品及服务税", total: "总计", paid: "已付款", thanks: "感谢惠顾。", made: "由 Simple Accountz 制作", printPreview: "打印预览", previewHint: "这是打印在纸上的样子。点按“打印”，或在打印对话框中选择“存储为 PDF”。", print: "打印", close: "关闭", paper: "纸张", letter: "Letter", a4: "A4", stub: "工资单", earningsStatement: "工资明细", paymentStatement: "付款凭证", paidOn: "发薪日期", period: "期间", to: "至", thisPeriod: "本期", ytd: "年初至今", earnings: "收入", payment: "付款", salary: "薪水", regular: "正常工时（{1} 小时）", overtime: "加班（{1} 小时，1.5 倍）", pto: "带薪休假（{1} 小时）", bonus: "奖金", gross: "税前工资", deductions: "税款和扣除", fit: "联邦所得税", ss: "社会保障税", social: "社保缴费", medicare: "联邦医疗保险", stateTax: "州所得税", incomeTax: "所得税", retirement: "退休金（税前）", health: "健康福利（税前）", reimb: "报销（免税）", net: "实发工资", ptoLeft: "剩余带薪休假：{1} 小时", contractorNote: "未预扣税款。承包商自行缴税。", estimateNote: "税额是根据存档信息的估算。请与你的薪资顾问核对。", dueOnReceipt: "收到即付", netDays: "净 {1} 天", discount: "折扣", shipping: "运费", payBy: "刷卡付款", employerCost: "雇主成本（不从工资扣除）", employerShare: "雇主承担", confidential: "保密。此工资单不是税务表格。", stubRate: "费率", stubHours: "工时", statutory: "法定扣除", otherDed: "其他扣除", filingStatus: "报税身份", benefitsInfo: "其他福利和信息", notes: "重要说明", advice: "工资通知", adviceNo: "通知编号", nonNegotiable: "不可转让。此非支票。", payDate: "发薪日", periodBegin: "期间开始", periodEnd: "期间结束", filingsingle: "单身", filingmarried: "已婚联合申报", filinghead: "户主", regularPlain: "正常工时", overtimePlain: "加班（1.5 倍）", ptoPlain: "带薪休假", payTo: "支付给" }
+  zh: { invoice: "发票", po: "采购单号", balanceDue: "应付余额", billTo: "开票给", issued: "开具日期", due: "到期日", description: "描述", qty: "数量", rate: "单价", amount: "金额", continued: "续下页", subtotal: "小计", tax: "税", salesTax: "销售税", vat: "增值税", gst: "商品及服务税", total: "总计", paid: "已付款", thanks: "感谢惠顾。", made: "由 Simple Accountz 制作", printPreview: "打印预览", previewHint: "这是打印在纸上的样子。点按“打印”，或在打印对话框中选择“存储为 PDF”。", print: "打印", close: "关闭", paper: "纸张", letter: "Letter", a4: "A4", stub: "工资单", earningsStatement: "工资明细", paymentStatement: "付款凭证", paidOn: "发薪日期", period: "期间", to: "至", thisPeriod: "本期", ytd: "年初至今", earnings: "收入", payment: "付款", salary: "薪水", regular: "正常工时（{1} 小时）", overtime: "加班（{1} 小时，1.5 倍）", pto: "带薪休假（{1} 小时）", bonus: "奖金", gross: "税前工资", deductions: "税款和扣除", fit: "联邦所得税", ss: "社会保障税", social: "社保缴费", medicare: "联邦医疗保险", stateTax: "州所得税", incomeTax: "所得税", retirement: "退休金（税前）", health: "健康福利（税前）", reimb: "报销（免税）", net: "实发工资", ptoLeft: "剩余带薪休假：{1} 小时", contractorNote: "未预扣税款。承包商自行缴税。", estimateNote: "税额是根据存档信息的估算。请与你的薪资顾问核对。", dueOnReceipt: "收到即付", netDays: "净 {1} 天", discount: "折扣", shipping: "运费", payBy: "刷卡付款", employerCost: "雇主成本（不从工资扣除）", employerShare: "雇主承担", confidential: "保密。此工资单不是税务表格。", stubRate: "费率", stubHours: "工时", statutory: "法定扣除", otherDed: "其他扣除", filingStatus: "报税身份", benefitsInfo: "其他福利和信息", notes: "重要说明", advice: "工资通知", adviceNo: "通知编号", nonNegotiable: "不可转让。此非支票。", payDate: "发薪日", periodBegin: "期间开始", periodEnd: "期间结束", filingsingle: "单身", filingmarried: "已婚联合申报", filinghead: "户主", regularPlain: "正常工时", overtimePlain: "加班（1.5 倍）", ptoPlain: "带薪休假", payTo: "支付给" },
+  ja: { invoice: "請求書", po: "注文番号", balanceDue: "未払い残高", billTo: "請求先", issued: "発行日", due: "支払期日", description: "内容", qty: "数量", rate: "単価", amount: "金額", continued: "次ページに続く", subtotal: "小計", tax: "税", salesTax: "売上税", vat: "付加価値税", gst: "GST", total: "合計", paid: "支払済み", thanks: "ご利用ありがとうございます。", made: "Simple Accountz で作成", printPreview: "印刷プレビュー", previewHint: "紙に印刷するとこのようになります。「印刷」をタップするか、印刷ダイアログで「PDF として保存」を選んでください。", print: "印刷", close: "閉じる", paper: "用紙", letter: "レター", a4: "A4", stub: "給与明細", earningsStatement: "給与支給明細書", paymentStatement: "支払明細書", paidOn: "支払日", period: "対象期間", to: "〜", thisPeriod: "今回", ytd: "年初来累計", earnings: "支給", payment: "支払い", salary: "給与", regular: "通常（{1} 時間）", overtime: "残業（{1} 時間、1.5 倍）", pto: "有給休暇（{1} 時間）", bonus: "賞与", gross: "総支給額", deductions: "税金と控除", fit: "連邦所得税", ss: "社会保障税", social: "社会保険料", medicare: "メディケア", stateTax: "州所得税", incomeTax: "所得税", retirement: "退職金積立（税引前）", health: "健康保険（税引前）", reimb: "立替精算（非課税）", net: "差引支給額", ptoLeft: "有給休暇の残り：{1} 時間", contractorNote: "源泉徴収された税金はありません。業務委託先は自分で税金を納めます。", estimateNote: "税額は登録情報に基づく概算です。給与の専門家にご確認ください。", dueOnReceipt: "受領時払い", netDays: "{1} 日以内払い", discount: "割引", shipping: "送料", payBy: "カードで支払う", employerCost: "事業主負担（給与から差し引かれません）", employerShare: "事業主負担分", confidential: "社外秘。この給与記録は税務書類ではありません。", stubRate: "単価", stubHours: "時間", statutory: "法定控除", otherDed: "その他の控除", filingStatus: "申告区分", benefitsInfo: "その他の手当と情報", notes: "重要事項", advice: "支払通知", adviceNo: "通知番号", nonNegotiable: "譲渡不可。これは小切手ではありません。", payDate: "支給日", periodBegin: "期間開始", periodEnd: "期間終了", filingsingle: "独身", filingmarried: "夫婦合算申告", filinghead: "世帯主", regularPlain: "通常", overtimePlain: "残業（1.5 倍）", ptoPlain: "有給休暇", payTo: "支払先" },
+  ko: { invoice: "청구서", po: "주문 번호", balanceDue: "미결제 잔액", billTo: "청구 대상", issued: "발행일", due: "기한", description: "내용", qty: "수량", rate: "단가", amount: "금액", continued: "다음 페이지에 계속", subtotal: "소계", tax: "세금", salesTax: "판매세", vat: "부가가치세", gst: "GST", total: "합계", paid: "결제됨", thanks: "거래해 주셔서 감사합니다.", made: "Simple Accountz로 작성", printPreview: "인쇄 미리보기", previewHint: "종이에 인쇄하면 이렇게 보여요. '인쇄'를 누르거나 인쇄 대화상자에서 'PDF로 저장'을 선택하세요.", print: "인쇄", close: "닫기", paper: "용지", letter: "레터", a4: "A4", stub: "급여 명세서", earningsStatement: "급여 지급 명세서", paymentStatement: "지급 명세서", paidOn: "지급일", period: "기간", to: "~", thisPeriod: "이번 기간", ytd: "연초 대비 누계", earnings: "지급 항목", payment: "지급", salary: "급여", regular: "정규({1}시간)", overtime: "초과 근무({1}시간, 1.5배)", pto: "유급 휴가({1}시간)", bonus: "상여금", gross: "총급여", deductions: "세금 및 공제", fit: "연방 소득세", ss: "사회보장세", social: "사회보험료", medicare: "메디케어", stateTax: "주 소득세", incomeTax: "소득세", retirement: "퇴직 연금(세전)", health: "건강 혜택(세전)", reimb: "비용 환급(비과세)", net: "실수령액", ptoLeft: "남은 유급 휴가: {1}시간", contractorNote: "원천징수된 세금이 없어요. 외주 업체는 세금을 직접 납부해요.", estimateNote: "세액은 등록된 정보에 따른 추정치예요. 급여 전문가에게 확인하세요.", dueOnReceipt: "수령 즉시 지급", netDays: "{1}일 이내 지급", discount: "할인", shipping: "배송비", payBy: "카드로 결제", employerCost: "사업주 비용(급여에서 공제되지 않음)", employerShare: "사업주 부담분", confidential: "기밀. 이 급여 기록은 세금 서식이 아니에요.", stubRate: "단가", stubHours: "시간", statutory: "법정 공제", otherDed: "기타 공제", filingStatus: "신고 유형", benefitsInfo: "기타 혜택 및 정보", notes: "중요 안내", advice: "지급 통지서", adviceNo: "통지 번호", nonNegotiable: "양도 불가. 수표가 아닙니다.", payDate: "지급일", periodBegin: "기간 시작", periodEnd: "기간 종료", filingsingle: "미혼", filingmarried: "부부 공동 신고", filinghead: "세대주", regularPlain: "정규", overtimePlain: "초과 근무(1.5배)", ptoPlain: "유급 휴가", payTo: "지급 대상" },
+  zh_Hant: { invoice: "發票", po: "採購單號", balanceDue: "應付餘額", billTo: "開立對象", issued: "開立日期", due: "到期日", description: "說明", qty: "數量", rate: "單價", amount: "金額", continued: "續下頁", subtotal: "小計", tax: "稅", salesTax: "銷售稅", vat: "加值稅", gst: "商品及服務稅", total: "總計", paid: "已付款", thanks: "感謝您的惠顧。", made: "由 Simple Accountz 製作", printPreview: "列印預覽", previewHint: "這是列印在紙上的樣子。點一下「列印」，或在列印對話框中選擇「儲存為 PDF」。", print: "列印", close: "關閉", paper: "紙張", letter: "Letter", a4: "A4", stub: "薪資單", earningsStatement: "薪資明細", paymentStatement: "付款憑證", paidOn: "發薪日期", period: "期間", to: "至", thisPeriod: "本期", ytd: "年初至今", earnings: "收入", payment: "付款", salary: "薪水", regular: "正常工時（{1} 小時）", overtime: "加班（{1} 小時，1.5 倍）", pto: "帶薪休假（{1} 小時）", bonus: "獎金", gross: "稅前薪資", deductions: "稅款與扣除", fit: "聯邦所得稅", ss: "社會安全稅", social: "社會保險費", medicare: "聯邦醫療保險", stateTax: "州所得稅", incomeTax: "所得稅", retirement: "退休金（稅前）", health: "健康福利（稅前）", reimb: "報銷（免稅）", net: "實領薪資", ptoLeft: "剩餘帶薪休假：{1} 小時", contractorNote: "未預扣稅款。承包商自行繳稅。", estimateNote: "稅額是根據存檔資訊的估算。請與你的薪資顧問核對。", dueOnReceipt: "收到即付", netDays: "淨 {1} 天", discount: "折扣", shipping: "運費", payBy: "刷卡付款", employerCost: "雇主成本（不從薪資扣除）", employerShare: "雇主負擔", confidential: "機密。此薪資單不是稅務表格。", stubRate: "費率", stubHours: "工時", statutory: "法定扣除", otherDed: "其他扣除", filingStatus: "報稅身分", benefitsInfo: "其他福利與資訊", notes: "重要說明", advice: "薪資通知", adviceNo: "通知編號", nonNegotiable: "不可轉讓。此非支票。", payDate: "發薪日", periodBegin: "期間開始", periodEnd: "期間結束", filingsingle: "單身", filingmarried: "已婚合併申報", filinghead: "戶長", regularPlain: "正常工時", overtimePlain: "加班（1.5 倍）", ptoPlain: "帶薪休假", payTo: "支付給" },
+  it: { invoice: "FATTURA", po: "N. ordine", balanceDue: "Saldo dovuto", billTo: "FATTURARE A", issued: "EMESSA", due: "SCADENZA", description: "DESCRIZIONE", qty: "QTÀ", rate: "PREZZO", amount: "IMPORTO", continued: "Continua alla pagina successiva", subtotal: "Subtotale", tax: "Imposta", salesTax: "Imposta sulle vendite", vat: "IVA", gst: "GST", total: "Totale", paid: "Pagato", thanks: "Grazie per la fiducia.", made: "Creato con Simple Accountz", printPreview: "Anteprima di stampa", previewHint: "Ecco come apparirà su carta. Tocca Stampa o scegli «Salva come PDF» nella finestra di stampa.", print: "Stampa", close: "Chiudi", paper: "Carta", letter: "Letter (USA)", a4: "A4", stub: "Busta paga", earningsStatement: "Prospetto retributivo", paymentStatement: "Prospetto di pagamento", paidOn: "Pagato il", period: "Periodo", to: "al", thisPeriod: "Questo periodo", ytd: "Da inizio anno", earnings: "Competenze", payment: "Pagamento", salary: "Stipendio", regular: "Ordinario ({1} ore)", overtime: "Straordinario ({1} ore a 1,5x)", pto: "Ferie retribuite ({1} ore)", bonus: "Bonus", gross: "Retribuzione lorda", deductions: "Imposte e trattenute", fit: "Imposta federale sul reddito", ss: "Social Security (USA)", social: "Contributi previdenziali", medicare: "Medicare", stateTax: "Imposta statale sul reddito", incomeTax: "Imposta sul reddito", retirement: "Previdenza (prima delle imposte)", health: "Assistenza sanitaria (prima delle imposte)", reimb: "Rimborsi (non tassati)", net: "Retribuzione netta", ptoLeft: "Ferie retribuite residue: {1} ore", contractorNote: "Nessuna imposta è stata trattenuta. I collaboratori pagano le proprie imposte.", estimateNote: "Gli importi delle imposte sono stime basate sui dati registrati. Verificali con il tuo consulente del lavoro.", dueOnReceipt: "Pagamento a vista", netDays: "Netto {1} giorni", discount: "Sconto", shipping: "Spedizione", payBy: "Paga con carta", employerCost: "Costo del datore di lavoro (non trattenuto dalla paga)", employerShare: "quota del datore di lavoro", confidential: "Riservato. Questo prospetto paga non è un modulo fiscale.", stubRate: "Tariffa", stubHours: "Ore", statutory: "Trattenute obbligatorie", otherDed: "Altre trattenute", filingStatus: "Stato fiscale", benefitsInfo: "Altri benefit e informazioni", notes: "Note importanti", advice: "Avviso di pagamento", adviceNo: "Numero avviso", nonNegotiable: "NON NEGOZIABILE. QUESTO NON È UN ASSEGNO.", payDate: "Data di pagamento", periodBegin: "Inizio periodo", periodEnd: "Fine periodo", filingsingle: "Single", filingmarried: "Coniugati, dichiarazione congiunta", filinghead: "Capofamiglia", regularPlain: "Ordinario", overtimePlain: "Straordinario (1,5x)", ptoPlain: "Ferie retribuite", payTo: "Pagato a" },
+  pl: { invoice: "FAKTURA", po: "Nr zamówienia", balanceDue: "Do zapłaty", billTo: "NABYWCA", issued: "WYSTAWIONO", due: "TERMIN PŁATNOŚCI", description: "OPIS", qty: "ILOŚĆ", rate: "CENA", amount: "KWOTA", continued: "Ciąg dalszy na następnej stronie", subtotal: "Suma częściowa", tax: "Podatek", salesTax: "Podatek od sprzedaży", vat: "VAT", gst: "GST", total: "Razem", paid: "Zapłacono", thanks: "Dziękujemy za współpracę.", made: "Utworzono w Simple Accountz", printPreview: "Podgląd wydruku", previewHint: "Tak będzie wyglądać na papierze. Dotknij Drukuj lub wybierz „Zapisz jako PDF” w oknie drukowania.", print: "Drukuj", close: "Zamknij", paper: "Papier", letter: "Letter (USA)", a4: "A4", stub: "Odcinek płacowy", earningsStatement: "Zestawienie wynagrodzenia", paymentStatement: "Potwierdzenie płatności", paidOn: "Zapłacono", period: "Okres", to: "do", thisPeriod: "Ten okres", ytd: "Od początku roku", earnings: "Wynagrodzenie", payment: "Płatność", salary: "Pensja", regular: "Podstawowe ({1} godz.)", overtime: "Nadgodziny ({1} godz. po 1,5x)", pto: "Płatny urlop ({1} godz.)", bonus: "Premia", gross: "Wynagrodzenie brutto", deductions: "Podatki i potrącenia", fit: "Federalny podatek dochodowy", ss: "Social Security (USA)", social: "Składki społeczne", medicare: "Medicare", stateTax: "Stanowy podatek dochodowy", incomeTax: "Podatek dochodowy", retirement: "Emerytura (przed opodatkowaniem)", health: "Świadczenia zdrowotne (przed opodatkowaniem)", reimb: "Zwroty kosztów (nieopodatkowane)", net: "Wynagrodzenie netto", ptoLeft: "Pozostały płatny urlop: {1} godz.", contractorNote: "Nie potrącono podatków. Wykonawcy płacą podatki samodzielnie.", estimateNote: "Kwoty podatków są szacunkami na podstawie zapisanych danych. Sprawdź je u swojego doradcy płacowego.", dueOnReceipt: "Płatne przy odbiorze", netDays: "{1} dni netto", discount: "Rabat", shipping: "Wysyłka", payBy: "Zapłać kartą", employerCost: "Koszt pracodawcy (niepotrącany z wynagrodzenia)", employerShare: "część pracodawcy", confidential: "Poufne. Ten dokument płacowy nie jest formularzem podatkowym.", stubRate: "Stawka", stubHours: "Godziny", statutory: "Potrącenia ustawowe", otherDed: "Inne potrącenia", filingStatus: "Status podatkowy", benefitsInfo: "Inne świadczenia i informacje", notes: "Ważne uwagi", advice: "Awizo płatności", adviceNo: "Numer awizo", nonNegotiable: "NIEZBYWALNE. TO NIE JEST CZEK.", payDate: "Data wypłaty", periodBegin: "Początek okresu", periodEnd: "Koniec okresu", filingsingle: "Osoba samotna", filingmarried: "Małżonkowie, wspólne rozliczenie", filinghead: "Głowa gospodarstwa domowego", regularPlain: "Podstawowe", overtimePlain: "Nadgodziny (1,5x)", ptoPlain: "Płatny urlop", payTo: "Zapłacono dla" },
+  tr: { invoice: "FATURA", po: "Sipariş no.", balanceDue: "Ödenecek bakiye", billTo: "FATURA EDİLEN", issued: "DÜZENLENME", due: "VADE", description: "AÇIKLAMA", qty: "MİKTAR", rate: "BİRİM FİYAT", amount: "TUTAR", continued: "Sonraki sayfada devam ediyor", subtotal: "Ara toplam", tax: "Vergi", salesTax: "Satış vergisi", vat: "KDV", gst: "GST", total: "Toplam", paid: "Ödendi", thanks: "İş birliğiniz için teşekkür ederiz.", made: "Simple Accountz ile oluşturuldu", printPreview: "Baskı önizlemesi", previewHint: "Kâğıtta böyle görünecek. Yazdır'a dokunun veya yazdırma penceresinde “PDF olarak kaydet”i seçin.", print: "Yazdır", close: "Kapat", paper: "Kâğıt", letter: "Letter (ABD)", a4: "A4", stub: "Maaş bordrosu", earningsStatement: "Kazanç bildirimi", paymentStatement: "Ödeme dökümü", paidOn: "Ödeme tarihi", period: "Dönem", to: "-", thisPeriod: "Bu dönem", ytd: "Yılbaşından bu yana", earnings: "Kazançlar", payment: "Ödeme", salary: "Maaş", regular: "Normal ({1} saat)", overtime: "Fazla mesai ({1} saat, 1,5x)", pto: "Ücretli izin ({1} saat)", bonus: "Prim", gross: "Brüt ücret", deductions: "Vergiler ve kesintiler", fit: "Federal gelir vergisi", ss: "Sosyal Güvenlik (ABD)", social: "Sosyal güvenlik primleri", medicare: "Medicare", stateTax: "Eyalet gelir vergisi", incomeTax: "Gelir vergisi", retirement: "Emeklilik (vergi öncesi)", health: "Sağlık yardımları (vergi öncesi)", reimb: "Masraf iadeleri (vergisiz)", net: "Net ücret", ptoLeft: "Kalan ücretli izin: {1} saat", contractorNote: "Vergi kesintisi yapılmadı. Yükleniciler vergilerini kendileri öder.", estimateNote: "Vergi tutarları kayıtlı bilgilere dayalı tahminlerdir. Bordro danışmanınızla kontrol edin.", dueOnReceipt: "Alındığında ödenir", netDays: "Net {1} gün", discount: "İndirim", shipping: "Kargo", payBy: "Kartla öde", employerCost: "İşveren maliyeti (ücretten kesilmez)", employerShare: "işveren payı", confidential: "Gizli. Bu ücret kaydı bir vergi formu değildir.", stubRate: "Ücret", stubHours: "Saat", statutory: "Yasal kesintiler", otherDed: "Diğer kesintiler", filingStatus: "Beyan durumu", benefitsInfo: "Diğer yan haklar ve bilgiler", notes: "Önemli notlar", advice: "Ödeme bildirimi", adviceNo: "Bildirim numarası", nonNegotiable: "CİRO EDİLEMEZ. BU BİR ÇEK DEĞİLDİR.", payDate: "Ödeme günü", periodBegin: "Dönem başlangıcı", periodEnd: "Dönem sonu", filingsingle: "Bekâr", filingmarried: "Evli, ortak beyan", filinghead: "Hane reisi", regularPlain: "Normal", overtimePlain: "Fazla mesai (1,5x)", ptoPlain: "Ücretli izin", payTo: "Ödenen kişi" },
+  id: { invoice: "FAKTUR", po: "No. PO", balanceDue: "Sisa tagihan", billTo: "DITAGIHKAN KEPADA", issued: "DITERBITKAN", due: "JATUH TEMPO", description: "DESKRIPSI", qty: "JML", rate: "HARGA", amount: "JUMLAH", continued: "Bersambung ke halaman berikutnya", subtotal: "Subtotal", tax: "Pajak", salesTax: "Pajak penjualan", vat: "PPN", gst: "GST", total: "Total", paid: "Dibayar", thanks: "Terima kasih atas kepercayaan Anda.", made: "Dibuat dengan Simple Accountz", printPreview: "Pratinjau cetak", previewHint: "Beginilah tampilannya di kertas. Ketuk Cetak, atau pilih “Simpan sebagai PDF” di dialog cetak.", print: "Cetak", close: "Tutup", paper: "Kertas", letter: "Letter (AS)", a4: "A4", stub: "Slip gaji", earningsStatement: "Rincian penghasilan", paymentStatement: "Rincian pembayaran", paidOn: "Dibayar", period: "Periode", to: "sampai", thisPeriod: "Periode ini", ytd: "Sejak awal tahun", earnings: "Penghasilan", payment: "Pembayaran", salary: "Gaji", regular: "Reguler ({1} jam)", overtime: "Lembur ({1} jam, 1,5x)", pto: "Cuti berbayar ({1} jam)", bonus: "Bonus", gross: "Gaji kotor", deductions: "Pajak dan potongan", fit: "Pajak penghasilan federal", ss: "Social Security (AS)", social: "Iuran jaminan sosial", medicare: "Medicare", stateTax: "Pajak penghasilan negara bagian", incomeTax: "Pajak penghasilan", retirement: "Pensiun (sebelum pajak)", health: "Tunjangan kesehatan (sebelum pajak)", reimb: "Penggantian biaya (tidak dikenai pajak)", net: "Gaji bersih", ptoLeft: "Sisa cuti berbayar: {1} jam", contractorNote: "Tidak ada pajak yang dipotong. Kontraktor membayar pajaknya sendiri.", estimateNote: "Jumlah pajak adalah perkiraan dari informasi yang tersimpan. Periksa dengan konsultan penggajian Anda.", dueOnReceipt: "Bayar saat diterima", netDays: "Net {1} hari", discount: "Diskon", shipping: "Pengiriman", payBy: "Bayar dengan kartu", employerCost: "Biaya pemberi kerja (tidak dipotong dari gaji)", employerShare: "bagian pemberi kerja", confidential: "Rahasia. Catatan gaji ini bukan formulir pajak.", stubRate: "Tarif", stubHours: "Jam", statutory: "Potongan wajib", otherDed: "Potongan lain", filingStatus: "Status pelaporan", benefitsInfo: "Tunjangan dan informasi lain", notes: "Catatan penting", advice: "Pemberitahuan pembayaran", adviceNo: "Nomor pemberitahuan", nonNegotiable: "TIDAK DAPAT DIPINDAHTANGANKAN. INI BUKAN CEK.", payDate: "Tanggal gajian", periodBegin: "Awal periode", periodEnd: "Akhir periode", filingsingle: "Lajang", filingmarried: "Menikah, lapor bersama", filinghead: "Kepala rumah tangga", regularPlain: "Reguler", overtimePlain: "Lembur (1,5x)", ptoPlain: "Cuti berbayar", payTo: "Dibayarkan kepada" },
+  vi: { invoice: "HÓA ĐƠN", po: "Số PO", balanceDue: "Số dư phải trả", billTo: "GỬI ĐẾN", issued: "NGÀY LẬP", due: "HẠN THANH TOÁN", description: "MÔ TẢ", qty: "SL", rate: "ĐƠN GIÁ", amount: "THÀNH TIỀN", continued: "Tiếp tục ở trang sau", subtotal: "Tạm tính", tax: "Thuế", salesTax: "Thuế bán hàng", vat: "VAT", gst: "GST", total: "Tổng cộng", paid: "Đã thanh toán", thanks: "Cảm ơn quý khách đã tin dùng.", made: "Tạo bằng Simple Accountz", printPreview: "Xem trước khi in", previewHint: "Đây là cách nó hiển thị trên giấy. Chạm In, hoặc chọn “Lưu dưới dạng PDF” trong hộp thoại in.", print: "In", close: "Đóng", paper: "Giấy", letter: "Letter (Mỹ)", a4: "A4", stub: "Phiếu lương", earningsStatement: "Bảng kê thu nhập", paymentStatement: "Bảng kê thanh toán", paidOn: "Ngày trả", period: "Kỳ", to: "đến", thisPeriod: "Kỳ này", ytd: "Từ đầu năm", earnings: "Thu nhập", payment: "Khoản thanh toán", salary: "Lương", regular: "Thường ({1} giờ)", overtime: "Làm thêm ({1} giờ, 1,5x)", pto: "Nghỉ phép có lương ({1} giờ)", bonus: "Thưởng", gross: "Lương gộp", deductions: "Thuế và khấu trừ", fit: "Thuế thu nhập liên bang", ss: "An sinh Xã hội (Mỹ)", social: "Đóng góp bảo hiểm xã hội", medicare: "Medicare", stateTax: "Thuế thu nhập tiểu bang", incomeTax: "Thuế thu nhập", retirement: "Hưu trí (trước thuế)", health: "Phúc lợi y tế (trước thuế)", reimb: "Hoàn ứng (không chịu thuế)", net: "Lương thực nhận", ptoLeft: "Nghỉ phép có lương còn lại: {1} giờ", contractorNote: "Không khấu trừ thuế. Nhà thầu tự nộp thuế.", estimateNote: "Số thuế là ước tính từ thông tin đã lưu. Hãy kiểm tra với chuyên gia tính lương của bạn.", dueOnReceipt: "Thanh toán khi nhận", netDays: "Thanh toán trong {1} ngày", discount: "Giảm giá", shipping: "Phí vận chuyển", payBy: "Thanh toán bằng thẻ", employerCost: "Chi phí chủ lao động (không trừ vào lương)", employerShare: "phần chủ lao động", confidential: "Bảo mật. Hồ sơ lương này không phải biểu mẫu thuế.", stubRate: "Đơn giá", stubHours: "Giờ", statutory: "Khấu trừ bắt buộc", otherDed: "Khấu trừ khác", filingStatus: "Tình trạng khai thuế", benefitsInfo: "Phúc lợi và thông tin khác", notes: "Lưu ý quan trọng", advice: "Thông báo thanh toán", adviceNo: "Số thông báo", nonNegotiable: "KHÔNG CHUYỂN NHƯỢNG. ĐÂY KHÔNG PHẢI LÀ SÉC.", payDate: "Ngày trả lương", periodBegin: "Đầu kỳ", periodEnd: "Cuối kỳ", filingsingle: "Độc thân", filingmarried: "Vợ chồng khai chung", filinghead: "Chủ hộ", regularPlain: "Thường", overtimePlain: "Làm thêm (1,5x)", ptoPlain: "Nghỉ phép có lương", payTo: "Trả cho" },
+  hi: { invoice: "इनवॉइस", po: "PO नंबर", balanceDue: "बकाया राशि", billTo: "बिल प्राप्तकर्ता", issued: "जारी", due: "देय तिथि", description: "विवरण", qty: "मात्रा", rate: "दर", amount: "राशि", continued: "अगले पेज पर जारी", subtotal: "उप-योग", tax: "टैक्स", salesTax: "बिक्री कर", vat: "VAT", gst: "GST", total: "कुल", paid: "भुगतान हुआ", thanks: "आपके व्यवसाय के लिए धन्यवाद।", made: "Simple Accountz से बनाया गया", printPreview: "प्रिंट प्रीव्यू", previewHint: "कागज़ पर यह ऐसा दिखेगा। प्रिंट करें पर टैप करें, या प्रिंट डायलॉग में “PDF के रूप में सहेजें” चुनें।", print: "प्रिंट करें", close: "बंद करें", paper: "कागज़", letter: "Letter (US)", a4: "A4", stub: "वेतन पर्ची", earningsStatement: "कमाई का विवरण", paymentStatement: "भुगतान विवरण", paidOn: "भुगतान तिथि", period: "अवधि", to: "–", thisPeriod: "इस अवधि", ytd: "साल की शुरुआत से", earnings: "कमाई", payment: "भुगतान", salary: "वेतन", regular: "नियमित ({1} घंटे)", overtime: "ओवरटाइम ({1} घंटे, 1.5x)", pto: "सवेतन छुट्टी ({1} घंटे)", bonus: "बोनस", gross: "कुल वेतन", deductions: "टैक्स और कटौतियाँ", fit: "संघीय आयकर (US)", ss: "Social Security (US)", social: "सामाजिक सुरक्षा अंशदान", medicare: "Medicare", stateTax: "राज्य आयकर", incomeTax: "आयकर", retirement: "रिटायरमेंट (टैक्स से पहले)", health: "स्वास्थ्य लाभ (टैक्स से पहले)", reimb: "प्रतिपूर्ति (टैक्स मुक्त)", net: "शुद्ध वेतन", ptoLeft: "बची सवेतन छुट्टी: {1} घंटे", contractorNote: "कोई टैक्स नहीं काटा गया। कॉन्ट्रैक्टर अपना टैक्स खुद भरते हैं।", estimateNote: "टैक्स की राशियाँ दर्ज जानकारी पर आधारित अनुमान हैं। इन्हें अपने पेरोल सलाहकार से जाँचें।", dueOnReceipt: "मिलते ही देय", netDays: "नेट {1} दिन", discount: "छूट", shipping: "शिपिंग", payBy: "कार्ड से भुगतान करें", employerCost: "नियोक्ता की लागत (वेतन से नहीं कटती)", employerShare: "नियोक्ता का हिस्सा", confidential: "गोपनीय। यह वेतन रिकॉर्ड टैक्स फ़ॉर्म नहीं है।", stubRate: "दर", stubHours: "घंटे", statutory: "वैधानिक कटौतियाँ", otherDed: "अन्य कटौतियाँ", filingStatus: "फ़ाइलिंग स्थिति", benefitsInfo: "अन्य लाभ और जानकारी", notes: "ज़रूरी नोट", advice: "भुगतान सूचना", adviceNo: "सूचना नंबर", nonNegotiable: "अहस्तांतरणीय। यह चेक नहीं है।", payDate: "वेतन तिथि", periodBegin: "अवधि की शुरुआत", periodEnd: "अवधि का अंत", filingsingle: "अविवाहित", filingmarried: "विवाहित, संयुक्त फ़ाइलिंग", filinghead: "परिवार का मुखिया", regularPlain: "नियमित", overtimePlain: "ओवरटाइम (1.5x)", ptoPlain: "सवेतन छुट्टी", payTo: "भुगतान पाने वाला" }
 };
 
 function docWords(lang) { return DOC_WORDS[lang] || DOC_WORDS.en; }
@@ -2849,7 +2903,16 @@ const ESTIMATE_WORDS = {
   fr: { invoice: "DEVIS", balanceDue: "Total du devis", due: "VALABLE JUSQU'AU" },
   pt: { invoice: "ORÇAMENTO", balanceDue: "Total do orçamento", due: "VÁLIDO ATÉ" },
   de: { invoice: "ANGEBOT", balanceDue: "Angebotssumme", due: "GÜLTIG BIS" },
-  zh: { invoice: "报价单", balanceDue: "报价总额", due: "有效期至" }
+  zh: { invoice: "报价单", balanceDue: "报价总额", due: "有效期至" },
+  ja: { invoice: "見積書", balanceDue: "見積合計", due: "有効期限" },
+  ko: { invoice: "견적서", balanceDue: "견적 합계", due: "유효 기한" },
+  zh_Hant: { invoice: "估價單", balanceDue: "估價總額", due: "有效期至" },
+  it: { invoice: "PREVENTIVO", balanceDue: "Totale preventivo", due: "VALIDO FINO AL" },
+  pl: { invoice: "WYCENA", balanceDue: "Suma wyceny", due: "WAŻNA DO" },
+  tr: { invoice: "TEKLİF", balanceDue: "Teklif toplamı", due: "GEÇERLİLİK" },
+  id: { invoice: "PENAWARAN", balanceDue: "Total penawaran", due: "BERLAKU SAMPAI" },
+  vi: { invoice: "BÁO GIÁ", balanceDue: "Tổng báo giá", due: "HIỆU LỰC ĐẾN" },
+  hi: { invoice: "एस्टिमेट", balanceDue: "एस्टिमेट का कुल", due: "तक मान्य" }
 };
 
 function invoiceView(doc, businessName, taxLabel, lang, locale) {
@@ -3232,6 +3295,114 @@ const DIGEST_WORDS = {
   "did": "助手为你做了什么",
   "open": "打开 Simple Accountz：https://simpleaccountz.com/app.html",
   "why": "这些通知是你在 Simple Accountz 中选择的。可在“设置 > 助手通知”中更改或关闭。"
+ },
+ "ja": {
+  "subject": "Simple Accountz からのお知らせ",
+  "tx": "新しい銀行取引 {n} 件",
+  "tx1": "新しい銀行取引 1 件",
+  "flow": "出金 {out}、入金 {in}。",
+  "balances": "残高",
+  "overdue": "期限超過の請求書 {n} 件：未収金 {amt}。",
+  "overdue1": "期限超過の請求書 1 件：未収金 {amt}。",
+  "did": "アシスタントが行ったこと",
+  "open": "Simple Accountz を開く：https://simpleaccountz.com/app.html",
+  "why": "このお知らせは Simple Accountz で選択したものです。「設定」の「アシスタントからのお知らせ」で変更または停止できます。"
+ },
+ "ko": {
+  "subject": "Simple Accountz 소식",
+  "tx": "새 은행 거래 {n}건",
+  "tx1": "새 은행 거래 1건",
+  "flow": "나간 돈 {out}, 들어온 돈 {in}.",
+  "balances": "잔액",
+  "overdue": "연체된 청구서 {n}건: 받을 돈 {amt}.",
+  "overdue1": "연체된 청구서 1건: 받을 돈 {amt}.",
+  "did": "어시스턴트가 한 일",
+  "open": "Simple Accountz 열기: https://simpleaccountz.com/app.html",
+  "why": "Simple Accountz에서 이 소식을 선택하셨어요. 설정의 '어시스턴트 소식'에서 변경하거나 중지할 수 있어요."
+ },
+ "zh_Hant": {
+  "subject": "你的 Simple Accountz 最新消息",
+  "tx": "{n} 筆新的銀行交易",
+  "tx1": "1 筆新的銀行交易",
+  "flow": "支出 {out}，收入 {in}。",
+  "balances": "餘額",
+  "overdue": "{n} 張逾期發票：別人欠你 {amt}。",
+  "overdue1": "1 張逾期發票：別人欠你 {amt}。",
+  "did": "助理為你做了什麼",
+  "open": "開啟 Simple Accountz：https://simpleaccountz.com/app.html",
+  "why": "這些通知是你在 Simple Accountz 中選擇的。可在「設定 > 助理的最新消息」中變更或關閉。"
+ },
+ "it": {
+  "subject": "Il tuo aggiornamento di Simple Accountz",
+  "tx": "{n} nuovi movimenti bancari",
+  "tx1": "1 nuovo movimento bancario",
+  "flow": "Sono usciti {out} e sono entrati {in}.",
+  "balances": "Saldi",
+  "overdue": "{n} fatture scadute: ti devono {amt}.",
+  "overdue1": "1 fattura scaduta: ti devono {amt}.",
+  "did": "Cosa ha fatto il tuo assistente",
+  "open": "Apri Simple Accountz: https://simpleaccountz.com/app.html",
+  "why": "Hai scelto questi aggiornamenti in Simple Accountz. Modificali o disattivali in Impostazioni, Aggiornamenti dal tuo assistente."
+ },
+ "pl": {
+  "subject": "Twoje podsumowanie Simple Accountz",
+  "tx": "Nowe transakcje bankowe: {n}",
+  "tx1": "1 nowa transakcja bankowa",
+  "flow": "Wydano {out}, wpłynęło {in}.",
+  "balances": "Salda",
+  "overdue": "Faktury po terminie: {n}, należne Tobie {amt}.",
+  "overdue1": "1 faktura po terminie: należne Tobie {amt}.",
+  "did": "Co zrobił Twój asystent",
+  "open": "Otwórz Simple Accountz: https://simpleaccountz.com/app.html",
+  "why": "Te powiadomienia wybrano w Simple Accountz. Zmień je lub wyłącz w Ustawienia, Wiadomości od asystenta."
+ },
+ "tr": {
+  "subject": "Simple Accountz güncellemeniz",
+  "tx": "{n} yeni banka işlemi",
+  "tx1": "1 yeni banka işlemi",
+  "flow": "{out} çıktı ve {in} girdi.",
+  "balances": "Bakiyeler",
+  "overdue": "{n} gecikmiş fatura: size {amt} borçlu olunuyor.",
+  "overdue1": "1 gecikmiş fatura: size {amt} borçlu olunuyor.",
+  "did": "Asistanınızın yaptıkları",
+  "open": "Simple Accountz'u açın: https://simpleaccountz.com/app.html",
+  "why": "Bu güncellemeleri Simple Accountz'da siz seçtiniz. Ayarlar, Asistanınızdan güncellemeler bölümünden değiştirin veya durdurun."
+ },
+ "id": {
+  "subject": "Kabar Simple Accountz Anda",
+  "tx": "{n} transaksi bank baru",
+  "tx1": "1 transaksi bank baru",
+  "flow": "{out} keluar dan {in} masuk.",
+  "balances": "Saldo",
+  "overdue": "{n} faktur terlambat: {amt} terutang kepada Anda.",
+  "overdue1": "1 faktur terlambat: {amt} terutang kepada Anda.",
+  "did": "Yang dilakukan asisten Anda",
+  "open": "Buka Simple Accountz: https://simpleaccountz.com/app.html",
+  "why": "Anda memilih kabar ini di Simple Accountz. Ubah atau hentikan di Pengaturan, Kabar dari asisten Anda."
+ },
+ "vi": {
+  "subject": "Cập nhật Simple Accountz của bạn",
+  "tx": "{n} giao dịch ngân hàng mới",
+  "tx1": "1 giao dịch ngân hàng mới",
+  "flow": "Đã chi {out} và đã nhận {in}.",
+  "balances": "Số dư",
+  "overdue": "{n} hóa đơn quá hạn: người khác nợ bạn {amt}.",
+  "overdue1": "1 hóa đơn quá hạn: người khác nợ bạn {amt}.",
+  "did": "Những gì trợ lý đã làm",
+  "open": "Mở Simple Accountz: https://simpleaccountz.com/app.html",
+  "why": "Bạn đã chọn nhận các cập nhật này trong Simple Accountz. Thay đổi hoặc dừng trong Cài đặt, Cập nhật từ trợ lý của bạn."
+ },
+ "hi": {
+  "subject": "आपका Simple Accountz अपडेट",
+  "tx": "{n} नए बैंक लेन-देन",
+  "tx1": "1 नया बैंक लेन-देन",
+  "flow": "{out} गया और {in} आया।",
+  "balances": "बैलेंस",
+  "overdue": "{n} इनवॉइस की तारीख निकल गई: आपको {amt} मिलना है।",
+  "overdue1": "1 इनवॉइस की तारीख निकल गई: आपको {amt} मिलना है।",
+  "did": "आपके असिस्टेंट ने क्या किया",
+  "open": "Simple Accountz खोलें: https://simpleaccountz.com/app.html",
+  "why": "आपने ये अपडेट Simple Accountz में चुने हैं। इन्हें सेटिंग्स, आपके असिस्टेंट से अपडेट में बदलें या बंद करें।"
  }
 };
 const NOTIFY_FREQUENCIES = ["instant", "daily", "weekly"];
@@ -5680,7 +5851,16 @@ const RECEIPT_WORDS = {
   fr: { title: "REÇU DE PAIEMENT", forInvoice: "Pour la facture", date: "DATE DU PAIEMENT", amount: "MONTANT REÇU", received: "Reçu", invoiceTotal: "Total de la facture", paidInFull: "Payée en totalité", remaining: "Solde restant", thanks: "Merci pour votre paiement." },
   pt: { title: "RECIBO DE PAGAMENTO", forInvoice: "Da fatura", date: "DATA DO PAGAMENTO", amount: "VALOR RECEBIDO", received: "Recebido", invoiceTotal: "Total da fatura", paidInFull: "Paga por completo", remaining: "Saldo restante", thanks: "Obrigado pelo seu pagamento." },
   de: { title: "ZAHLUNGSBELEG", forInvoice: "Für Rechnung", date: "ZAHLUNGSDATUM", amount: "ERHALTENER BETRAG", received: "Erhalten", invoiceTotal: "Rechnungssumme", paidInFull: "Vollständig bezahlt", remaining: "Restbetrag", thanks: "Vielen Dank für Ihre Zahlung." },
-  zh: { title: "付款收据", forInvoice: "发票", date: "付款日期", amount: "收款金额", received: "已收", invoiceTotal: "发票总额", paidInFull: "已全额付清", remaining: "剩余余额", thanks: "感谢您的付款。" }
+  zh: { title: "付款收据", forInvoice: "发票", date: "付款日期", amount: "收款金额", received: "已收", invoiceTotal: "发票总额", paidInFull: "已全额付清", remaining: "剩余余额", thanks: "感谢您的付款。" },
+  ja: { title: "領収書", forInvoice: "対象の請求書", date: "支払日", amount: "受領金額", received: "受領", invoiceTotal: "請求合計", paidInFull: "全額支払済み", remaining: "残高", thanks: "お支払いありがとうございました。" },
+  ko: { title: "결제 영수증", forInvoice: "대상 청구서", date: "결제일", amount: "받은 금액", received: "받음", invoiceTotal: "청구서 합계", paidInFull: "전액 결제됨", remaining: "남은 잔액", thanks: "결제해 주셔서 감사합니다." },
+  zh_Hant: { title: "付款收據", forInvoice: "發票", date: "付款日期", amount: "收款金額", received: "已收", invoiceTotal: "發票總額", paidInFull: "已全額付清", remaining: "剩餘餘額", thanks: "感謝您的付款。" },
+  it: { title: "RICEVUTA DI PAGAMENTO", forInvoice: "Per la fattura", date: "DATA DI PAGAMENTO", amount: "IMPORTO RICEVUTO", received: "Ricevuto", invoiceTotal: "Totale fattura", paidInFull: "Pagato per intero", remaining: "Saldo residuo", thanks: "Grazie per il pagamento." },
+  pl: { title: "POTWIERDZENIE PŁATNOŚCI", forInvoice: "Do faktury", date: "DATA PŁATNOŚCI", amount: "OTRZYMANA KWOTA", received: "Otrzymano", invoiceTotal: "Suma faktury", paidInFull: "Zapłacono w całości", remaining: "Pozostało do zapłaty", thanks: "Dziękujemy za płatność." },
+  tr: { title: "ÖDEME MAKBUZU", forInvoice: "İlgili fatura", date: "ÖDEME TARİHİ", amount: "ALINAN TUTAR", received: "Alındı", invoiceTotal: "Fatura toplamı", paidInFull: "Tamamı ödendi", remaining: "Kalan bakiye", thanks: "Ödemeniz için teşekkür ederiz." },
+  id: { title: "KUITANSI PEMBAYARAN", forInvoice: "Untuk faktur", date: "TANGGAL PEMBAYARAN", amount: "JUMLAH DITERIMA", received: "Diterima", invoiceTotal: "Total faktur", paidInFull: "Lunas", remaining: "Sisa saldo", thanks: "Terima kasih atas pembayaran Anda." },
+  vi: { title: "BIÊN NHẬN THANH TOÁN", forInvoice: "Cho hóa đơn", date: "NGÀY THANH TOÁN", amount: "SỐ TIỀN ĐÃ NHẬN", received: "Đã nhận", invoiceTotal: "Tổng hóa đơn", paidInFull: "Đã thanh toán đủ", remaining: "Số dư còn lại", thanks: "Cảm ơn quý khách đã thanh toán." },
+  hi: { title: "भुगतान रसीद", forInvoice: "इनवॉइस के लिए", date: "भुगतान तिथि", amount: "प्राप्त राशि", received: "प्राप्त", invoiceTotal: "इनवॉइस का कुल", paidInFull: "पूरा भुगतान हुआ", remaining: "बचा बैलेंस", thanks: "आपके भुगतान के लिए धन्यवाद।" }
 };
 
 function receiptView(doc, transactions, businessName, lang, locale) {
@@ -5769,7 +5949,16 @@ const PL_WORDS = {
   fr: { title: "COMPTE DE RÉSULTAT", income: "Entrées", refunds: "Remboursements", expenses: "Sorties", profit: "Bénéfice", loss: "Perte", margin: "Marge bénéficiaire", taxNote: "Les entrées incluent la taxe perçue, qui n'est pas un bénéfice.", basis: "Base de caisse : paiements et dépenses à leur date.", none: "Rien d'enregistré", other: "Tout le reste" },
   pt: { title: "DEMONSTRAÇÃO DE RESULTADOS", income: "Entradas", refunds: "Reembolsos", expenses: "Saídas", profit: "Lucro", loss: "Prejuízo", margin: "Margem de lucro", taxNote: "As entradas incluem o imposto cobrado, que não é lucro.", basis: "Base de caixa: pagamentos e despesas pela data.", none: "Nada registrado", other: "Todos os outros" },
   de: { title: "GEWINN UND VERLUST", income: "Einnahmen", refunds: "Erstattungen", expenses: "Ausgaben", profit: "Gewinn", loss: "Verlust", margin: "Gewinnmarge", taxNote: "Die Einnahmen enthalten eingezogene Steuer, die kein Gewinn ist.", basis: "Kassenbasis: Zahlungen und Ausgaben nach Datum.", none: "Nichts erfasst", other: "Alle anderen" },
-  zh: { title: "损益表", income: "收入", refunds: "退款", expenses: "支出", profit: "利润", loss: "亏损", margin: "利润率", taxNote: "收入包含已收取的税款,不属于利润。", basis: "现金制:按付款和支出的日期。", none: "没有记录", other: "其他" }
+  zh: { title: "损益表", income: "收入", refunds: "退款", expenses: "支出", profit: "利润", loss: "亏损", margin: "利润率", taxNote: "收入包含已收取的税款,不属于利润。", basis: "现金制:按付款和支出的日期。", none: "没有记录", other: "其他" },
+  ja: { title: "損益計算書", income: "入金", refunds: "返金", expenses: "出金", profit: "利益", loss: "損失", margin: "利益率", taxNote: "入金には徴収した税金が含まれており、それは利益ではありません。", basis: "現金主義：支払いと経費を日付で計上。", none: "記録なし", other: "その他すべて" },
+  ko: { title: "손익계산서", income: "들어온 돈", refunds: "환불", expenses: "나간 돈", profit: "이익", loss: "손실", margin: "이익률", taxNote: "들어온 돈에는 징수한 세금이 포함되며, 이는 이익이 아니에요.", basis: "현금주의: 결제와 경비를 날짜 기준으로 계산.", none: "기록 없음", other: "기타 전체" },
+  zh_Hant: { title: "損益表", income: "收入", refunds: "退款", expenses: "支出", profit: "利潤", loss: "虧損", margin: "利潤率", taxNote: "收入包含已收取的稅款，不屬於利潤。", basis: "現金制：按付款和支出的日期。", none: "沒有紀錄", other: "其他" },
+  it: { title: "CONTO ECONOMICO", income: "Entrate", refunds: "Rimborsi", expenses: "Uscite", profit: "Utile", loss: "Perdita", margin: "Margine di utile", taxNote: "Le entrate includono le imposte riscosse, che non sono utile.", basis: "Principio di cassa: pagamenti e spese per data.", none: "Nulla registrato", other: "Tutto il resto" },
+  pl: { title: "RACHUNEK ZYSKÓW I STRAT", income: "Wpływy", refunds: "Zwroty", expenses: "Wydatki", profit: "Zysk", loss: "Strata", margin: "Marża zysku", taxNote: "Wpływy obejmują pobrany podatek, który nie jest zyskiem.", basis: "Metoda kasowa: płatności i wydatki według daty.", none: "Brak zapisów", other: "Wszystkie pozostałe" },
+  tr: { title: "KÂR VE ZARAR", income: "Gelen para", refunds: "İadeler", expenses: "Giden para", profit: "Kâr", loss: "Zarar", margin: "Kâr marjı", taxNote: "Gelen para, topladığınız vergiyi içerir; bu kâr değildir.", basis: "Nakit esası: ödemeler ve giderler tarihlerine göre.", none: "Kayıt yok", other: "Diğer tümü" },
+  id: { title: "LABA RUGI", income: "Uang masuk", refunds: "Pengembalian dana", expenses: "Uang keluar", profit: "Laba", loss: "Rugi", margin: "Margin laba", taxNote: "Uang masuk termasuk pajak yang Anda pungut, yang bukan laba.", basis: "Basis kas: pembayaran dan pengeluaran menurut tanggalnya.", none: "Tidak ada catatan", other: "Lainnya" },
+  vi: { title: "LÃI VÀ LỖ", income: "Tiền vào", refunds: "Hoàn tiền", expenses: "Tiền ra", profit: "Lợi nhuận", loss: "Lỗ", margin: "Biên lợi nhuận", taxNote: "Tiền vào bao gồm thuế bạn đã thu, khoản này không phải lợi nhuận.", basis: "Cơ sở tiền mặt: các khoản thanh toán và chi phí theo ngày.", none: "Chưa ghi nhận gì", other: "Tất cả mục khác" },
+  hi: { title: "लाभ और हानि", income: "आने वाला पैसा", refunds: "रिफ़ंड", expenses: "जाने वाला पैसा", profit: "मुनाफ़ा", loss: "घाटा", margin: "मुनाफ़े का मार्जिन", taxNote: "आने वाले पैसे में आपका वसूला गया टैक्स शामिल है, जो मुनाफ़ा नहीं है।", basis: "नकद आधार: भुगतान और खर्च उनकी तारीख के अनुसार।", none: "कुछ दर्ज नहीं", other: "बाकी सब" }
 };
 
 function profitLossView(transactions, period, today, currency, businessName, lang, locale) {
@@ -5871,7 +6060,16 @@ const STATEMENT_WORDS = {
   fr: { statement: "RELEVÉ DE COMPTE", asOf: "Au", current: "Non échu", late: "jours de retard", over: "Plus de", allPaid: "Rien n'est dû. Merci.", invoiceNo: "FACTURE", amount: "MONTANT", balance: "SOLDE", otherCur: "Aussi ouvert en" },
   pt: { statement: "EXTRATO", asOf: "Em", current: "A vencer", late: "dias de atraso", over: "Mais de", allPaid: "Nada em aberto. Obrigado.", invoiceNo: "FATURA", amount: "VALOR", balance: "SALDO", otherCur: "Também em aberto em" },
   de: { statement: "KONTOAUSZUG", asOf: "Stand", current: "Nicht fällig", late: "Tage überfällig", over: "Über", allPaid: "Nichts offen. Danke.", invoiceNo: "RECHNUNG", amount: "BETRAG", balance: "OFFEN", otherCur: "Auch offen in" },
-  zh: { statement: "对账单", asOf: "截至", current: "未到期", late: "天逾期", over: "超过", allPaid: "没有未付款项。谢谢。", invoiceNo: "发票", amount: "金额", balance: "余额", otherCur: "另有未付款项:" }
+  zh: { statement: "对账单", asOf: "截至", current: "未到期", late: "天逾期", over: "超过", allPaid: "没有未付款项。谢谢。", invoiceNo: "发票", amount: "金额", balance: "余额", otherCur: "另有未付款项:" },
+  ja: { statement: "取引明細書", asOf: "基準日", current: "期日前", late: "日の延滞", over: "超過", allPaid: "未払いはありません。ありがとうございます。", invoiceNo: "請求書", amount: "金額", balance: "残高", otherCur: "他の通貨でも未払い：" },
+  ko: { statement: "거래 명세서", asOf: "기준일", current: "기한 전", late: "일 연체", over: "초과", allPaid: "미결제 항목이 없어요. 감사합니다.", invoiceNo: "청구서", amount: "금액", balance: "잔액", otherCur: "다른 통화로도 미결제:" },
+  zh_Hant: { statement: "對帳單", asOf: "截至", current: "未到期", late: "天逾期", over: "超過", allPaid: "沒有未付款項。謝謝。", invoiceNo: "發票", amount: "金額", balance: "餘額", otherCur: "另有未付款項：" },
+  it: { statement: "ESTRATTO CONTO", asOf: "Al", current: "Non scaduto", late: "giorni di ritardo", over: "Oltre", allPaid: "Nulla di aperto. Grazie.", invoiceNo: "FATTURA", amount: "IMPORTO", balance: "SALDO", otherCur: "Aperto anche in" },
+  pl: { statement: "ZESTAWIENIE", asOf: "Stan na", current: "Bieżące", late: "dni po terminie", over: "Ponad", allPaid: "Nic nie jest otwarte. Dziękujemy.", invoiceNo: "FAKTURA", amount: "KWOTA", balance: "SALDO", otherCur: "Otwarte także w" },
+  tr: { statement: "HESAP EKSTRESİ", asOf: "Tarih", current: "Vadesi gelmemiş", late: "gün gecikmiş", over: "En az", allPaid: "Açık bir şey yok. Teşekkürler.", invoiceNo: "FATURA", amount: "TUTAR", balance: "BAKİYE", otherCur: "Şu para birimlerinde de açık:" },
+  id: { statement: "LAPORAN TAGIHAN", asOf: "Per", current: "Belum jatuh tempo", late: "hari terlambat", over: "Lebih dari", allPaid: "Tidak ada yang terbuka. Terima kasih.", invoiceNo: "FAKTUR", amount: "JUMLAH", balance: "SALDO", otherCur: "Juga terbuka dalam" },
+  vi: { statement: "SAO KÊ", asOf: "Tính đến", current: "Chưa đến hạn", late: "ngày trễ hạn", over: "Trên", allPaid: "Không có khoản nào còn mở. Xin cảm ơn.", invoiceNo: "HÓA ĐƠN", amount: "SỐ TIỀN", balance: "SỐ DƯ", otherCur: "Còn mở bằng" },
+  hi: { statement: "स्टेटमेंट", asOf: "स्थिति:", current: "अभी देय नहीं", late: "दिन देरी", over: "कम से कम", allPaid: "कुछ भी बकाया नहीं है। धन्यवाद।", invoiceNo: "इनवॉइस", amount: "राशि", balance: "बैलेंस", otherCur: "इनमें भी बकाया:" }
 };
 
 function statementView(docs, name, today, businessName, lang, locale, currency) {
@@ -10463,6 +10661,8 @@ const SA = {
   SHELLS,
   languageForCountry,
   shippedLanguage,
+  regionFromDevice,
+  SHIPPED_LANGUAGES,
   featuresFor,
   shellsShareFeatures,
   featuresForAccount,
