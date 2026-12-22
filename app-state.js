@@ -3592,13 +3592,15 @@ function deskText(value, max) {
   return String(value == null ? "" : value).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 }
 
+// Room for years of bookings, bills, and stock: past this, a new row would be dropped without a word.
+const DESK_MAX = 2000;
 function cleanDeskList(list, kind) {
   const seen = {};
   return (Array.isArray(list) ? list : []).map((row) => cleanDeskRow(row, kind)).filter((row) => {
     if (!row || seen[row.id]) return false;
     seen[row.id] = true;
     return true;
-  }).slice(0, 200);
+  }).slice(0, DESK_MAX);
 }
 
 function cleanDesk(raw) {
@@ -3633,7 +3635,7 @@ function mergeDesk(a, b) {
     const map = {};
     x.forEach((item) => { map[item.id] = item; });
     y.forEach((item) => { if (!map[item.id] || preferRight) map[item.id] = item; });
-    return Object.keys(map).map((id) => map[id]).slice(0, 200);
+    return Object.keys(map).map((id) => map[id]).slice(0, DESK_MAX);
   };
   return cleanDesk({
     rules: pick(left.rules, right.rules),
@@ -3963,8 +3965,8 @@ function restoreBooks(text) {
     jobs: cleanJobs(raw.jobs),
     payPeople: cleanPayPeople(raw.payPeople),
     payRuns: cleanPayRuns(raw.payRuns),
-    timePunches: cleanTimePunches(raw.timePunches),
-    timeOff: cleanTimeOff(raw.timeOff),
+    timePunches: withoutPeople(cleanTimePunches(raw.timePunches), cleanDeleted(raw.deleted)),
+    timeOff: withoutPeople(cleanTimeOff(raw.timeOff), cleanDeleted(raw.deleted)),
     timeSettings: cleanTimeSettings(raw.timeSettings),
     paySettings: cleanPaySettings(raw.paySettings),
     notifyPrefs: cleanNotifyPrefs(raw.notifyPrefs),
@@ -4200,8 +4202,13 @@ function stripeDashboard(transactions, payouts, today, currency) {
 
 function hasBooksData(books) {
   if (!books) return false;
-  return ["docs", "business", "personal", "uploads"].some((key) => Array.isArray(books[key]) && books[key].length > 0)
-    || Boolean(books.businessName);
+  // Every kind of record counts. Leaving one out would let a sign-in replace it, or never upload it.
+  const full = (list) => Array.isArray(list) && list.length > 0;
+  if (["docs", "business", "personal", "uploads", "itinerary", "jobs", "payPeople", "payRuns", "timePunches", "timeOff"].some((key) => full(books[key]))) return true;
+  if (DESK_LISTS.some((key) => full((books.desk || {})[key]))) return true;
+  const planned = (b) => Boolean(b) && (full(b.goals) || full(b.items) || full(b.scores) || Object.keys(b.limits || {}).length > 0);
+  if (planned((books.budgets || {}).business) || planned((books.budgets || {}).personal)) return true;
+  return Boolean(books.businessName || (books.stripe && books.stripe.stripeKey));
 }
 
 function planSync(meta, server) {
@@ -4209,7 +4216,8 @@ function planSync(meta, server) {
   const s = server || { books: null, version: 0 };
   if (s.version === m.version) return m.dirty ? "push" : "none";
   if (!m.dirty) return "pull";
-  if (!hasBooksData(s.books)) return "push";
+  // An account whose records were all deleted still has to say so, or this device would bring them back.
+  if (!hasBooksData(s.books) && !Object.keys((s.books && s.books.deleted) || {}).length) return "push";
   return "merge";
 }
 
@@ -4255,6 +4263,28 @@ function withoutDeleted(list, deleted) {
   return (Array.isArray(list) ? list : []).filter((item) => !item || !Object.prototype.hasOwnProperty.call(deleted, item.id));
 }
 
+// The shifts and time off of a person who was deleted go with them.
+function withoutPeople(list, deleted) {
+  return list.filter((row) => !deleted[row.personId]);
+}
+
+// What the time clock still has to send, in parts the server takes whole (1,500 shifts and 500 requests each).
+function clockUploads(punches, off, since) {
+  const p = cleanTimePunches(punches).filter((row) => row.updated > since);
+  const o = cleanTimeOff(off).filter((row) => row.updated > since);
+  const parts = [];
+  for (let i = 0; i === 0 || i * 1500 < p.length || i * 500 < o.length; i++) {
+    parts.push({ punches: p.slice(i * 1500, (i + 1) * 1500), off: o.slice(i * 500, (i + 1) * 500) });
+  }
+  return parts;
+}
+
+// The newest deletions of one kind ("punch", "off", "person"), for the server to delete too.
+function deletedOf(deleted, kind) {
+  const d = cleanDeleted(deleted);
+  return Object.keys(d).filter((id) => id.indexOf(kind + "-") === 0).slice(0, 2000);
+}
+
 function mergeBooks(local, server) {
   const mine = restoreBooks(JSON.stringify(local || emptyBooks()));
   const theirs = restoreBooks(JSON.stringify(server || emptyBooks()));
@@ -4278,10 +4308,10 @@ function mergeBooks(local, server) {
     jobs: withoutDeleted(mergeJobs(mine.jobs, theirs.jobs), deleted),
     payPeople: withoutDeleted(mergePayPeople(mine.payPeople, theirs.payPeople), deleted),
     payRuns: withoutDeleted(cleanPayRuns(unionById(mine.payRuns, theirs.payRuns)), deleted),
-    timePunches: withoutDeleted(mergeTimePunches(mine.timePunches, theirs.timePunches), deleted),
-    timeOff: withoutDeleted(mergeTimeOff(mine.timeOff, theirs.timeOff), deleted),
+    timePunches: withoutPeople(withoutDeleted(mergeTimePunches(mine.timePunches, theirs.timePunches), deleted), deleted),
+    timeOff: withoutPeople(withoutDeleted(mergeTimeOff(mine.timeOff, theirs.timeOff), deleted), deleted),
     timeSettings: cleanTimeSettings((theirs.timeSettings && theirs.timeSettings.updated > ((mine.timeSettings && mine.timeSettings.updated) || 0)) ? theirs.timeSettings : mine.timeSettings),
-    paySettings: cleanPaySettings(Object.assign({}, mine.paySettings, { filed: Object.assign({}, theirs.paySettings && theirs.paySettings.filed, mine.paySettings && mine.paySettings.filed) })),
+    paySettings: cleanPaySettings(Object.assign({}, theirs.paySettings.updated > mine.paySettings.updated ? theirs.paySettings : mine.paySettings, { filed: Object.assign({}, theirs.paySettings && theirs.paySettings.filed, mine.paySettings && mine.paySettings.filed) })),
     // The newer choice wins, whichever device made it.
     notifyPrefs: cleanNotifyPrefs((theirs.notifyPrefs && theirs.notifyPrefs.updated > ((mine.notifyPrefs && mine.notifyPrefs.updated) || 0)) ? theirs.notifyPrefs : mine.notifyPrefs),
     stripe: mergeStripe(mine.stripe, theirs.stripe),
@@ -7377,7 +7407,9 @@ function cleanPaySettings(raw) {
   return { sutaBps: bpsOf(s.sutaBps, 2000), sutaBaseMinor: centsOf(s.sutaBaseMinor, 1e9) || 700000, depositor: s.depositor === "semiweekly" ? "semiweekly" : "monthly",
     country: /^[A-Z]{2}$/.test(String(s.country || "")) ? s.country : "US", employerSocialBps: bpsOf(s.employerSocialBps, 6000), filed: cleanFiled(s.filed),
     // Whether a new pay run fills hourly employees' hours from the time clock by default; a person can override this.
-    autoHours: s.autoHours === true };
+    autoHours: s.autoHours === true,
+    // When a person last saved these, so the newer choice wins when two devices meet.
+    updated: Number.isSafeInteger(s.updated) && s.updated > 0 ? s.updated : 0 };
 }
 
 // "manual" (the employer types the hours) or "clock" (a pay run fills them from the time clock):
@@ -9016,7 +9048,7 @@ function cleanItinerary(raw) {
       return true;
     })
     .sort((a, b) => (a.startDate < b.startDate ? -1 : a.startDate > b.startDate ? 1 : 0))
-    .slice(0, 500);
+    .slice(-500);
 }
 
 function mergeItinerary(mine, theirs) {
@@ -9286,7 +9318,7 @@ function cleanJobs(raw) {
     if (!j || seen[j.id]) return false;
     seen[j.id] = true;
     return true;
-  }).slice(0, 500);
+  }).slice(0, 2000);
 }
 
 function mergeJobs(mine, theirs) {
@@ -10675,6 +10707,8 @@ const SA = {
   serializeBooks,
   restoreBooks,
   hasBooksData,
+  clockUploads,
+  deletedOf,
   uniqueId,
   otsuThreshold,
   findDocumentQuad,

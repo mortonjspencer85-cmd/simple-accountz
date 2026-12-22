@@ -5573,7 +5573,7 @@
   let payConfigLoad = null;
   function fetchPayConfig() {
     if (!payConfigLoad) {
-      payConfigLoad = fetch(HELPERS_URL + "pay/config", { signal: AbortSignal.timeout(8000) }).then((r) => r.json()).then((c) => { payConfig = c || {}; return payConfig; })
+      payConfigLoad = fetch(HELPERS_URL + "pay/config", { signal: AbortSignal.timeout(8000) }).then((r) => { if (!r.ok) throw new Error("pay/config " + r.status); return r.json(); }).then((c) => { payConfig = c || {}; return payConfig; })
         .catch(() => { payConfigLoad = null; return payConfig || {}; });
     }
     return payConfigLoad;
@@ -6734,7 +6734,7 @@
     if (!rate.ok || !base.ok) { showPull("Use numbers only for the unemployment rate and wage base."); return; }
     const employerSocial = payHundredths("pay-employer-social");
     if (!employerSocial.ok) { showPull("Use numbers only for the contribution rate."); return; }
-    paySettings = SA.cleanPaySettings({ sutaBps: rate.value, sutaBaseMinor: base.value || 700000, depositor: paySettings.depositor, employerSocialBps: employerSocial.value, country: paySettings.country, filed: paySettings.filed, autoHours: document.getElementById("pay-auto-hours").checked });
+    paySettings = SA.cleanPaySettings({ sutaBps: rate.value, sutaBaseMinor: base.value || 700000, depositor: paySettings.depositor, employerSocialBps: employerSocial.value, country: paySettings.country, filed: paySettings.filed, autoHours: document.getElementById("pay-auto-hours").checked, updated: Date.now() });
     saveBooks();
     renderPayroll();
     showPull("Payroll settings saved.");
@@ -7245,6 +7245,7 @@
   let empOffline = false;
   let clockSince = 0;
   let clockPushed = 0;
+  let clockFor = "";
   let clockDevices = {};
   let clockBusy = false;
   let clkInviteLink = "";
@@ -7252,7 +7253,7 @@
     const saved = JSON.parse(localStorage.getItem(EMP_KEY) || "null");
     employeeMode = !!(saved && typeof saved.token === "string");
     const marks = JSON.parse(localStorage.getItem("sa-clock-sync") || "null");
-    if (marks) { clockSince = Number(marks.since) || 0; clockPushed = Number(marks.pushed) || 0; }
+    if (marks) { clockSince = Number(marks.since) || 0; clockPushed = Number(marks.pushed) || 0; clockFor = String(marks.who || ""); }
   } catch (error) {}
   const empSaved = () => { try { const v = JSON.parse(localStorage.getItem(EMP_KEY) || "null"); return v && typeof v.token === "string" ? v : null; } catch (error) { return null; } };
   const clockOnline = () => !!CLOCK_URL && LIVE && !!sync.signedIn && !!sync.email;
@@ -7281,7 +7282,7 @@
     clkText("emp-join-note", "Joining...");
     const r = await fetch(CLOCK_URL + "clock/join", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }), signal: AbortSignal.timeout(20000) })
       .then(async (res) => ({ status: res.status, body: await res.json().catch(() => null) })).catch(() => ({ status: 0, body: null }));
-    if (r.status !== 200 || !r.body || !r.body.token) { clkText("emp-join-note", r.status === 0 ? "No connection. Try again." : "That code is not right, or it has expired. Ask your employer for a new one."); return; }
+    if (r.status !== 200 || !r.body || !r.body.token) { clkText("emp-join-note", r.status === 0 ? "No connection. Try again." : (r.status === 400 || r.status === 403) ? "That code is not right, or it has expired. Ask your employer for a new one." : SERVER_DOWN); return; }
     try { localStorage.setItem(EMP_KEY, JSON.stringify({ token: r.body.token, employer: r.body.employerName || "", at: Date.now() })); } catch (error) { clkText("emp-join-note", "This browser cannot keep the sign-in. Allow site storage and try again."); return; }
     employeeMode = true;
     document.getElementById("emp-code").value = "";
@@ -7379,6 +7380,7 @@
     }
   }
 
+  const SERVER_DOWN = "The server can't be reached right now. Try again in a few minutes.";
   const EMP_ERRORS = { already_in: "You are already clocked in.", not_in: "You are not clocked in.", on_lunch: "You are already on lunch.", not_on_lunch: "You are not on lunch.", not_allowed: "Your employer has not turned that on for you.",
     off: "The time clock is turned off.", was_stale: "Your last shift was left open, so it was closed for you. Tell your employer, then clock in.", bad_day: "This device's date looks wrong." };
 
@@ -7445,21 +7447,30 @@
       const key = await helperKey();
       const s = clkSettings();
       const started = Date.now();
-      const gone = Object.keys(deletedIds).filter((k) => /^punch-/.test(k)).slice(-500);
-      const res = await fetch(CLOCK_URL + "clock/employer/sync", {
-        method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(30000),
-        body: JSON.stringify({ email: sync.email, key, since: clockSince, name: businessName, settings: s, sites: s.sites, staff: SA.clockRoster(payPeople, payRuns, SA.LEDGER_TODAY, businessCurrency),
-          punches: SA.cleanTimePunches(timePunches).filter((p) => p.updated > clockPushed).slice(0, 1500), off: SA.cleanTimeOff(timeOff).filter((o) => o.updated > clockPushed).slice(0, 500), gone })
-      });
-      if (!res.ok) return false;
-      const body = await res.json();
+      // Where the last sync got to is only true for the account that made it.
+      if (clockFor !== sync.email) { clockSince = 0; clockPushed = 0; clockFor = sync.email; }
+      const gone = SA.deletedOf(deletedIds, "punch");
+      const goneOff = SA.deletedOf(deletedIds, "off");
+      const gonePeople = SA.deletedOf(deletedIds, "person");
+      let body = null;
+      // Everything not sent yet goes, in as many parts as it takes; the marks only move once all of it arrived.
+      for (const part of SA.clockUploads(timePunches, timeOff, clockPushed)) {
+        const res = await fetch(CLOCK_URL + "clock/employer/sync", {
+          method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(30000),
+          body: JSON.stringify({ email: sync.email, key, since: clockSince, name: businessName, settings: s, sites: s.sites, staff: SA.clockRoster(payPeople, payRuns, SA.LEDGER_TODAY, businessCurrency),
+            punches: part.punches, off: part.off, gone, goneOff, gonePeople })
+        });
+        if (!res.ok) return false;
+        body = await res.json();
+      }
+      const kept = (row) => !deletedIds[row.id] && !deletedIds[row.personId];
       const before = JSON.stringify([timePunches.length, timeOff.length]) + SA.cleanTimePunches(timePunches).reduce((a, p) => a + p.updated, 0);
-      timePunches = SA.mergeTimePunches(timePunches, body.punches);
-      timeOff = SA.mergeTimeOff(timeOff, body.off);
+      timePunches = SA.mergeTimePunches(timePunches, body.punches).filter(kept);
+      timeOff = SA.mergeTimeOff(timeOff, body.off).filter(kept);
       clockDevices = body.devices || {};
       clockSince = Math.max(0, Number(body.now) - 60000) || clockSince;
       clockPushed = started;
-      try { localStorage.setItem("sa-clock-sync", JSON.stringify({ since: clockSince, pushed: clockPushed })); } catch (error) {}
+      try { localStorage.setItem("sa-clock-sync", JSON.stringify({ since: clockSince, pushed: clockPushed, who: clockFor })); } catch (error) {}
       const after = JSON.stringify([timePunches.length, timeOff.length]) + SA.cleanTimePunches(timePunches).reduce((a, p) => a + p.updated, 0);
       if (before !== after) saveBooks();
       return before !== after;
@@ -7768,7 +7779,11 @@
     if (!window.confirm(ask)) return;
     const result = SA.removePayPerson(payPeople, payRuns, p.id);
     payPeople = result.people;
-    if (result.gone) tombstone(p.id);
+    if (result.gone) {
+      tombstone(p.id);
+      timePunches = timePunches.filter((row) => row.personId !== p.id);
+      timeOff = timeOff.filter((row) => row.personId !== p.id);
+    }
     saveBooks();
     renderPayroll();
     show("payroll");
@@ -14213,7 +14228,7 @@
   function loadStripeConfig() {
     if (!LIVE) return Promise.resolve();
     return fetch(HELPERS_URL + "stripe/config", { signal: AbortSignal.timeout(8000) })
-      .then((r) => r.json()).then((c) => { stripeConfig = c || {}; renderStripe(); }).catch(() => { renderStripe(); });
+      .then((r) => { if (!r.ok) throw new Error("stripe/config " + r.status); return r.json(); }).then((c) => { stripeConfig = c || {}; renderStripe(); }).catch(() => { renderStripe(); });
   }
 
   function stripeAsk(path, extra) {
@@ -14602,7 +14617,8 @@
 
   function authError(result) {
     if (!result || result.status === 0) return "Can't reach the server. Check your connection and try again.";
-    return (result.body && AUTH_ERRORS[result.body.error]) || "Something went wrong. Please try again.";
+    // No answer of ours in it: the server itself is away (its host answers 404 or 5xx in its place).
+    return (result.body && AUTH_ERRORS[result.body.error]) || (result.status === 404 || result.status >= 500 ? SERVER_DOWN : "Something went wrong. Please try again.");
   }
 
   function setMsg(id, text, good) {
@@ -14741,7 +14757,7 @@
       if (sync.signedIn) { setTimeout(() => showPull("This device is already signed in."), 0); return; }
       call("POST", "/api/qr/redeem", { token: qr[1] }).then((result) => {
         if (result.status === 200 && result.body) finishSignIn(result.body, "Signed in with the QR code.");
-        else showPull("That sign-in code has expired. Show a new one on your other device.");
+        else showPull(result.status === 0 || result.status === 404 || result.status >= 500 ? authError(result) : "That sign-in code has expired. Show a new one on your other device.");
       });
       return;
     }
@@ -14817,6 +14833,17 @@
     setAcctView("confirm");
   }
 
+  let stripeNote = "";
+  async function leaveStripe(note) {
+    if (!note) return false;
+    for (let tries = 0; tries < 3; tries++) {
+      const got = await fetch(HELPERS_URL + "stripe/left", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note }), signal: AbortSignal.timeout(15000) }).catch(() => null);
+      if (got && got.ok) return true;
+      await new Promise((done) => setTimeout(done, 1500));
+    }
+    return false;
+  }
+
   async function submitConfirm() {
     const password = el("cf-pass").value;
     const code = el("cf-code").value.trim();
@@ -14826,12 +14853,16 @@
     if (confirmAction === "change") result = await call("POST", "/api/password/change", { password, newPassword: el("cf-new").value, code });
     if (confirmAction === "totp-setup") result = await call("POST", "/api/totp/setup", { password });
     if (confirmAction === "totp-off") result = await call("POST", "/api/totp/disable", { password, code });
-    // Deleting the account also takes Simple Accountz off the person's own Stripe, while that can still be asked.
-    if (confirmAction === "delete" && stripeState.connected) {
-      await stripeAsk("disconnect");
-      stripeState = SA.cleanStripe({ updated: Date.now() });
+    if (confirmAction === "delete") {
+      // The person's own Stripe is let go only once the account is gone, so a wrong password changes
+      // nothing. The note says whose it was; it has to be asked for while the account still exists.
+      stripeNote = "";
+      if (stripeState.connected) {
+        const got = await stripeAsk("leaving");
+        if (got.status === 200 && got.body) stripeNote = String(got.body.note || "");
+      }
+      result = await call("POST", "/api/account/delete", { password, code });
     }
-    if (confirmAction === "delete") result = await call("POST", "/api/account/delete", { password, code });
     setBusy("cf-go", false);
     if (!result || result.status !== 200) {
       if (result && result.status === 401 && result.body && result.body.error === "signed_out") { signedOutByServer(); renderAccount(); return; }
@@ -14847,10 +14878,13 @@
       return;
     }
     if (confirmAction === "delete") {
+      const letGo = !stripeState.connected || await leaveStripe(stripeNote);
+      stripeState = SA.cleanStripe({ payouts: stripeState.payouts, updated: Date.now() });
       sync = blankSync();
       saveSync();
+      saveBooks();
       setAcctView("signin");
-      showPull("Your account and its cloud copy were deleted.");
+      showPull(letGo ? "Your account and its cloud copy were deleted." : "Your account was deleted, but Stripe could not be reached. Remove Simple Accountz in your Stripe settings to finish.");
       return;
     }
     applyProfile(result.body);
@@ -16004,7 +16038,7 @@
       ? "Erase the books saved on this device? Your account keeps its copy, and it will download again. To remove everything, delete your account in Account and sync."
       : "Erase every invoice, expense, and file saved on this device? This cannot be undone.";
     if (!window.confirm(question)) return;
-    try { localStorage.removeItem(SA.BOOKS_KEY); } catch (error) {}
+    try { localStorage.removeItem(SA.BOOKS_KEY); localStorage.removeItem("sa-clock-sync"); } catch (error) {}
     if (sync.signedIn) {
       // Forget the last synced version so the next sync downloads the account copy again.
       sync.version = 0;
