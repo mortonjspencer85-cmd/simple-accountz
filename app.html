@@ -1020,7 +1020,8 @@
   .print-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
   .home-cal .textlink { margin-top: 8px; }
   .cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-  .cal-head h3 { margin: 0; font-size: 22px; font-weight: 900; letter-spacing: -0.02em; text-transform: capitalize; }
+  .cal-head h3 { margin: 0; font-size: 22px; font-weight: 900; letter-spacing: -0.02em; }
+  .cal-head h3::first-letter { text-transform: uppercase; }
   /* minmax(0, 1fr): every day column stays the same width; a long event name is cut off with "…" instead of widening its column. */
   .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
   .cal-grid button.day { min-width: 0; overflow: hidden; }
@@ -2407,6 +2408,7 @@
         <div class="field"><label>Job (optional)</label><select id="mile-job"></select></div>
         <div class="field"><label>Date</label><input id="mile-date" type="date" onchange="mileDateChanged()"></div>
         <p class="note" id="mile-math"></p>
+        <div class="card" id="mile-catchup" hidden><h3>The mileage rate went up</h3><p id="mile-catchup-text"></p><button class="pill-outline small" type="button" onclick="catchUpMileage()">Update these drives</button></div>
         <div class="section-label">Recent drives</div>
         <button class="pill-outline small" type="button" onclick="openDrivesMap()" style="margin:4px 0 10px">See every drive on a map</button>
         <div id="drive-list"></div>
@@ -7889,7 +7891,7 @@
   function previewPayRun() {
     const got = payRunEntries();
     const date = payVal("pr-date") || SA.LEDGER_TODAY;
-    const run = SA.createPayRun(payPeople, payRuns, { payDate: date, periodStart: payVal("pr-start"), periodEnd: payVal("pr-end"), entries: got.entries }, businessCurrency, paySettingsNow());
+    const run = SA.createPayRun(payPeople, payRuns, { payDate: date, periodStart: payVal("pr-start"), periodEnd: payVal("pr-end"), entries: got.entries, overtimeBps: clkSettings().overtimeBps }, businessCurrency, paySettingsNow());
     document.querySelectorAll("#pr-people [data-person]").forEach((box) => {
       const line = run.ok ? run.run.lines.find((l) => l.personId === box.dataset.person) : null;
       box.querySelector("[data-sum]").textContent = line
@@ -7910,7 +7912,7 @@
   function recordPayRun() {
     const got = payRunEntries();
     if (got.bad) { showPull("Use numbers only, like 38.5 or 250.00."); return; }
-    const made = SA.createPayRun(payPeople, payRuns, { payDate: payVal("pr-date"), periodStart: payVal("pr-start"), periodEnd: payVal("pr-end"), entries: got.entries }, businessCurrency, paySettingsNow());
+    const made = SA.createPayRun(payPeople, payRuns, { payDate: payVal("pr-date"), periodStart: payVal("pr-start"), periodEnd: payVal("pr-end"), entries: got.entries, overtimeBps: clkSettings().overtimeBps }, businessCurrency, paySettingsNow());
     if (!made.ok) { showPull(made.error === "date" ? "Choose the pay date." : made.error === "negative" ? "Deductions are more than the pay for " + made.names.join(", ") + "." : "Enter hours or an amount for at least one person."); return; }
     payRuns = made.runs;
     const added = SA.payRunTransactions(made.run);
@@ -8618,6 +8620,15 @@
       try { i18nPatterns.push({ re: new RegExp("^" + src + "$"), names, out: trP[i], weight: template.replace(/\{\d\}/g, "").length, bare: /^(\{1\} [A-Za-z ]+|[A-Za-z ]+ \{1\})$/.test(template) }); } catch (error) { /* a broken pattern is skipped */ }
     });
     i18nPatterns.sort((a, b) => b.weight - a.weight);
+    // The browser's own question boxes are not part of the page, so their words are swapped on the way in.
+    ["confirm", "prompt", "alert"].forEach((kind) => {
+      const plain = window[kind];
+      if (typeof plain !== "function") return;
+      window[kind] = (text, value) => {
+        const said = i18nSwap(String(text == null ? "" : text)) || text;
+        return kind === "prompt" ? plain.call(window, said, value) : plain.call(window, said);
+      };
+    });
     // Month names and short dates drawn before the language arrived are drawn again in it.
     try { renderAll(); } catch (error) { /* the words below are still translated */ }
     i18nTree(document.body);
@@ -9409,7 +9420,7 @@
     const status = SA.budgetStatus(transactions, budgetNow(), SA.LEDGER_TODAY, businessCurrency, accountKind);
     const money = (minor) => SA.formatMoney(minor, businessCurrency);
     el2("bg-title").textContent = accountKind === "personal" ? "Budget" : "Business budget";
-    el2("bg-kicker").textContent = new Date(SA.LEDGER_TODAY + "T00:00:00").toLocaleString([], { month: "long", year: "numeric" }) + " · day " + status.day + " of " + status.days;
+    el2("bg-kicker").textContent = new Date(SA.LEDGER_TODAY + "T00:00:00").toLocaleDateString(appLocale(), { month: "long", year: "numeric" }) + " · day " + status.day + " of " + status.days;
     if (status.hasBudget) {
       el2("bg-amount").textContent = money(Math.max(0, status.totalLimit - status.budgetedSpent)) + " left";
       const pct = Math.min(100, Math.round(status.budgetedSpent / status.totalLimit * 100));
@@ -13759,6 +13770,16 @@
     return !!(id && ids.indexOf(id) !== -1);
   }
 
+  // A check whose answer never arrived: the server has moved past those lines, so the next check rereads them.
+  const BANK_REDO_KEY = "simpleaccountz.bankredo.v1";
+  function bankRedo(on) {
+    try {
+      if (on === undefined) return localStorage.getItem(BANK_REDO_KEY) === "1";
+      if (on) localStorage.setItem(BANK_REDO_KEY, "1"); else localStorage.removeItem(BANK_REDO_KEY);
+    } catch (error) { /* a private window keeps nothing */ }
+    return !!on;
+  }
+
   function safeReturn() {
     try {
       const url = new URL(location.href);
@@ -13876,12 +13897,14 @@
     if (!bankState.loaded) await loadBanks();
     if (!bankState.configured || !bankState.items.length) return false;
     if (manual) setBankState("Checking for new activity…");
-    const got = await call("POST", "/api/bank/sync", full ? { a: 1 } : {});
+    const all = full || bankRedo();
+    const got = await call("POST", "/api/bank/sync", all ? { a: 1 } : {});
+    if (got.status === 0 && navigator.onLine !== false) bankRedo(true);
     if (got.status === 401) { signedOutByServer(); renderAccount(); return false; }
     if (got.status !== 200 || !got.body) { setBankState("Could not reach your bank just now."); return false; }
     if (got.body.items) bankState.items = got.body.items;
     const added = window.SA_BANK_EVENTS(got.body.events || []);
-    if (full && got.body.f) (bankState.items || []).forEach((item) => bankFullDone(item.itemId, true));
+    if (all && got.body.f) { bankRedo(false); (bankState.items || []).forEach((item) => bankFullDone(item.itemId, true)); }
     renderBankLinks();
     try { renderBalances(); } catch (error) {}
     try { renderHome(); } catch (error) {}
@@ -16824,7 +16847,7 @@
 
   // The rate for a drive: the person's own if they typed one, otherwise the official rate for the
   // drive's date. A remembered rate that was an official one gives way to the rate for this date, so
-  // 70 cents from 2025 becomes 72.5 cents for a 2026 drive.
+  // 72.5 cents from early 2026 becomes 76 cents for a drive from July 1, 2026.
   function mileRateText(date) {
     let saved = "";
     try { saved = localStorage.getItem(MILE_RATE_KEY) || ""; } catch (error) {}
@@ -18152,7 +18175,31 @@
     });
   }
 
+  // Drives saved at a rate the IRS has since raised for their date: one tap puts them right.
+  function renderMileCatchUp() {
+    const card = document.getElementById("mile-catchup");
+    if (!card) return;
+    const due = SA.mileRateCatchUp(transactions, countryCode);
+    card.hidden = !due.count;
+    if (!due.count) return;
+    const more = SA.formatMoney(due.addMinor, "USD");
+    document.getElementById("mile-catchup-text").textContent = due.count === 1
+      ? "1 drive was saved at the earlier rate. Updating it adds " + more + " to your mileage expenses."
+      : due.count + " drives were saved at the earlier rate. Updating them adds " + more + " to your mileage expenses.";
+  }
+
+  function catchUpMileage() {
+    const due = SA.mileRateCatchUp(transactions, countryCode);
+    if (!due.count) { renderMileCatchUp(); return; }
+    transactions = due.transactions;
+    saveBooks();
+    renderAll();
+    renderDriveList();
+    showPull("Drives updated to the new rate.");
+  }
+
   function renderDriveList() {
+    renderMileCatchUp();
     const list = document.getElementById("drive-list");
     if (!list) return;
     list.innerHTML = "";

@@ -1786,13 +1786,14 @@ const MILE_COUNTRIES = ["US", "PR", "GU", "VI", "AS", "MP", "UM", "GB", "LR", "M
 // starting value the person can change: the IRS rate in the US and its territories, HMRC's 45p a
 // mile in the UK, and 0.30 euro a km in Germany. Elsewhere it is left for the person's own rate.
 // Official standard mileage rates, by the date each starts: per mile in the US and UK, per km in Germany.
-// US: IRS, 70 cents for 2025 and 72.5 cents from January 1, 2026 (Notice 2026-10). The US territories use
+// US: IRS, 70 cents for 2025, 72.5 cents from January 1, 2026 (Notice 2026-10), and 76 cents from July 1,
+// 2026 (Announcement 2026-11). A new year keeps the last rate until the IRS sets one. The US territories use
 // the same rate. UK: HMRC approved mileage allowance for cars and vans, 45p a mile for the first 10,000
 // business miles in a tax year (April 6 to April 5) and 25p after; the first 10,000 rose to 55p from
 // April 6, 2026 (announced May 21, 2026, backdated). Germany: 0.30 euro per km for business trips in
 // your own car. Nowhere else has one official rate, so nothing is guessed there.
 const MILE_RATE_TABLE = {
-  US: [["2025-01-01", "0.70"], ["2026-01-01", "0.725"]],
+  US: [["2023-01-01", "0.655"], ["2024-01-01", "0.67"], ["2025-01-01", "0.70"], ["2026-01-01", "0.725"], ["2026-07-01", "0.76"]],
   GB: [["2011-04-06", "0.45"], ["2026-04-06", "0.55"]],
   DE: [["2014-01-01", "0.30"]]
 };
@@ -1815,6 +1816,33 @@ function isOfficialMileRate(country, rate, mark) {
   if (!table || !got.ok || !got.value) return false;
   return table.some((r) => parseDecimalToScale(r[1], 3).value === got.value)
     || (country === "GB" && parseDecimalToScale(UK_MILE_TIER.rate, 3).value === got.value);
+}
+
+// US drives saved at the rate that had just ended, because the IRS raised it for their date (as it did on
+// July 1, 2026). Says how many, how much they are short, and gives the books with them put right. A drive
+// at the person's own rate, or one someone was paid back for, is never touched.
+function mileRateCatchUp(transactions, country) {
+  const list = Array.isArray(transactions) ? transactions : [];
+  const table = (MILE_RATE_SAME[country] || country) === "US" ? MILE_RATE_TABLE.US : [];
+  const rates = table.map((r) => parseDecimalToScale(r[1], 3).value);
+  let count = 0;
+  let addMinor = 0;
+  const next = list.map((tx) => {
+    const m = tx && tx.kind === "out" && tx.currency === "USD" && !tx.reimburse && tx.mileage;
+    if (!m || m.unit === "km" || m.parts || !isIso(tx.date)) return tx;
+    const at = table.filter((r) => r[0] <= tx.date).length - 1;
+    if (at < 1 || rates[at] <= rates[at - 1] || (m.rateTenths || m.rateMinor * 10) !== rates[at - 1]) return tx;
+    const price = (rateTenths) => mileageExpense({ milesHundredths: m.milesHundredths, rateTenths, date: tx.date, currency: "USD" });
+    const was = price(rates[at - 1]);
+    const now = price(rates[at]);
+    if (!was.ok || !now.ok || was.expense.amountMinor !== tx.amountMinor || now.expense.amountMinor <= tx.amountMinor) return tx;
+    count += 1;
+    addMinor += now.expense.amountMinor - tx.amountMinor;
+    const mileage = Object.assign({}, m, { rateMinor: now.expense.mileage.rateMinor });
+    if (now.expense.mileage.rateTenths) mileage.rateTenths = now.expense.mileage.rateTenths; else delete mileage.rateTenths;
+    return Object.assign({}, tx, { amountMinor: now.expense.amountMinor, mileage });
+  });
+  return { count, addMinor, transactions: count ? next : list };
 }
 
 // The UK tax year a date falls in starts on April 6.
@@ -6418,6 +6446,8 @@ Object.keys(COUNTRY_CURRENCY).forEach((country) => {
 // pair is [goods, services] where they differ. Rates change: the editor always lets the person
 // type their own, and says which rate it used.
 const TAX_RATES_ASOF = "2026";
+// Changes already made law, with the day each starts: Albania goes from 20% to 21% on January 1, 2027.
+const TAX_RATE_CHANGES = { AL: ["2027-01-01", 2100] };
 const TAX_RATES = {
   AT: 2000, BE: 2100, BG: 2000, HR: 2500, CY: 1900, CZ: 2100, DK: 2500, EE: 2400, FI: 2550, FR: 2000, DE: 1900,
   GR: 2400, HU: 2700, IE: 2300, IT: 2200, LV: 2100, LT: 2100, LU: 1700, MT: 1800, NL: 2100, PL: 2300, PT: 2300,
@@ -6503,11 +6533,13 @@ function taxRateRule(settings) {
     const milli = taxes.reduce((sum, t) => sum + taxMilli(t), 0);
     return { bps: milli / 10, taxes, known: true, label: CA_PROVINCE_NAMES[pr] + " " + taxes.map((t) => t.name + " " + taxPercentText(taxMilli(t) / 10)).join(" + "), note: "Federal and provincial tax on " + (kind === "goods" ? "goods" : "services") + " in " + CA_PROVINCE_NAMES[pr] + ", shown separately on the invoice." };
   }
-  const rate = TAX_RATES[country];
+  const change = TAX_RATE_CHANGES[country];
+  const changed = Boolean(change) && (isIso(s.date) ? s.date : todayIso()) >= change[0];
+  const rate = changed ? change[1] : TAX_RATES[country];
   if (rate == null) return { bps: 0, known: false, label: "Enter your rate", note: "Type your " + name + " rate; Simple Accountz does not have one on file for this country." };
   const bps = Array.isArray(rate) ? rate[kind === "goods" ? 0 : 1] : rate;
   if (!bps) return { bps: 0, known: true, label: "No " + name, note: "There is no " + name + " to add here." };
-  return { bps, known: true, label: name + " " + taxPercentText(bps), note: "The standard " + name + " rate (" + TAX_RATES_ASOF + "). Reduced rates apply to some items; type yours if so." };
+  return { bps, known: true, label: name + " " + taxPercentText(bps), note: "The standard " + name + " rate (" + (changed ? change[0].slice(0, 4) : TAX_RATES_ASOF) + "). Reduced rates apply to some items; type yours if so." };
 }
 
 function defaultTaxName(country) {
@@ -6678,9 +6710,11 @@ function checkDetails(body) {
     name: text(b.name, 100), street: text(b.street, 120), city: text(b.city, 60),
     state: text(b.state, 2).toUpperCase(), zip: text(b.zip, 10), phone: String(b.phone || "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "")
   };
-  if (!/^[A-Za-z][A-Za-z .'-]{1,99}$/.test(d.name) || d.name.split(" ").length < 2) return { ok: false, field: "name" };
-  if (!/^\d+[A-Za-z]?\s+\S/.test(d.street)) return { ok: false, field: "street" };
-  if (!/^[A-Za-z][A-Za-z .'-]+$/.test(d.city)) return { ok: false, field: "city" };
+  // Letters of any alphabet: José and Zoë are names too. Street numbers can carry a dash or a grid letter
+  // (34-18 Northern Blvd in Queens, W156N8480 Pilgrim Rd in Wisconsin).
+  if (!/^\p{L}[\p{L}\p{M} .'\u2019-]{1,99}$/u.test(d.name) || d.name.split(" ").length < 2) return { ok: false, field: "name" };
+  if (!/^[NSEW]?\d[\w/-]*\s+\S/i.test(d.street)) return { ok: false, field: "street" };
+  if (!/^\p{L}[\p{L}\p{M} .'\u2019-]+$/u.test(d.city)) return { ok: false, field: "city" };
   if (US_STATE_CODES.indexOf(d.state) === -1) return { ok: false, field: "state" };
   if (!/^\d{5}(-\d{4})?$/.test(d.zip)) return { ok: false, field: "zip" };
   if (!/^[2-9]\d{9}$/.test(d.phone)) return { ok: false, field: "phone" };
@@ -7189,6 +7223,20 @@ const PAYROLL_RULES = {
       married: [[2480000, 1000], [10080000, 1200], [21140000, 2200], [40355000, 2400], [51245000, 3200], [76870000, 3500], [Infinity, 3700]],
       head: [[1770000, 1000], [6745000, 1200], [10570000, 2200], [20175000, 2400], [25620000, 3200], [64060000, 3500], [Infinity, 3700]]
     }
+  },
+  // 2027: IRS Rev. Proc. 2026-35 (brackets, standard deduction, and the $2,100 line for a 1099) and the
+  // Social Security Administration's October 14, 2026 notice ($192,300).
+  2027: {
+    ssBps: 620, ssBaseMinor: 19230000,
+    medicareBps: 145, addlMedicareBps: 90, addlMedicareOverMinor: 20000000,
+    futaBps: 60, futaBaseMinor: 700000,
+    contractorFormMinor: 210000,
+    standard: { single: 1660000, married: 3320000, head: 2492500 },
+    brackets: {
+      single: [[1280000, 1000], [5202500, 1200], [10912500, 2200], [20832500, 2400], [26455000, 3200], [66137500, 3500], [Infinity, 3700]],
+      married: [[2560000, 1000], [10405000, 1200], [21825000, 2200], [41665000, 2400], [52910000, 3200], [79365000, 3500], [Infinity, 3700]],
+      head: [[1825000, 1000], [6965000, 1200], [10910000, 2200], [20830000, 2400], [26455000, 3200], [66135000, 3500], [Infinity, 3700]]
+    }
   }
 };
 
@@ -7302,6 +7350,19 @@ function payWorkday(iso, step) {
   for (let i = 0; i < 7 && payClosed(day); i++) day = shiftDate(day, step);
   return day;
 }
+// A federal tax date on a weekend or a legal holiday moves to the next working day. Only the holidays that
+// can meet the 15th or a month's end matter: Martin Luther King Day, Presidents' Day, and Emancipation Day.
+function taxDueDay(iso) {
+  const shut = (day) => {
+    const dow = weekdayOf(day);
+    const md = day.slice(5);
+    return payClosed(day) || (dow === 1 && ((md >= "01-15" && md <= "01-21") || (md >= "02-15" && md <= "02-21")))
+      || md === "04-16" || (md === "04-15" && dow === 5) || (md === "04-17" && dow === 1);
+  };
+  let day = iso;
+  for (let i = 0; i < 7 && shut(day); i++) day = shiftDate(day, 1);
+  return day;
+}
 function payDayFor(freq, periodEnd) {
   const lag = freq === "weekly" || freq === "biweekly" ? 5 : 0;
   return payWorkday(shiftDate(periodEnd, lag), -1);
@@ -7377,7 +7438,7 @@ function cleanPayRun(raw) {
   if (!raw || typeof raw !== "object" || typeof raw.id !== "string" || !isIso(raw.payDate) || !Array.isArray(raw.lines)) return null;
   const lines = raw.lines.filter((l) => l && typeof l.personId === "string").slice(0, 500).map((l) => {
     const out = { personId: l.personId, name: String(l.name || "").slice(0, 80), kind: l.kind === "contractor" ? "contractor" : "employee" };
-    ["rateMinor", "hoursCenti", "overtimeCenti", "ptoCenti", "ptoAccruedCenti", "regularMinor", "overtimeMinor", "ptoMinor", "bonusMinor", "reimburseMinor", "grossMinor",
+    ["rateMinor", "hoursCenti", "overtimeCenti", "overtimeBps", "ptoCenti", "ptoAccruedCenti", "regularMinor", "overtimeMinor", "ptoMinor", "bonusMinor", "reimburseMinor", "grossMinor",
       "retirementMinor", "healthMinor", "ssMinor", "medicareMinor", "fitMinor", "stateMinor", "netMinor", "employerSsMinor", "employerMedicareMinor",
       "futaMinor", "sutaMinor", "ssWagesMinor", "medicareWagesMinor", "futaWagesMinor", "sutaWagesMinor", "fitWagesMinor"].forEach((key) => { out[key] = centsOf(l[key], 1e12); });
     return out;
@@ -7447,7 +7508,7 @@ function taxFilingPlan(people, runs, settings, year, today) {
   const list = cleanPayRuns(runs);
   const quarters = [1, 2, 3, 4].map((q) => {
     const t = payrollQuarter(list, year, q);
-    const due = q === 4 ? (year + 1) + "-01-31" : year + "-" + ["04-30", "07-31", "10-31"][q - 1];
+    const due = taxDueDay(q === 4 ? (year + 1) + "-01-31" : year + "-" + ["04-30", "07-31", "10-31"][q - 1]);
     const end = year + "-" + ["03-31", "06-30", "09-30", "12-31"][q - 1];
     const filed = st.filed["941-" + year + "-" + q] || null;
     const wages = t.wagesMinor;
@@ -7456,7 +7517,7 @@ function taxFilingPlan(people, runs, settings, year, today) {
   });
   let futaWages = 0, futa = 0, wages = 0;
   list.filter((r) => r.payDate.slice(0, 4) === String(year)).forEach((r) => r.lines.forEach((l) => { if (l.kind !== "contractor") { futaWages += l.futaWagesMinor; futa += l.futaMinor; wages += l.grossMinor; } }));
-  const due940 = (year + 1) + "-01-31";
+  const due940 = taxDueDay((year + 1) + "-01-31");
   const filed940 = st.filed["940-" + year] || null;
   return { year, quarters, form940: { wagesMinor: wages, futaWagesMinor: futaWages, futaMinor: futa, due: due940, filed: filed940, status: !wages ? "none" : filed940 ? "filed" : today > due940 ? "late" : "upcoming" },
     forms: payrollYearEnd(people, list, year, st.country) };
@@ -7546,12 +7607,14 @@ function federalWithholding(person, wagesMinor, periods, year) {
   return Math.max(0, Math.round(tax / periods) + (w.extraMinor || 0));
 }
 
-// What each person has been paid so far this year, from earlier pay runs.
-function payYearToDate(runs, personId, year, beforeDate) {
+// What each person has been paid so far this year, from earlier pay runs. Two runs on one day are told apart
+// by when they were made; with no date, it is every run that year.
+const payRunBefore = (run, date, created) => run.payDate < date || (run.payDate === date && run.created < created);
+function payYearToDate(runs, personId, year, beforeDate, beforeCreated) {
   const out = { grossMinor: 0, netMinor: 0, fitMinor: 0, ssMinor: 0, medicareMinor: 0, stateMinor: 0, retirementMinor: 0, healthMinor: 0,
     ssWagesMinor: 0, medicareWagesMinor: 0, futaWagesMinor: 0, sutaWagesMinor: 0, fitWagesMinor: 0, ptoAccruedCenti: 0, ptoCenti: 0, reimburseMinor: 0 };
   cleanPayRuns(runs).forEach((run) => {
-    if (run.payDate.slice(0, 4) !== String(year) || (beforeDate && run.payDate >= beforeDate)) return;
+    if (run.payDate.slice(0, 4) !== String(year) || (beforeDate && !payRunBefore(run, beforeDate, beforeCreated))) return;
     run.lines.forEach((l) => { if (l.personId === personId) Object.keys(out).forEach((k) => { out[k] += l[k] || 0; }); });
   });
   return out;
@@ -7577,7 +7640,10 @@ function payLine(person, entry, ytd, year, settings) {
   else {
     line.rateMinor = p.rateMinor;
     line.regularMinor = Math.round(p.rateMinor * line.hoursCenti / 100);
-    line.overtimeMinor = Math.round(p.rateMinor * 1.5 * line.overtimeCenti / 100);
+    // Time and a half, unless the time clock rules set another rate.
+    const otBps = Math.min(Math.max(Math.round(Number(e.overtimeBps)) || 15000, 10000), 30000);
+    if (line.overtimeCenti) line.overtimeBps = otBps;
+    line.overtimeMinor = Math.round(p.rateMinor * otBps * line.overtimeCenti / 1000000);
     line.ptoMinor = Math.round(p.rateMinor * line.ptoCenti / 100);
   }
   const gross = (line.regularMinor || 0) + (line.overtimeMinor || 0) + (line.ptoMinor || 0) + line.bonusMinor;
@@ -7645,7 +7711,9 @@ function createPayRun(people, runs, input, currency, settings) {
   const lines = [];
   const problems = [];
   cleanPayPeople(people).filter((p) => p.active && entries[p.id]).forEach((p) => {
-    const got = payLine(p, entries[p.id], payYearToDate(runs, p.id, year, i.payDate), year, settings);
+    // Every run already made this year counts toward the yearly limits (Social Security, unemployment),
+    // whichever order they were entered in and even on the same day.
+    const got = payLine(p, Object.assign({ overtimeBps: i.overtimeBps }, entries[p.id]), payYearToDate(runs, p.id, year), year, settings);
     if (!got.ok) { problems.push(p.name); return; }
     if (got.line.grossMinor > 0 || got.line.reimburseMinor > 0) lines.push(got.line);
   });
@@ -8158,7 +8226,7 @@ function payrollDeadlines(runs, today) {
         if (run.payDate.slice(0, 7) !== month) return;
         run.lines.forEach((l) => { if (l.kind !== "contractor") owed += l.fitMinor + l.ssMinor + l.employerSsMinor + l.medicareMinor + l.employerMedicareMinor; });
       });
-      const due = payMonthShift(month + "-01", 1) + "-15";
+      const due = taxDueDay(payMonthShift(month + "-01", 1) + "-15");
       if (owed > 0 && due >= t) list.push({ date: due, title: "Federal tax deposit for " + month, detail: "Withheld income tax, Social Security, and Medicare (EFTPS)", amountMinor: owed });
     }
   }
@@ -8166,7 +8234,7 @@ function payrollDeadlines(runs, today) {
     [year, "04-30", "Form 941 for January to March", year, 1], [year, "07-31", "Form 941 for April to June", year, 2],
     [year, "10-31", "Form 941 for July to September", year, 3], [year + 1, "01-31", "Form 941 for October to December, Form 940, W-2s, and 1099-NECs", year, 4]]
     .forEach(([y, md, title, qy, q]) => {
-      const date = y + "-" + md;
+      const date = taxDueDay(y + "-" + md);
       if (date < t) return;
       const qt = payrollQuarter(runsNow, qy, q);
       list.push({ date, title, detail: "Filing is done with the IRS, by you or your accountant", amountMinor: qt.depositMinor || 0 });
@@ -8368,13 +8436,13 @@ function payStubView(run, personId, people, runs, business, lang, locale) {
   const l = r.lines.find((x) => x.personId === personId);
   if (!l) return null;
   const person = cleanPayPeople(people).find((p) => p.id === personId) || null;
-  const before = payYearToDate(runs, personId, r.payDate.slice(0, 4), r.payDate);
+  const before = payYearToDate(runs, personId, r.payDate.slice(0, 4), r.payDate, r.created);
   const ytd = {};
   Object.keys(before).forEach((k) => { ytd[k] = before[k] + (l[k] || 0); });
   // Year to date for each kind of earning, through this run (earlier runs this year, then this one).
   const kinds = { regularMinor: 0, overtimeMinor: 0, ptoMinor: 0, bonusMinor: 0 };
   cleanPayRuns(runs).forEach((run) => {
-    if (run.payDate.slice(0, 4) !== r.payDate.slice(0, 4) || run.payDate >= r.payDate) return;
+    if (run.payDate.slice(0, 4) !== r.payDate.slice(0, 4) || !payRunBefore(run, r.payDate, r.created)) return;
     run.lines.forEach((x) => { if (x.personId === personId) Object.keys(kinds).forEach((k) => { kinds[k] += x[k] || 0; }); });
   });
   Object.keys(kinds).forEach((k) => { kinds[k] += l[k] || 0; });
@@ -8385,7 +8453,7 @@ function payStubView(run, personId, people, runs, business, lang, locale) {
   else {
     const salaried = person && person.payType === "salary" && !l.rateMinor;
     if (l.regularMinor) earnings.push({ label: salaried ? w.salary : w.regularPlain, rateTenths: salaried ? 0 : hourly * 10, hours: salaried ? 0 : l.hoursCenti / 100, minor: l.regularMinor, ytdMinor: kinds.regularMinor });
-    if (l.overtimeMinor) earnings.push({ label: w.overtimePlain, rateTenths: hourly * 15, hours: l.overtimeCenti / 100, minor: l.overtimeMinor, ytdMinor: kinds.overtimeMinor });
+    if (l.overtimeMinor) earnings.push({ label: w.overtimePlain, rateTenths: Math.round(hourly * (l.overtimeBps || 15000) / 1000), hours: l.overtimeCenti / 100, minor: l.overtimeMinor, ytdMinor: kinds.overtimeMinor });
     if (l.ptoMinor) earnings.push({ label: w.ptoPlain, rateTenths: hourly * 10, hours: l.ptoCenti / 100, minor: l.ptoMinor, ytdMinor: kinds.ptoMinor });
   }
   if (l.bonusMinor) earnings.push({ label: w.bonus, minor: l.bonusMinor, ytdMinor: kinds.bonusMinor });
@@ -10872,7 +10940,7 @@ const SA = {
   mapLink,
   cleanTrip,
   cleanItineraryEntry, cleanItinerary, mergeItinerary, newItineraryEntry, upcomingItinerary, travelSearchLinks,
-  icsEscape, icsDate, icsFold, icsEvent, icsCalendar, calendarEntries, calendarFileLink, parseBookingText, CALENDAR_MAX, googleCalendarLink, outlookCalendarLink, gmailComposeLink, outlookComposeLink, pointInQuad, orderQuad, reduceHull, paperCore, addMonthsIso, billDates, upcomingBills, cashFlowWeeks, safeToSpend, parseSpokenExpense, taxTips, mapScale, drivesInPeriod, drivesSummary, mileRateFor, isOfficialMileRate, ukTaxYearStart, mileageSoFar, mileageParts, MILE_RATE_TABLE, photoQuality, scanAdvice, searchBooks, INDUSTRIES, setIndustry, industryOf, businessCategoriesFor, taxRateFor, taxRegions, taxPercentText, taxMilli, cleanJob, cleanJobs, mergeJobs, newJob, openJobs, jobSummary, jobCostLines, quarterBounds, taxSetAside, taxDueEntries, reimbursementsOwed, SET_ASIDE_DEFAULT_BPS, TAX_RATES, US_STATE_RATES, CA_PROVINCE_RATES,
+  icsEscape, icsDate, icsFold, icsEvent, icsCalendar, calendarEntries, calendarFileLink, parseBookingText, CALENDAR_MAX, googleCalendarLink, outlookCalendarLink, gmailComposeLink, outlookComposeLink, pointInQuad, orderQuad, reduceHull, paperCore, addMonthsIso, billDates, upcomingBills, cashFlowWeeks, safeToSpend, parseSpokenExpense, taxTips, mapScale, drivesInPeriod, drivesSummary, mileRateFor, isOfficialMileRate, mileRateCatchUp, ukTaxYearStart, mileageSoFar, mileageParts, MILE_RATE_TABLE, photoQuality, scanAdvice, searchBooks, INDUSTRIES, setIndustry, industryOf, businessCategoriesFor, taxRateFor, taxRegions, taxPercentText, taxMilli, cleanJob, cleanJobs, mergeJobs, newJob, openJobs, jobSummary, jobCostLines, quarterBounds, taxSetAside, taxDueEntries, reimbursementsOwed, SET_ASIDE_DEFAULT_BPS, TAX_RATES, US_STATE_RATES, CA_PROVINCE_RATES,
   convexHull,
   minAreaRect,
   DEMO_AUTH_CODE,
